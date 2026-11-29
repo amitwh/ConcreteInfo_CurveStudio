@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -651,6 +651,169 @@ describe("HomePage", () => {
       expect(text).not.toContain(banned);
       // and it is not written anywhere else on the page either
       expect(HOME_PAGE_SOURCE.toLowerCase()).not.toContain(banned);
+    }
+  });
+
+  it("keeps the hero stat row: four numerals with their captions", () => {
+    renderHome();
+    // Scoped to the stats row: the strip's pills and the stage's figures repeat
+    // some of these numerals ("~200 models", the "174 candidates" caption).
+    const row = document.querySelector(".hp-trust .hp-trust__stats");
+    expect(row).not.toBeNull();
+    const stats = Array.from(row?.querySelectorAll(".hp-trust__stat") ?? []).map((stat) => [
+      stat.querySelector(".hp-kpi__num")?.textContent,
+      stat.querySelector(".hp-kpi__label")?.textContent,
+    ]);
+    expect(stats).toEqual([
+      ["174", "candidates ranked in one run"],
+      ["~200", "models in the library"],
+      ["29", "statistical tools"],
+      ["6", "export formats"],
+    ]);
+  });
+
+  it("renders the before/now comparison band in full", () => {
+    renderHome();
+    const band = document.querySelector(".hp-cmp");
+    expect(band).not.toBeNull();
+    const before = band?.querySelector(".hp-cmp__col--before") ?? null;
+    const after = band?.querySelector(".hp-cmp__col--after") ?? null;
+    expect(before).not.toBeNull();
+    expect(after).not.toBeNull();
+
+    expect(
+      within(before as HTMLElement).getByRole("heading", {
+        level: 3,
+        name: "What the analysis looks like now",
+      }),
+    ).toBeTruthy();
+    expect(
+      within(after as HTMLElement).getByRole("heading", {
+        level: 3,
+        name: "What it looks like with CurveStudio",
+      }),
+    ).toBeTruthy();
+
+    const items = (column: Element | null): Array<string | undefined> =>
+      Array.from(column?.querySelectorAll(".hp-cmp__item") ?? []).map(
+        (item) => item.textContent,
+      );
+    expect(items(before)).toEqual([
+      "a spreadsheet of pasted values",
+      "a script copied from a forum",
+      "whichever model happened to look best",
+      "R² on its own",
+      "parameters with no uncertainty",
+      "a reviewer asking how the model was chosen",
+      "the whole analysis redone for the next paper",
+    ]);
+    expect(items(after)).toEqual([
+      "the pairs uploaded once",
+      "every applicable form enumerated",
+      "candidates ranked by AICc, then BIC, then cross-validated error",
+      "adjusted R², RMSE and confidence intervals side by side",
+      "parameter standard errors and confidence bands",
+      "residual tests for normality, autocorrelation and heteroscedasticity",
+      "one export carrying the data, the fit and the diagnostics",
+    ]);
+  });
+
+  it("carries the travelling claim and the illustrative note with slide 0", () => {
+    renderHome();
+    const claim = document.querySelector(".hp-claim");
+    expect(claim).not.toBeNull();
+    const paragraphs = Array.from(claim?.querySelectorAll(".hp-claim__item") ?? []);
+    expect(paragraphs).toHaveLength(6);
+
+    // Exactly one claim is on: slide 0's. The other five carry no --on class.
+    const onClaims = paragraphs.filter((paragraph) =>
+      paragraph.classList.contains("hp-claim__item--on"),
+    );
+    expect(onClaims).toHaveLength(1);
+    expect(onClaims[0]?.textContent).toBe(
+      "Every applicable model is fitted and ranked in one run. The order is the result.",
+    );
+    expect(
+      paragraphs.filter((paragraph) => !paragraph.classList.contains("hp-claim__item--on")),
+    ).toHaveLength(5);
+
+    expect(document.querySelector(".hp-stage__cap-title")?.textContent).toBe(
+      "Auto-fit ranking — 174 candidates",
+    );
+    expect(document.querySelector(".hp-stage__note")?.textContent).toBe(
+      "Figures are an illustrative run, not live data.",
+    );
+  });
+
+  it("rotates the showcase stage, holds on hover, and follows manual moves", () => {
+    vi.useFakeTimers();
+    try {
+      const { container } = renderHome();
+      const stage = container.querySelector(".hp-stage");
+      const dots = within(container.querySelector(".hp-stage__dots") as HTMLElement).getAllByRole(
+        "tab",
+      );
+      const caption = (): string =>
+        container.querySelector(".hp-stage__cap-title")?.textContent ?? "";
+      const claims = (): Element[] => Array.from(container.querySelectorAll(".hp-claim__item"));
+      const onClaim = (): string | undefined =>
+        claims().find((paragraph) => paragraph.classList.contains("hp-claim__item--on"))
+          ?.textContent;
+      const selected = (): number =>
+        dots.findIndex((dot) => dot.getAttribute("aria-selected") === "true");
+
+      // The stage opens on slide 0: its tab is the selected one, its panel the
+      // only one that is not hidden.
+      expect(dots).toHaveLength(6);
+      expect(selected()).toBe(0);
+      expect(caption()).toBe("Auto-fit ranking — 174 candidates");
+      const panels = container.querySelectorAll("[role='tabpanel']");
+      expect(panels).toHaveLength(6);
+      expect(panels[0]?.getAttribute("aria-hidden")).toBeNull();
+      for (const panel of Array.from(panels).slice(1)) {
+        expect(panel.getAttribute("aria-hidden")).toBe("true");
+      }
+
+      // One interval tick auto-advances to slide 1, and the claim travels with it.
+      act(() => {
+        vi.advanceTimersByTime(6500);
+      });
+      expect(selected()).toBe(1);
+      expect(caption()).toBe("A fit with its uncertainty");
+      expect(onClaim()).toBe(
+        "Adjusted R², AICc, RMSE and the parameter standard errors travel with the fit.",
+      );
+      expect(claims()[0]?.classList.contains("hp-claim__item--on")).toBe(false);
+
+      // Hovering the stage pauses the rotation: two full ticks hold slide 1.
+      fireEvent.mouseEnter(stage as HTMLElement);
+      act(() => {
+        vi.advanceTimersByTime(13_000);
+      });
+      expect(selected()).toBe(1);
+
+      // Leaving the stage resumes from where it holds: the next tick moves on.
+      fireEvent.mouseLeave(stage as HTMLElement);
+      act(() => {
+        vi.advanceTimersByTime(6500);
+      });
+      expect(selected()).toBe(2);
+
+      // Clicking the sixth dot jumps straight to the last slide.
+      fireEvent.click(dots[5]!);
+      expect(selected()).toBe(5);
+      expect(caption()).toBe("One export, everything in it");
+      expect(onClaim()).toBe("One export carries the data, the model and the diagnostics.");
+
+      // Arrow keys outside the stage step it, wrapping around both ends of six.
+      fireEvent.keyDown(window.document.body, { key: "ArrowRight" });
+      expect(selected()).toBe(0);
+      expect(caption()).toBe("Auto-fit ranking — 174 candidates");
+      fireEvent.keyDown(window.document.body, { key: "ArrowLeft" });
+      expect(selected()).toBe(5);
+      expect(caption()).toBe("One export, everything in it");
+    } finally {
+      vi.useRealTimers();
     }
   });
 });
