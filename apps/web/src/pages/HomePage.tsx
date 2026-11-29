@@ -1,11 +1,14 @@
 /**
  * The anonymous home page at `/`.
  *
- * One long marketing page: hero with a working sign-in card, a trust strip, who it is
- * for, the research requirements table, the three pillars, how it works, the model
- * library, fits you can reproduce, the fit audit and the methods text, the statistics
- * that matter, an auto-fit ranking mock, use cases, the desktop/web split, the other
- * ConcreteInfo projects, the FAQ and a closing CTA + footer.
+ * One long marketing page in the CMDApp landing language: a two-column hero with
+ * the rotating showcase stage, the trust strip, the way the analysis is done today
+ * beside the way it can be done, the three pillars, how it works, who it is for, the
+ * model library, the fits you can reproduce, the fit audit and the methods text, the
+ * statistics that matter, the auto-fit ranking, the research requirements, the use
+ * cases, the desktop/web split, the other ConcreteInfo projects, the FAQ, the
+ * sign-in card, and a closing CTA and footer. The public header that frames it all
+ * lives in `App.tsx`.
  *
  * Every illustration is a hand-authored inline SVG (no Plotly, no downloaded images) so
  * the page stays still, same-origin and cheap. Equations use the mono font; the single
@@ -49,6 +52,7 @@ import { api, ApiError } from "../api/client";
 import { OAuthButtons } from "../components/OAuthButtons";
 import { errorText } from "../components/States";
 import otherProjects from "../content/other-projects.json";
+import { SHOWCASE_SLIDES, Showcase } from "./home/showcase";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -197,6 +201,28 @@ const EQUATIONS = [
   "y = Vmax·S/(Km+S)",
   "y = a+b·x+c·x²",
 ];
+
+/** What a paired-measurement analysis costs when the model choice is a matter of taste. */
+const TODAY_ITEMS = [
+  "a spreadsheet of pasted values",
+  "a script copied from a forum",
+  "whichever model happened to look best",
+  "R² on its own",
+  "parameters with no uncertainty",
+  "a reviewer asking how the model was chosen",
+  "the whole analysis redone for the next paper",
+] as const;
+
+/** The same analysis, run through CurveStudio. */
+const CURVESTUDIO_ITEMS = [
+  "the pairs uploaded once",
+  "every applicable form enumerated",
+  "candidates ranked by AICc, then BIC, then cross-validated error",
+  "adjusted R², RMSE and confidence intervals side by side",
+  "parameter standard errors and confidence bands",
+  "residual tests for normality, autocorrelation and heteroscedasticity",
+  "one export carrying the data, the fit and the diagnostics",
+] as const;
 
 const STAT_ROWS: ReadonlyArray<[string, string]> = [
   ["R²", "0.9964"],
@@ -818,15 +844,18 @@ export function HomePage(): ReactElement {
   const [resendNote, setResendNote] = useState<string | null>(null);
   const [resendError, setResendError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  /** The showcase slide the hero's claim line follows. */
+  const [slide, setSlide] = useState(0);
   const mainRef = useRef<HTMLElement>(null);
 
-  // Reveal each top-level section once as it scrolls into view. The `hp-reveal` class is
-  // only applied when IntersectionObserver exists, so tests and no-observer browsers
-  // never start with hidden content. Respects prefers-reduced-motion in CSS.
+  // Reveal each band once as it scrolls into view. The `hp-reveal` class is only applied
+  // when IntersectionObserver exists, so tests and no-observer browsers never start with
+  // hidden content. Respects prefers-reduced-motion in CSS.
   useLayoutEffect(() => {
     if (typeof IntersectionObserver === "undefined") return;
+    // Every band, including the trust strip, which sits in its own wrapper.
     const sections = Array.from(
-      mainRef.current?.querySelectorAll<HTMLElement>(":scope > section") ?? [],
+      mainRef.current?.querySelectorAll<HTMLElement>("section") ?? [],
     );
     for (const section of sections) section.classList.add("hp-reveal");
     const observer = new IntersectionObserver(
@@ -895,187 +924,133 @@ export function HomePage(): ReactElement {
 
   return (
     <>
-      <main className="hp-main" ref={mainRef}>
-        {/* 1 — hero with the sign-in card */}
+      <main className="hp-main" id="top" ref={mainRef}>
+        {/* 1 — the hero: the claim, the actions and the rotating stage */}
         <section className="hp-hero">
           <div className="hp-wrap hp-hero__grid">
             <div className="hp-hero__copy">
               <p className="hp-eyebrow">CURVE FITTING AND STATISTICS · VALIDATED ON NIST STRD DATASETS</p>
-              <h1>
-                From paired measurements to a defensible model.{" "}
-                <span className="hp-accent">automatically.</span>
+              <h1 className="hp-display">
+                <span className="hp-display__line">From paired measurements </span>
+                <span className="hp-display__line">to a defensible model. </span>
+                <span className="hp-display__line">
+                  <span className="hp-display__accent">automatically.</span>
+                </span>
               </h1>
               <p className="hp-lede">
                 CurveStudio fits every applicable model to your data, ranks them on the evidence,
                 and gives you the statistics to report: parameter uncertainty and residual
                 diagnostics you can defend.
               </p>
+              <div className="hp-claim">
+                {SHOWCASE_SLIDES.map((item, index) => (
+                  <p
+                    key={item.title}
+                    className={
+                      index === slide
+                        ? "hp-claim__item hp-claim__item--on"
+                        : "hp-claim__item"
+                    }
+                  >
+                    {item.claim}
+                  </p>
+                ))}
+              </div>
               <div className="hp-actions">
                 <Link to="/register" className="btn btn--primary btn--pill">
                   Create an account
                 </Link>
-                <a href="#login-card" className="btn btn--accent-outline btn--pill">
+                <Link to="/#login-card" className="btn btn--accent-outline btn--pill">
                   Sign in
-                </a>
+                </Link>
               </div>
             </div>
 
-            <div className="hp-hero__panel" id="login-card">
-              <form className="card auth-card hp-login" onSubmit={(e) => void onSubmit(e)} noValidate>
-                <h2>Sign in</h2>
-                <p className="muted">CurveStudio: curve fitting in your browser.</p>
-                {oauthMessage !== null && (
-                  <p className="alert alert--error" role="alert">
-                    {oauthMessage}
-                  </p>
-                )}
-                {error !== null && (
-                  <p className="alert alert--error" role="alert">
-                    {error}
-                  </p>
-                )}
-                {unverified !== null && (
-                  <div className="alert alert--warning">
-                    <p role="alert">{unverified}</p>
-                    <button
-                      type="button"
-                      className="btn btn--small"
-                      disabled={busy || !EMAIL_RE.test(email)}
-                      onClick={() => void onResend()}
-                    >
-                      Resend verification email
-                    </button>
-                    {resendNote !== null && <p role="status">{resendNote}</p>}
-                    {resendError !== null && <p role="alert">{resendError}</p>}
-                  </div>
-                )}
-                <div className="field">
-                  <label htmlFor="home-email">Email</label>
-                  <input
-                    id="home-email"
-                    name="email"
-                    type="email"
-                    autoComplete="email"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    required
-                  />
-                </div>
-                <div className="field">
-                  <label htmlFor="home-password">Password</label>
-                  <input
-                    id="home-password"
-                    name="password"
-                    type="password"
-                    autoComplete="current-password"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    required
-                  />
-                </div>
-                <button type="submit" className="btn btn--primary btn--block" disabled={busy}>
-                  {busy ? "Signing in…" : "Sign in"}
-                </button>
-              </form>
-              <OAuthButtons />
-              <p className="muted hp-login__links">
-                <Link to="/register">Create an account</Link> ·{" "}
-                <Link to="/forgot-password">Forgot password?</Link>
-              </p>
+            <div className="hp-hero__stage">
+              <Showcase onSlideChange={setSlide} />
             </div>
           </div>
         </section>
 
-        {/* 2 — trust strip */}
-        <section className="hp-trust" aria-label="Capabilities at a glance">
+        {/* 2 — the trust strip: the figures and the pills */}
+        <div className="hp-trust">
           <div className="hp-wrap">
-            <div className="hp-pills">
-              {[
-                "NIST StRD reference sets",
-                "~200 models",
-                "AICc / BIC ranking",
-                "Confidence & prediction bands",
-                "AGPL-3.0",
-                "Offline desktop app",
-              ].map((pill) => (
-                <span className="hp-pill" key={pill}>
-                  {pill}
-                </span>
-              ))}
-            </div>
             <div className="hp-trust__stats">
               <div className="hp-trust__stat">
-                <strong>
+                <strong className="hp-kpi__num">
                   <CountUp target={174} />
                 </strong>
-                <span>candidates ranked in one run</span>
+                <span className="hp-kpi__label">candidates ranked in one run</span>
               </div>
               <div className="hp-trust__stat">
-                <strong>
+                <strong className="hp-kpi__num">
                   <CountUp target={200} prefix="~" />
                 </strong>
-                <span>models in the library</span>
+                <span className="hp-kpi__label">models in the library</span>
               </div>
               <div className="hp-trust__stat">
-                <strong>
+                <strong className="hp-kpi__num">
+                  <CountUp target={29} />
+                </strong>
+                <span className="hp-kpi__label">statistical tools</span>
+              </div>
+              <div className="hp-trust__stat">
+                <strong className="hp-kpi__num">
                   <CountUp target={6} />
                 </strong>
-                <span>export formats</span>
+                <span className="hp-kpi__label">export formats</span>
+              </div>
+            </div>
+          </div>
+          <section className="hp-ship">
+            <div className="hp-wrap hp-pills">
+              <span className="hp-pill">NIST StRD reference sets</span>
+              <span className="hp-pill">~200 models</span>
+              <span className="hp-pill">AICc / BIC ranking</span>
+              <span className="hp-pill">Confidence &amp; prediction bands</span>
+              <span className="hp-pill">AGPL-3.0</span>
+              <span className="hp-pill">Offline desktop app</span>
+            </div>
+          </section>
+        </div>
+
+        {/* 3 — the way the analysis is done today, and the way it can be done */}
+        <section className="hp-sec">
+          <div className="hp-wrap">
+            <div className="hp-sec-head">
+              <p className="hp-eyebrow">THE WAY IT IS DONE TODAY</p>
+              <h2>The spreadsheet, the script and the guess.</h2>
+              <p className="hp-lede">
+                What a paired-measurement analysis costs you when the model choice is a matter of
+                taste.
+              </p>
+            </div>
+            <div className="hp-cmp">
+              <div className="hp-cmp__col hp-cmp__col--before">
+                <h3>What the analysis looks like now</h3>
+                <ul className="hp-cmp__list">
+                  {TODAY_ITEMS.map((item) => (
+                    <li className="hp-cmp__item" key={item}>
+                      {item}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+              <div className="hp-cmp__col hp-cmp__col--after">
+                <h3>What it looks like with CurveStudio</h3>
+                <ul className="hp-cmp__list">
+                  {CURVESTUDIO_ITEMS.map((item) => (
+                    <li className="hp-cmp__item" key={item}>
+                      {item}
+                    </li>
+                  ))}
+                </ul>
               </div>
             </div>
           </div>
         </section>
 
-        {/* 3 — who it is for */}
-        <section className="hp-sec" id="who">
-          <div className="hp-wrap">
-            <SectionHead
-              eyebrow="WHO IT IS FOR"
-              title="For the analysis behind a paper, a thesis or a lab report."
-              lede="CurveStudio is a general fitting workbench. These are the people it is for."
-            />
-            <div className="hp-grid-3">
-              {PERSONAS.map(({ icon: Icon, title, body }) => (
-                <article className="hp-card" key={title}>
-                  <span className="hp-icon-tile" aria-hidden="true">
-                    <Icon />
-                  </span>
-                  <h3>{title}</h3>
-                  <p>{body}</p>
-                </article>
-              ))}
-            </div>
-          </div>
-        </section>
-
-        {/* 4 — research requirements */}
-        <section className="hp-sec hp-sec--alt" id="requirements">
-          <div className="hp-wrap">
-            <SectionHead
-              eyebrow="RESEARCH REQUIREMENTS"
-              title="What an analysis has to survive, and how CurveStudio answers."
-              lede="Each requirement, and what the software does about it."
-            />
-            <div className="hp-split">
-              <p>
-                <strong>Research requirement</strong>
-              </p>
-              <p>
-                <strong>What CurveStudio does</strong>
-              </p>
-              {REQUIREMENTS.map(([requirement, answer]) => (
-                <Fragment key={requirement}>
-                  <p>
-                    <strong>{requirement}</strong>
-                  </p>
-                  <p>{answer}</p>
-                </Fragment>
-              ))}
-            </div>
-          </div>
-        </section>
-
-        {/* 5 — three pillars */}
+        {/* 4 — the three pillars */}
         <section className="hp-sec" id="features">
           <div className="hp-wrap">
             <SectionHead
@@ -1097,7 +1072,7 @@ export function HomePage(): ReactElement {
           </div>
         </section>
 
-        {/* 6 — how it works */}
+        {/* 5 — how it works */}
         <section className="hp-sec hp-sec--alt" id="how-it-works">
           <div className="hp-wrap">
             <SectionHead
@@ -1118,9 +1093,31 @@ export function HomePage(): ReactElement {
           </div>
         </section>
 
-        {/* 7 — model library */}
+        {/* 6 — who it is for */}
+        <section className="hp-sec" id="who">
+          <div className="hp-wrap">
+            <SectionHead
+              eyebrow="WHO IT IS FOR"
+              title="For the analysis behind a paper, a thesis or a lab report."
+              lede="CurveStudio is a general fitting workbench. These are the people it is for."
+            />
+            <div className="hp-grid-3">
+              {PERSONAS.map(({ icon: Icon, title, body }) => (
+                <article className="hp-card" key={title}>
+                  <span className="hp-icon-tile" aria-hidden="true">
+                    <Icon />
+                  </span>
+                  <h3>{title}</h3>
+                  <p>{body}</p>
+                </article>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        {/* 7 — the model library */}
         <section className="hp-sec" id="models">
-          <div className="hp-wrap hp-models">
+          <div className="hp-wrap">
             <SectionHead
               eyebrow="MODEL LIBRARY"
               title="A library that covers the shapes you actually measure."
@@ -1144,7 +1141,7 @@ export function HomePage(): ReactElement {
           </div>
         </section>
 
-        {/* 7b — fits you can reproduce */}
+        {/* 8 — fits you can reproduce */}
         <section className="hp-sec" id="fits">
           <div className="hp-wrap">
             <SectionHead
@@ -1156,14 +1153,14 @@ export function HomePage(): ReactElement {
           </div>
         </section>
 
-        {/* 7c — the fit audit and the methods text */}
+        {/* 9 — the fit audit and the methods text */}
         <section className="hp-sec" id="statistics">
           <div className="hp-wrap">
             <SectionHead
               eyebrow="FIT AUDIT AND METHODS TEXT"
               title="Checked after the fit. Written up for the paper."
             />
-            <div className="hp-split">
+            <div className="hp-grid-2">
               <article className="hp-card">
                 <span className="hp-icon-tile" aria-hidden="true">
                   <ListChecks />
@@ -1181,16 +1178,19 @@ export function HomePage(): ReactElement {
             </div>
             <h3>The statistical tools</h3>
             <p>{STATISTICS_TOOLS_SENTENCE}</p>
-            <ul className="hp-list">
+            <ul className="hp-tools">
               {STATISTICS_FAMILIES.map((family) => (
                 <li key={family.title}>
-                  <strong className="hp-stats-tools__family">{family.title}</strong>:{" "}
-                  {family.tools.map((tool, index) => (
-                    <Fragment key={tool}>
-                      {index > 0 ? ", " : null}
-                      <span className="hp-stats-tools__tool">{tool}</span>
-                    </Fragment>
-                  ))}
+                  <strong className="hp-tools__family hp-stats-tools__family">
+                    {family.title}
+                  </strong>
+                  <div>
+                    {family.tools.map((tool) => (
+                      <span className="hp-tools__tool hp-stats-tools__tool" key={tool}>
+                        {tool}
+                      </span>
+                    ))}
+                  </div>
                 </li>
               ))}
             </ul>
@@ -1205,7 +1205,7 @@ export function HomePage(): ReactElement {
           </div>
         </section>
 
-        {/* 8 — statistics */}
+        {/* 10 — statistics */}
         <section className="hp-sec hp-sec--alt">
           <div className="hp-wrap">
             <SectionHead
@@ -1289,7 +1289,7 @@ export function HomePage(): ReactElement {
           </div>
         </section>
 
-        {/* 9 — auto-fit ranking */}
+        {/* 11 — the auto-fit ranking */}
         <section className="hp-sec">
           <div className="hp-wrap">
             <SectionHead
@@ -1322,7 +1322,34 @@ export function HomePage(): ReactElement {
           </div>
         </section>
 
-        {/* 10 — use cases */}
+        {/* 12 — the research requirements */}
+        <section className="hp-sec hp-sec--alt" id="requirements">
+          <div className="hp-wrap">
+            <SectionHead
+              eyebrow="RESEARCH REQUIREMENTS"
+              title="What an analysis has to survive, and how CurveStudio answers."
+              lede="Each requirement, and what the software does about it."
+            />
+            <div className="hp-split">
+              <p>
+                <strong>Research requirement</strong>
+              </p>
+              <p>
+                <strong>What CurveStudio does</strong>
+              </p>
+              {REQUIREMENTS.map(([requirement, answer]) => (
+                <Fragment key={requirement}>
+                  <p>
+                    <strong>{requirement}</strong>
+                  </p>
+                  <p>{answer}</p>
+                </Fragment>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        {/* 13 — use cases */}
         <section className="hp-sec hp-sec--alt" id="use-cases">
           <div className="hp-wrap">
             <SectionHead
@@ -1344,7 +1371,7 @@ export function HomePage(): ReactElement {
           </div>
         </section>
 
-        {/* 11 — desktop + web */}
+        {/* 14 — desktop and web */}
         <section className="hp-sec">
           <div className="hp-wrap">
             <SectionHead
@@ -1379,7 +1406,7 @@ export function HomePage(): ReactElement {
           </div>
         </section>
 
-        {/* 12 — more from ConcreteInfo */}
+        {/* 15 — more from ConcreteInfo */}
         <section className="hp-sec" id="projects">
           <div className="hp-wrap">
             <SectionHead
@@ -1435,7 +1462,7 @@ export function HomePage(): ReactElement {
           </div>
         </section>
 
-        {/* 13 — FAQ */}
+        {/* 16 — the FAQ */}
         <section className="hp-sec hp-sec--alt" id="faq">
           <div className="hp-wrap hp-faq">
             <SectionHead eyebrow="FAQ" title="Questions we get asked." />
@@ -1448,7 +1475,90 @@ export function HomePage(): ReactElement {
           </div>
         </section>
 
-        {/* 14 — final CTA */}
+        {/* 17 — open the workbench */}
+        <section className="hp-sec" id="signin">
+          <div className="hp-wrap">
+            <div className="hp-split">
+              <div>
+                <div className="hp-sec-head">
+                  <p className="hp-eyebrow">OPEN THE WORKBENCH</p>
+                  <h2>Sign in, or take the app to your own machine.</h2>
+                  <ul className="hp-list">
+                    <li>The same fitting engine runs in the browser and on the desktop</li>
+                    <li>The desktop app works with no network at all</li>
+                    <li>Your data is not sold and not shared for advertising</li>
+                  </ul>
+                </div>
+              </div>
+
+              <div className="hp-hero__panel" id="login-card">
+                <form className="card auth-card hp-login" onSubmit={(e) => void onSubmit(e)} noValidate>
+                  <h2>Sign in</h2>
+                  <p className="muted">CurveStudio: curve fitting in your browser.</p>
+                  {oauthMessage !== null && (
+                    <p className="alert alert--error" role="alert">
+                      {oauthMessage}
+                    </p>
+                  )}
+                  {error !== null && (
+                    <p className="alert alert--error" role="alert">
+                      {error}
+                    </p>
+                  )}
+                  {unverified !== null && (
+                    <div className="alert alert--warning">
+                      <p role="alert">{unverified}</p>
+                      <button
+                        type="button"
+                        className="btn btn--small"
+                        disabled={busy || !EMAIL_RE.test(email)}
+                        onClick={() => void onResend()}
+                      >
+                        Resend verification email
+                      </button>
+                      {resendNote !== null && <p role="status">{resendNote}</p>}
+                      {resendError !== null && <p role="alert">{resendError}</p>}
+                    </div>
+                  )}
+                  <div className="field">
+                    <label htmlFor="home-email">Email</label>
+                    <input
+                      id="home-email"
+                      name="email"
+                      type="email"
+                      autoComplete="email"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      required
+                    />
+                  </div>
+                  <div className="field">
+                    <label htmlFor="home-password">Password</label>
+                    <input
+                      id="home-password"
+                      name="password"
+                      type="password"
+                      autoComplete="current-password"
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      required
+                    />
+                  </div>
+                  <button type="submit" className="btn btn--primary btn--block" disabled={busy}>
+                    {busy ? "Signing in…" : "Sign in"}
+                  </button>
+                </form>
+                <OAuthButtons />
+                <p className="muted hp-login__links">
+                  <Link to="/register">Create an account</Link> ·{" "}
+                  <Link to="/forgot-password">Forgot password?</Link>
+                </p>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* 18 — the closing call to action */}
         <section className="hp-cta">
           <div className="hp-wrap hp-cta__inner">
             <h2>Start fitting in minutes.</h2>

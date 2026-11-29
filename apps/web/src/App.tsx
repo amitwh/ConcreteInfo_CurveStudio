@@ -6,7 +6,7 @@
  * or the profile is open — those three open as overlays over the workspace, and their
  * URLs still work for deep links and the back button. The admin console (/admin) is the
  * one exception: a page of its own ahead of the splat, loaded on demand. Signed out,
- * Help and About stay ordinary pages behind a slim brand header (the profile needs a
+ * Help and About stay ordinary pages behind the public header (the profile needs a
  * session, so a visitor who opens its URL lands on the home page).
  *
  * Every page but the public home is lazy: the home page is all an anonymous visitor
@@ -16,7 +16,7 @@
  * loading — never as a blank flash.
  */
 
-import { lazy, type ReactElement } from "react";
+import { lazy, useEffect, useState, type ReactElement } from "react";
 import { Link, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { useAuth } from "./api/auth";
 import { LazyBoundary, Loading } from "./components/States";
@@ -65,28 +65,46 @@ function LoginRedirect(): ReactElement {
   return <Navigate replace to={`/${search}#login-card`} />;
 }
 
-/** The slim white header every public page wears. */
+/**
+ * The header every public page wears: the home page's own fixed bar, transparent
+ * over the hero and frosted once the page has scrolled past its first screenful.
+ *
+ * The class is state rather than a direct DOM toggle so React keeps the markup in
+ * step; the scroll listener only asks for a re-render when it crosses the
+ * threshold, so a long scroll costs nothing.
+ */
 function PublicHeader(): ReactElement {
+  const [stuck, setStuck] = useState(false);
+
+  useEffect(() => {
+    const onScroll = (): void => {
+      const next = window.scrollY > 12;
+      setStuck((current) => (current === next ? current : next));
+    };
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
+
   return (
-    <header className="app-header app-header--public">
-      <div className="app-header__bar">
-        <Link to="/" className="brand" aria-label="CurveStudio">
+    <header className={stuck ? "hp-hdr hp-hdr--stuck" : "hp-hdr"}>
+      <div className="hp-wrap hp-hdr__bar">
+        <Link to="/" className="hp-hdr__brand">
           <img
-            className="brand__logo"
             src="/curvestudio-logo.png"
             alt="ConcreteInfo CurveStudio"
             width={165}
             height={44}
           />
         </Link>
-        <nav aria-label="Main" className="public-nav">
+        <nav className="hp-hdr__nav" aria-label="Main">
           <Link to="/#features">Features</Link>
-          <Link to="/#how-it-works">How it works</Link>
           <Link to="/#models">Models</Link>
+          <Link to="/#statistics">Statistics</Link>
           <Link to="/#use-cases">Use cases</Link>
           <Link to="/#faq">FAQ</Link>
         </nav>
-        <div className="app-header__right">
+        <div className="hp-hdr__cta">
           <Link to="/#login-card" className="btn btn--accent-outline btn--pill">
             Sign in
           </Link>
@@ -131,7 +149,7 @@ export default function App(): ReactElement {
             />
           </Routes>
         ) : (
-          <>
+          <div className="public-shell">
             <PublicHeader />
             <Routes>
               <Route path="/" element={<HomePage />} />
@@ -194,7 +212,7 @@ export default function App(): ReactElement {
               />
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
-          </>
+          </div>
         )}
       </div>
     </ThemeProvider>
