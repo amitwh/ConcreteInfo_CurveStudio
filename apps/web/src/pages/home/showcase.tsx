@@ -6,6 +6,11 @@
  * the same in the light and the dark theme. No images, no chart library, nothing to
  * download. The figures are an illustrative run rather than live data, and the stage
  * says so under the dots.
+ *
+ * As in CMDApp, the caption, the dots and the note sit OUTSIDE the tinted panel, so
+ * a chip that lands on a corner of the panel never lands on the caption. Each figure
+ * is drawn to keep the two corners its own chips land in free of text and of marks
+ * that carry data.
  */
 
 import {
@@ -39,7 +44,7 @@ export const SHOWCASE_SLIDES: readonly ShowcaseSlide[] = [
     title: "Auto-fit ranking — 174 candidates",
     path: "Discovery · ranking",
     claim: "Every applicable model is fitted and ranked in one run. The order is the result.",
-    chips: ["Candidates fitted · 174", "Best by AICc · 1"],
+    chips: ["Best by AICc · 1", "Ranking · Ties share a rank"],
   },
   {
     title: "A fit with its uncertainty",
@@ -57,19 +62,19 @@ export const SHOWCASE_SLIDES: readonly ShowcaseSlide[] = [
     title: "NIST StRD reference sets",
     path: "Validation · NIST",
     claim: "The NIST StRD certified datasets are the regression test behind every release.",
-    chips: ["Certified datasets · 20", "Checks run · every release"],
+    chips: ["Certified datasets · 20", "Checks run · CI on every push"],
   },
   {
     title: "The model library",
     path: "Library · ~200 forms",
     claim: "Your own equation, your own weights, your own bounds.",
-    chips: ["Model forms · ~200", "Your own equation · yes"],
+    chips: ["Family · power law", "Your own equation · yes"],
   },
   {
     title: "One export, everything in it",
     path: "Reporting · exports",
     claim: "One export carries the data, the model and the diagnostics.",
-    chips: ["Formats · 6", "Carries · data + fit + stats"],
+    chips: ["Export format · PDF", "Carries · data + fit + stats"],
   },
 ];
 
@@ -91,15 +96,16 @@ interface ShowcaseChip {
 
 /**
  * The two places each slide's chips sit, so no two slides in a row wear the same
- * pair of positions around the panel.
+ * pair of positions around the panel. Each figure is drawn to keep the two corners
+ * its own chips land in free of text and of marks that carry data.
  */
 const SLIDE_SLOTS: readonly (readonly [ChipSlot, ChipSlot])[] = [
   ["a", "b"],
-  ["b", "c"],
+  ["b", "d"],
   ["c", "d"],
-  ["d", "a"],
   ["a", "c"],
   ["b", "d"],
+  ["a", "c"],
 ];
 
 /** The twelve chips, two to a slide, split into their label and their value. */
@@ -119,13 +125,26 @@ const SHOWCASE_CHIPS: readonly ShowcaseChip[] = SHOWCASE_SLIDES.flatMap((slide, 
 
 /* ---- the six figures -------------------------------------------------------------- */
 
+/*
+ * The figures are drawn so that each slide keeps the two corners its own chips land
+ * in empty. The corners, in the SVG's own viewBox units (0 0 340 190):
+ *
+ *   slot a  top-left      x 0..80,    y 0..32
+ *   slot b  upper-right   x 256..340, y 42..88
+ *   slot c  lower-left    x 0..80,    y 138..190
+ *   slot d  lower-right   x 256..340, y 148..190
+ *
+ * The panel is not exactly 340 px wide, so these are the drawing's corners rather
+ * than the chips' exact pixels; every figure below keeps them clear anyway.
+ */
+
+/** The ranked candidates: the name, its R² and the length of its bar. */
 const RANKED_CANDIDATES = [
-  { form: "exp", r2: "0.9964", width: 186 },
-  { form: "exp + c", r2: "0.9949", width: 180 },
-  { form: "logistic", r2: "0.9912", width: 165 },
-  { form: "power", r2: "0.9871", width: 148 },
-  { form: "gauss", r2: "0.9738", width: 95 },
-  { form: "quad", r2: "0.9610", width: 44 },
+  { form: "exp", r2: "0.9964", width: 178 },
+  { form: "exp + c", r2: "0.9949", width: 172 },
+  { form: "logistic", r2: "0.9912", width: 158 },
+  { form: "power", r2: "0.9871", width: 142 },
+  { form: "gauss", r2: "0.9738", width: 92 },
 ] as const;
 
 const FIT_CURVE = "M40 138 C 96 130 148 104 196 72 C 244 40 286 26 322 22";
@@ -144,69 +163,70 @@ const FIT_POINTS = [
 ] as const;
 
 const RESIDUAL_POINTS = [
-  [42, 78],
-  [54, 96],
-  [63, 70],
-  [75, 102],
-  [86, 84],
-  [97, 90],
-  [107, 67],
-  [118, 98],
-  [128, 86],
-  [138, 73],
-  [149, 94],
-  [159, 81],
-  [170, 100],
-  [181, 77],
-  [46, 111],
-  [110, 112],
+  [42, 67],
+  [54, 85],
+  [63, 59],
+  [75, 91],
+  [86, 73],
+  [97, 79],
+  [107, 56],
+  [118, 87],
+  [128, 75],
+  [138, 62],
+  [149, 83],
+  [159, 70],
+  [170, 89],
+  [181, 66],
+  [46, 100],
+  [110, 101],
 ] as const;
 
 const QQ_POINTS = [
-  [240, 137],
-  [253, 124],
-  [266, 110],
-  [278, 97],
-  [290, 80],
-  [301, 62],
-  [311, 42],
-  [246, 131],
+  [240, 115],
+  [253, 104],
+  [266, 92],
+  [278, 80],
+  [290, 66],
+  [301, 50],
+  [311, 34],
+  [246, 109],
 ] as const;
 
 /** The measured points on the exported report's plot. */
 const REPORT_POINTS = [
-  [56, 136],
-  [76, 124],
-  [96, 106],
-  [116, 88],
-  [138, 70],
-  [156, 56],
-  [170, 48],
+  [112, 138],
+  [130, 124],
+  [146, 106],
+  [162, 88],
+  [180, 70],
+  [195, 56],
+  [206, 48],
 ] as const;
 
 /** The certified datasets, as a grid of small multiples: each a log-scale plot. */
 const CERTIFIED_CELLS = [
-  { name: "Norris", offsets: [[12, 33], [24, 23], [34, 11]] },
-  { name: "Pontius", offsets: [[10, 37], [26, 19], [38, 8]] },
-  { name: "Misra1a", offsets: [[14, 31], [22, 25], [36, 9]] },
-  { name: "DanWood", offsets: [[9, 38], [23, 22], [33, 14]] },
-  { name: "Chwirut2", offsets: [[13, 32], [27, 20], [39, 7]] },
-  { name: "Eckerle4", offsets: [[11, 36], [25, 21], [36, 11]] },
+  { name: "Norris", cx: 88, cy: 22, offsets: [[12, 33], [24, 23], [34, 11]] },
+  { name: "Pontius", cx: 166, cy: 22, offsets: [[10, 37], [26, 19], [38, 8]] },
+  { name: "Misra1a", cx: 244, cy: 22, offsets: [[14, 31], [22, 25], [36, 9]] },
+  { name: "DanWood", cx: 88, cy: 110, offsets: [[9, 38], [23, 22], [33, 14]] },
+  { name: "Chwirut2", cx: 166, cy: 110, offsets: [[13, 32], [27, 20], [39, 7]] },
+  { name: "Eckerle4", cx: 244, cy: 110, offsets: [[11, 36], [25, 21], [36, 11]] },
 ] as const;
 
 const SLIDE_ART: readonly ReactElement[] = [
-  /* 1 — the candidates, ranked by AICc. */
-  <svg key="ranking" viewBox="0 0 340 190" role="img" aria-label="Candidates ranked by AICc; the best fit is highlighted">
-    <line x1="62" y1="10" x2="62" y2="166" stroke="var(--border-strong)" strokeWidth="1" />
+  /* 1 — the candidates, ranked by AICc. The rows start below the top-left corner,
+     where this slide's first chip lands, and the R² sits just left of the axis. */
+  <svg key="ranking" viewBox="0 0 340 190" role="img" aria-label="Five candidate models ranked by AICc; the best fit is highlighted">
+    <line x1="62" y1="34" x2="62" y2="158" stroke="var(--border-strong)" strokeWidth="1" />
     {RANKED_CANDIDATES.map((row, index) => {
-      const y = 14 + index * 27;
+      const y = 34 + index * 27;
       const best = index === 0;
       return (
         <g key={row.form}>
           <text
             x="4"
             y={y + 9.5}
-            fontSize="7"
+            fontSize="5.5"
             fontFamily="var(--hp-mono)"
             fill={best ? "var(--accent)" : "var(--muted)"}
           >
@@ -222,9 +242,9 @@ const SLIDE_ART: readonly ReactElement[] = [
             opacity={best ? 1 : 0.55}
           />
           <text
-            x="336"
+            x="56"
             y={y + 9.5}
-            fontSize="7.5"
+            fontSize="6"
             textAnchor="end"
             fontFamily="var(--hp-mono)"
             fill={best ? "var(--heading)" : "var(--text)"}
@@ -249,7 +269,9 @@ const SLIDE_ART: readonly ReactElement[] = [
     </text>
   </svg>,
 
-  /* 2 — the fit, its confidence band and the wider prediction band. */
+  /* 2 — the fit, its confidence band and the wider prediction band. The axis title
+     and the last tick both sit clear of the lower-right corner this slide's chips
+     land in. */
   <svg key="bands" viewBox="0 0 340 190" role="img" aria-label="Measured points with the fitted curve, its confidence band and the wider prediction band">
     <g stroke="var(--border-strong)" strokeWidth="0.6" opacity="0.45">
       <line x1="34" y1="46" x2="326" y2="46" />
@@ -285,33 +307,34 @@ const SLIDE_ART: readonly ReactElement[] = [
       <text x="40" y="166" textAnchor="middle">
         0
       </text>
-      <text x="106" y="166" textAnchor="middle">
-        2
-      </text>
-      <text x="172" y="166" textAnchor="middle">
+      <text x="91" y="166" textAnchor="middle">
         4
       </text>
-      <text x="238" y="166" textAnchor="middle">
-        6
-      </text>
-      <text x="304" y="166" textAnchor="middle">
+      <text x="142" y="166" textAnchor="middle">
         8
       </text>
-      <text x="326" y="178" textAnchor="end">
+      <text x="193" y="166" textAnchor="middle">
+        12
+      </text>
+      <text x="244" y="166" textAnchor="middle">
+        16
+      </text>
+      <text x="250" y="180" textAnchor="end">
         time (h)
       </text>
     </g>
   </svg>,
 
-  /* 3 — residuals against the fit, and the normal Q-Q plot beside them. */
+  /* 3 — residuals against the fit, and the normal Q-Q plot beside them. Both panels
+     end above the bottom strip, where this slide's two chips land. */
   <svg key="residuals" viewBox="0 0 340 190" role="img" aria-label="Residuals against the fitted values with a zero line, and a normal Q-Q plot beside it">
-    <path d="M30 152 H190" fill="none" stroke="var(--border-strong)" strokeWidth="1" />
-    <path d="M30 18 V152" fill="none" stroke="var(--border-strong)" strokeWidth="1" />
+    <path d="M30 132 H190" fill="none" stroke="var(--border-strong)" strokeWidth="1" />
+    <path d="M30 18 V132" fill="none" stroke="var(--border-strong)" strokeWidth="1" />
     <line
       x1="30"
-      y1="86"
+      y1="75"
       x2="190"
-      y2="86"
+      y2="75"
       stroke="var(--border-strong)"
       strokeWidth="1"
       strokeDasharray="4 3"
@@ -325,13 +348,13 @@ const SLIDE_ART: readonly ReactElement[] = [
       <text x="30" y="13">
         residuals
       </text>
-      <text x="27" y="89" textAnchor="end">
+      <text x="27" y="78" textAnchor="end">
         0
       </text>
     </g>
-    <path d="M226 152 H326" fill="none" stroke="var(--border-strong)" strokeWidth="1" />
-    <path d="M226 18 V152" fill="none" stroke="var(--border-strong)" strokeWidth="1" />
-    <path d="M234 144 L318 26" fill="none" stroke="var(--border-strong)" strokeWidth="1" />
+    <path d="M226 132 H326" fill="none" stroke="var(--border-strong)" strokeWidth="1" />
+    <path d="M226 18 V132" fill="none" stroke="var(--border-strong)" strokeWidth="1" />
+    <path d="M234 124 L316 24" fill="none" stroke="var(--border-strong)" strokeWidth="1" />
     <g fill="var(--accent)">
       {QQ_POINTS.map(([cx, cy]) => (
         <circle key={`${cx}-${cy}`} cx={cx} cy={cy} r="2.4" />
@@ -342,13 +365,12 @@ const SLIDE_ART: readonly ReactElement[] = [
     </text>
   </svg>,
 
-  /* 4 — the certified datasets, as small multiples on a log scale. */
+  /* 4 — the certified datasets, as small multiples on a log scale. The whole grid
+     sits to the right of the left-hand column, where this slide's chips land. */
   <svg key="certified" viewBox="0 0 340 190" role="img" aria-label="Certified value against computed value for six NIST StRD datasets, on a log scale">
-    {CERTIFIED_CELLS.map((cell, index) => {
-      const cx = 8 + (index % 3) * 112;
-      const cy = index < 3 ? 14 : 108;
-      const px = cx + 2;
-      const py = cy + 2;
+    {CERTIFIED_CELLS.map((cell) => {
+      const px = cell.cx + 2;
+      const py = cell.cy + 2;
       return (
         <g key={cell.name}>
           <rect
@@ -371,8 +393,8 @@ const SLIDE_ART: readonly ReactElement[] = [
             <circle key={`${cell.name}-${dx}`} cx={px + dx} cy={py + dy} r="1.9" fill="var(--accent)" />
           ))}
           <text
-            x={cx + 56}
-            y={cy + 30}
+            x={cell.cx + 54}
+            y={cell.cy + 30}
             fontSize="7"
             fontFamily="var(--hp-mono)"
             fill="var(--muted)"
@@ -382,121 +404,124 @@ const SLIDE_ART: readonly ReactElement[] = [
         </g>
       );
     })}
-    <text x="8" y="180" fontSize="7" fontFamily="var(--hp-mono)" fill="var(--muted)">
+    <text x="90" y="180" fontSize="7" fontFamily="var(--hp-mono)" fill="var(--muted)">
       certified vs computed, log scale
     </text>
   </svg>,
 
-  /* 5 — decay and growth curves on log axes. */
+  /* 5 — decay and growth curves on log axes. The plot is narrowed to the left of
+     the two right-hand corners this slide's chips land in, and the legend sits
+     between them. */
   <svg key="library" viewBox="0 0 340 190" role="img" aria-label="Decay and growth curves on logarithmic axes: a power law, an exponential and a saturating curve">
     <g stroke="var(--border-strong)" strokeWidth="0.6" opacity="0.45">
-      <line x1="129" y1="22" x2="129" y2="152" />
-      <line x1="224" y1="22" x2="224" y2="152" />
-      <line x1="34" y1="122" x2="320" y2="122" />
-      <line x1="34" y1="92" x2="320" y2="92" />
-      <line x1="34" y1="62" x2="320" y2="62" />
-      <line x1="34" y1="32" x2="320" y2="32" />
+      <line x1="98" y1="22" x2="98" y2="152" />
+      <line x1="174" y1="22" x2="174" y2="152" />
+      <line x1="22" y1="122" x2="250" y2="122" />
+      <line x1="22" y1="92" x2="250" y2="92" />
+      <line x1="22" y1="62" x2="250" y2="62" />
+      <line x1="22" y1="32" x2="250" y2="32" />
     </g>
-    <path d="M34 152 H320" fill="none" stroke="var(--border-strong)" strokeWidth="1" />
-    <path d="M34 22 V152" fill="none" stroke="var(--border-strong)" strokeWidth="1" />
-    <path d="M34 118 L320 44" fill="none" stroke="var(--accent)" strokeWidth="2.2" />
+    <path d="M22 152 H250" fill="none" stroke="var(--border-strong)" strokeWidth="1" />
+    <path d="M22 22 V152" fill="none" stroke="var(--border-strong)" strokeWidth="1" />
+    <path d="M22 118 L250 44" fill="none" stroke="var(--accent)" strokeWidth="2.2" />
     <path
-      d="M34 144 C 130 134 220 82 320 30"
+      d="M22 144 C 108 134 180 82 250 30"
       fill="none"
       stroke="var(--text)"
       strokeWidth="1.8"
       strokeDasharray="5 3"
     />
     <path
-      d="M34 122 C 96 84 168 58 250 52 C 280 50 300 49 320 49"
+      d="M22 122 C 81 84 138 58 204 52 C 228 50 244 49 250 49"
       fill="none"
       stroke="var(--muted)"
       strokeWidth="1.8"
       strokeDasharray="2 3"
     />
     <g fontSize="7" fontFamily="var(--hp-mono)" fill="var(--muted)">
-      <text x="30" y="155" textAnchor="end">
+      <text x="18" y="155" textAnchor="end">
         0.1
       </text>
-      <text x="30" y="125" textAnchor="end">
+      <text x="18" y="125" textAnchor="end">
         1
       </text>
-      <text x="30" y="95" textAnchor="end">
+      <text x="18" y="95" textAnchor="end">
         10
       </text>
-      <text x="30" y="65" textAnchor="end">
+      <text x="18" y="65" textAnchor="end">
         100
       </text>
-      <text x="30" y="35" textAnchor="end">
+      <text x="18" y="35" textAnchor="end">
         1k
       </text>
-      <text x="34" y="166" textAnchor="middle">
+      <text x="24" y="166" textAnchor="middle">
         1
       </text>
-      <text x="129" y="166" textAnchor="middle">
+      <text x="99" y="166" textAnchor="middle">
         10
       </text>
-      <text x="224" y="166" textAnchor="middle">
+      <text x="174" y="166" textAnchor="middle">
         100
       </text>
-      <text x="319" y="166" textAnchor="middle">
+      <text x="246" y="166" textAnchor="middle">
         1k
       </text>
     </g>
     <g fontSize="7" fontFamily="var(--hp-mono)" fill="var(--muted)">
-      <line x1="222" y1="117" x2="238" y2="117" stroke="var(--accent)" strokeWidth="2" />
-      <text x="243" y="120">
+      <line x1="264" y1="102" x2="278" y2="102" stroke="var(--accent)" strokeWidth="2" />
+      <text x="283" y="105">
         power law
       </text>
       <line
-        x1="222"
-        y1="129"
-        x2="238"
-        y2="129"
+        x1="264"
+        y1="118"
+        x2="278"
+        y2="118"
         stroke="var(--text)"
         strokeWidth="1.6"
         strokeDasharray="5 3"
       />
-      <text x="243" y="132">
+      <text x="283" y="121">
         exponential
       </text>
       <line
-        x1="222"
-        y1="141"
-        x2="238"
-        y2="141"
+        x1="264"
+        y1="134"
+        x2="278"
+        y2="134"
         stroke="var(--muted)"
         strokeWidth="1.6"
         strokeDasharray="2 3"
       />
-      <text x="243" y="144">
+      <text x="283" y="137">
         saturating
       </text>
     </g>
   </svg>,
 
-  /* 6 — the exported report: a plot area and the parameters behind it. */
+  /* 6 — the exported report: a plot area and the parameters behind it. The sheet
+     sits to the right of the left-hand column, where this slide's chips land. */
   <svg key="report" viewBox="0 0 340 190" role="img" aria-label="An exported report: a plot of the fitted curve and a table of the fitted parameters">
     <rect
-      x="30"
+      x="90"
       y="8"
-      width="280"
+      width="202"
       height="174"
       rx="5"
       fill="none"
       stroke="var(--border-strong)"
       strokeWidth="1"
     />
-    <line x1="30" y1="28" x2="310" y2="28" stroke="var(--border-strong)" strokeWidth="0.6" opacity="0.6" />
-    <text x="42" y="21" fontSize="7.5" fontFamily="var(--hp-mono)" fill="var(--heading)">
+    <line x1="90" y1="28" x2="292" y2="28" stroke="var(--border-strong)" strokeWidth="0.6" opacity="0.6" />
+    <text x="100" y="21" fontSize="7.5" fontFamily="var(--hp-mono)" fill="var(--heading)">
       FIT REPORT
     </text>
-    <text x="96" y="21" fontSize="7" fontFamily="var(--hp-mono)" fill="var(--muted)">
+    <text x="152" y="21" fontSize="7" fontFamily="var(--hp-mono)" fill="var(--muted)">
       y = a·exp(−b·x)+c
     </text>
-    <rect x="272" y="13" width="26" height="12" rx="6" fill="var(--accent)" opacity="0.16" />
+    <rect x="252" y="13" width="26" height="12" rx="6" fill="var(--accent)" opacity="0.16" />
     <text
-      x="285"
+      x="265"
       y="22"
       fontSize="6.5"
       textAnchor="middle"
@@ -505,11 +530,11 @@ const SLIDE_ART: readonly ReactElement[] = [
     >
       PDF
     </text>
-    <line x1="44" y1="96" x2="176" y2="96" stroke="var(--border-strong)" strokeWidth="0.6" opacity="0.4" />
-    <path d="M44 152 H176" fill="none" stroke="var(--border-strong)" strokeWidth="1" />
-    <path d="M44 40 V152" fill="none" stroke="var(--border-strong)" strokeWidth="1" />
+    <line x1="104" y1="96" x2="212" y2="96" stroke="var(--border-strong)" strokeWidth="0.6" opacity="0.4" />
+    <path d="M104 152 H212" fill="none" stroke="var(--border-strong)" strokeWidth="1" />
+    <path d="M104 40 V152" fill="none" stroke="var(--border-strong)" strokeWidth="1" />
     <path
-      d="M50 142 C 78 134 104 106 130 78 C 146 62 160 52 172 47"
+      d="M109 142 C 130 134 149 106 168 82 C 182 66 192 56 202 51"
       fill="none"
       stroke="var(--accent)"
       strokeWidth="2"
@@ -520,59 +545,59 @@ const SLIDE_ART: readonly ReactElement[] = [
       ))}
     </g>
     <g fontSize="6.5" fontFamily="var(--hp-mono)" fill="var(--muted)">
-      <text x="40" y="46" textAnchor="end">
+      <text x="100" y="46" textAnchor="end">
         y
       </text>
-      <text x="174" y="160" textAnchor="end">
+      <text x="210" y="160" textAnchor="end">
         x
       </text>
     </g>
     <g fontSize="6.8" fontFamily="var(--hp-mono)" fill="var(--muted)">
-      <text x="192" y="50">
+      <text x="222" y="50">
         a
       </text>
-      <text x="192" y="70">
+      <text x="222" y="70">
         b
       </text>
-      <text x="192" y="90">
+      <text x="222" y="90">
         R²
       </text>
-      <text x="192" y="110">
+      <text x="222" y="110">
         RMSE
       </text>
-      <text x="192" y="130">
+      <text x="222" y="130">
         AICc
       </text>
     </g>
     <g fontSize="7.5" fontFamily="var(--hp-mono)" fill="var(--text)" textAnchor="end">
-      <text x="296" y="50">
+      <text x="284" y="50">
         1.024e2
       </text>
-      <text x="296" y="70">
+      <text x="284" y="70">
         4.15e-1
       </text>
-      <text x="296" y="90">
+      <text x="284" y="90">
         0.9964
       </text>
-      <text x="296" y="110">
+      <text x="284" y="110">
         1.84
       </text>
-      <text x="296" y="130">
+      <text x="284" y="130">
         −182.4
       </text>
     </g>
     <g stroke="var(--border-strong)" strokeWidth="0.6" opacity="0.45">
-      <line x1="192" y1="58" x2="296" y2="58" />
-      <line x1="192" y1="78" x2="296" y2="78" />
-      <line x1="192" y1="98" x2="296" y2="98" />
-      <line x1="192" y1="118" x2="296" y2="118" />
-      <line x1="192" y1="138" x2="296" y2="138" />
+      <line x1="222" y1="58" x2="284" y2="58" />
+      <line x1="222" y1="78" x2="284" y2="78" />
+      <line x1="222" y1="98" x2="284" y2="98" />
+      <line x1="222" y1="118" x2="284" y2="118" />
+      <line x1="222" y1="138" x2="284" y2="138" />
     </g>
-    <text x="42" y="172" fontSize="6.5" fontFamily="var(--hp-mono)" fill="var(--muted)">
+    <text x="102" y="172" fontSize="6.5" fontFamily="var(--hp-mono)" fill="var(--muted)">
       CurveStudio
     </text>
     <text
-      x="298"
+      x="280"
       y="172"
       fontSize="6.5"
       textAnchor="end"
@@ -652,8 +677,13 @@ export function Showcase({ onSlideChange }: ShowcaseProps = {}): ReactElement {
         )
           return;
       }
-      if (event.key === "ArrowLeft") step(-1);
-      else if (event.key === "ArrowRight") step(1);
+      if (event.key === "ArrowLeft") {
+        step(-1);
+        event.preventDefault();
+      } else if (event.key === "ArrowRight") {
+        step(1);
+        event.preventDefault();
+      }
     };
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
@@ -672,45 +702,47 @@ export function Showcase({ onSlideChange }: ShowcaseProps = {}): ReactElement {
   const current = SHOWCASE_SLIDES[index] ?? SHOWCASE_SLIDES[0]!;
 
   return (
-    <div
-      ref={stageRef}
-      className="hp-stage"
-      role="group"
-      aria-roledescription="carousel"
-      aria-label="What CurveStudio does"
-      tabIndex={0}
-      onMouseEnter={() => setPaused(true)}
-      onMouseLeave={() => setPaused(false)}
-      onKeyDown={onStageKeyDown}
-    >
-      {SHOWCASE_SLIDES.map((slide, slideIndex) => (
-        <div
-          key={slide.title}
-          id={`${uid}-panel-${slideIndex}`}
-          className={
-            slideIndex === index ? "hp-stage__art hp-stage__art--on" : "hp-stage__art"
-          }
-          role="tabpanel"
-          aria-labelledby={`${uid}-tab-${slideIndex}`}
-          aria-hidden={slideIndex === index ? undefined : true}
-        >
-          {SLIDE_ART[slideIndex]}
-        </div>
-      ))}
+    <div className="hp-stage-wrap">
+      <div
+        ref={stageRef}
+        className="hp-stage"
+        role="group"
+        aria-roledescription="carousel"
+        aria-label="What CurveStudio does"
+        tabIndex={0}
+        onMouseEnter={() => setPaused(true)}
+        onMouseLeave={() => setPaused(false)}
+        onKeyDown={onStageKeyDown}
+      >
+        {SHOWCASE_SLIDES.map((slide, slideIndex) => (
+          <div
+            key={slide.title}
+            id={`${uid}-panel-${slideIndex}`}
+            className={
+              slideIndex === index ? "hp-stage__art hp-stage__art--on" : "hp-stage__art"
+            }
+            role="tabpanel"
+            aria-labelledby={`${uid}-tab-${slideIndex}`}
+            aria-hidden={slideIndex === index ? undefined : true}
+          >
+            {SLIDE_ART[slideIndex]}
+          </div>
+        ))}
 
-      {SHOWCASE_CHIPS.map((chip) => (
-        <div
-          key={`${chip.slide}-${chip.label}`}
-          className={
-            chip.slide === index ? "hp-stage__chip" : "hp-stage__chip hp-stage__chip--off"
-          }
-          data-slot={chip.slot}
-          data-primary={chip.primary ? "true" : undefined}
-        >
-          <span className="hp-stage__chip-label">{chip.label}</span>
-          <span className="hp-stage__chip-value">{chip.value}</span>
-        </div>
-      ))}
+        {SHOWCASE_CHIPS.map((chip) => (
+          <div
+            key={`${chip.slide}-${chip.label}`}
+            className={
+              chip.slide === index ? "hp-stage__chip" : "hp-stage__chip hp-stage__chip--off"
+            }
+            data-slot={chip.slot}
+            data-primary={chip.primary ? "true" : undefined}
+          >
+            <span className="hp-stage__chip-label">{chip.label}</span>
+            <span className="hp-stage__chip-value">{chip.value}</span>
+          </div>
+        ))}
+      </div>
 
       <div className="hp-stage__cap">
         <b className="hp-stage__cap-title">{current.title}</b>

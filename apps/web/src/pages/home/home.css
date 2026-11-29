@@ -229,29 +229,15 @@ html[data-theme="dark"] {
   line-height: 1.6;
 }
 
-/* The four figures under the headline: a big condensed numeral over a label. */
-.hp-kpis {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 9px;
-  margin: 1.4rem 0 0;
-}
-
-.hp-kpi {
-  min-width: 0;
-  padding: 0.6rem 0.7rem;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background: var(--surface);
-}
-
+/* The four figures in the hero's left column: a big condensed numeral over a label. */
 .hp-kpi__num {
   display: block;
   color: var(--accent);
   font-family: var(--hp-display);
-  font-size: 1.65rem;
+  font-size: 1.6rem;
   font-weight: 700;
   line-height: 1;
+  font-variant-numeric: tabular-nums;
 }
 
 .hp-kpi__label {
@@ -305,12 +291,21 @@ html[data-theme="dark"] {
 
 /* ---- the showcase stage ---- */
 
+/*
+ * The panel, and under it the caption, the dots and the note. As in CMDApp the
+ * caption and the dots sit OUTSIDE the tinted panel, so a chip that lands on a
+ * corner of the panel never lands on the caption.
+ */
+.hp-stage-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
 .hp-stage {
   position: relative;
   display: flex;
   flex-direction: column;
-  justify-content: flex-end;
-  gap: 0.55rem;
   min-height: 344px;
   padding: 22px;
   border: 1px solid var(--border);
@@ -335,7 +330,7 @@ html[data-theme="dark"] {
 
 .hp-stage__art {
   position: absolute;
-  inset: 16px 16px 84px 16px;
+  inset: 16px;
   display: grid;
   place-items: center;
   opacity: 0;
@@ -413,8 +408,6 @@ html[data-theme="dark"] {
 }
 
 .hp-stage__cap {
-  position: relative;
-  z-index: 1;
   display: flex;
   align-items: baseline;
   justify-content: space-between;
@@ -435,8 +428,6 @@ html[data-theme="dark"] {
 }
 
 .hp-stage__dots {
-  position: relative;
-  z-index: 1;
   display: flex;
   justify-content: center;
   gap: 6px;
@@ -466,8 +457,6 @@ html[data-theme="dark"] {
 }
 
 .hp-stage__note {
-  position: relative;
-  z-index: 1;
   margin: 0;
   color: var(--muted);
   font-family: var(--hp-mono);
@@ -489,32 +478,19 @@ html[data-theme="dark"] {
 
 .hp-trust__stats {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(7.5rem, 1fr));
-  gap: 0.6rem 1.1rem;
-  margin: 1.3rem 0 0;
-  padding-top: 1rem;
-  border-top: 1px solid var(--border);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.55rem;
+  margin: 1.15rem 0 0;
 }
 
 .hp-trust__stat {
   display: grid;
   gap: 0.12rem;
   min-width: 0;
-}
-
-.hp-trust__stat strong {
-  color: var(--heading);
-  font-family: var(--hp-display);
-  font-size: 1.5rem;
-  font-weight: 700;
-  line-height: 1;
-  font-variant-numeric: tabular-nums;
-}
-
-.hp-trust__stat span {
-  color: var(--muted);
-  font-size: 0.7rem;
-  line-height: 1.35;
+  padding: 0.55rem 0.65rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
 }
 
 .hp-ship {
@@ -1610,7 +1586,6 @@ html[data-theme="dark"] {
   /* The chips leave the panel edge and stack under the plot instead. */
   .hp-stage {
     min-height: 0;
-    justify-content: flex-start;
     gap: 0.5rem;
   }
 
@@ -1741,7 +1716,7 @@ html[data-theme="dark"] {
 }
 
 @media (max-width: 600px) {
-  .hp-kpis {
+  .hp-trust__stats {
     grid-template-columns: 1fr 1fr;
   }
 

@@ -925,83 +925,81 @@ export function HomePage(): ReactElement {
   return (
     <>
       <main className="hp-main" id="top" ref={mainRef}>
-        {/* 1 — the hero: the claim, the actions and the rotating stage */}
-        <section className="hp-hero">
-          <div className="hp-wrap hp-hero__grid">
-            <div className="hp-hero__copy">
-              <p className="hp-eyebrow">CURVE FITTING AND STATISTICS · VALIDATED ON NIST STRD DATASETS</p>
-              <h1 className="hp-display">
-                <span className="hp-display__line">From paired measurements </span>
-                <span className="hp-display__line">to a defensible model. </span>
-                <span className="hp-display__line">
-                  <span className="hp-display__accent">automatically.</span>
-                </span>
-              </h1>
-              <p className="hp-lede">
-                CurveStudio fits every applicable model to your data, ranks them on the evidence,
-                and gives you the statistics to report: parameter uncertainty and residual
-                diagnostics you can defend.
-              </p>
-              <div className="hp-claim">
-                {SHOWCASE_SLIDES.map((item, index) => (
-                  <p
-                    key={item.title}
-                    className={
-                      index === slide
-                        ? "hp-claim__item hp-claim__item--on"
-                        : "hp-claim__item"
-                    }
-                  >
-                    {item.claim}
-                  </p>
-                ))}
-              </div>
-              <div className="hp-actions">
-                <Link to="/register" className="btn btn--primary btn--pill">
-                  Create an account
-                </Link>
-                <Link to="/#login-card" className="btn btn--accent-outline btn--pill">
-                  Sign in
-                </Link>
-              </div>
-            </div>
-
-            <div className="hp-hero__stage">
-              <Showcase onSlideChange={setSlide} />
-            </div>
-          </div>
-        </section>
-
-        {/* 2 — the trust strip: the figures and the pills */}
+        {/* 1 — the hero: the figures, the claim, the actions and the rotating stage */}
         <div className="hp-trust">
-          <div className="hp-wrap">
-            <div className="hp-trust__stats">
-              <div className="hp-trust__stat">
-                <strong className="hp-kpi__num">
-                  <CountUp target={174} />
-                </strong>
-                <span className="hp-kpi__label">candidates ranked in one run</span>
+          <section className="hp-hero">
+            <div className="hp-wrap hp-hero__grid">
+              <div className="hp-hero__copy">
+                <p className="hp-eyebrow">CURVE FITTING AND STATISTICS · VALIDATED ON NIST STRD DATASETS</p>
+                <h1 className="hp-display">
+                  <span className="hp-display__line">From paired measurements </span>
+                  <span className="hp-display__line">to a defensible model. </span>
+                  <span className="hp-display__line">
+                    <span className="hp-display__accent">automatically.</span>
+                  </span>
+                </h1>
+                <p className="hp-lede">
+                  CurveStudio fits every applicable model to your data, ranks them on the evidence,
+                  and gives you the statistics to report: parameter uncertainty and residual
+                  diagnostics you can defend.
+                </p>
+                <div className="hp-trust__stats">
+                  <div className="hp-trust__stat">
+                    <strong className="hp-kpi__num">
+                      <CountUp target={174} />
+                    </strong>
+                    <span className="hp-kpi__label">candidates ranked in one run</span>
+                  </div>
+                  <div className="hp-trust__stat">
+                    <strong className="hp-kpi__num">
+                      <CountUp target={200} prefix="~" />
+                    </strong>
+                    <span className="hp-kpi__label">models in the library</span>
+                  </div>
+                  <div className="hp-trust__stat">
+                    <strong className="hp-kpi__num">
+                      <CountUp target={29} />
+                    </strong>
+                    <span className="hp-kpi__label">statistical tools</span>
+                  </div>
+                  <div className="hp-trust__stat">
+                    <strong className="hp-kpi__num">
+                      <CountUp target={6} />
+                    </strong>
+                    <span className="hp-kpi__label">export formats</span>
+                  </div>
+                </div>
+                <div className="hp-claim">
+                  {SHOWCASE_SLIDES.map((item, index) => (
+                    <p
+                      key={item.title}
+                      className={
+                        index === slide
+                          ? "hp-claim__item hp-claim__item--on"
+                          : "hp-claim__item"
+                      }
+                    >
+                      {item.claim}
+                    </p>
+                  ))}
+                </div>
+                <div className="hp-actions">
+                  <Link to="/register" className="btn btn--primary btn--pill">
+                    Create an account
+                  </Link>
+                  <Link to="/#login-card" className="btn btn--accent-outline btn--pill">
+                    Sign in
+                  </Link>
+                </div>
               </div>
-              <div className="hp-trust__stat">
-                <strong className="hp-kpi__num">
-                  <CountUp target={200} prefix="~" />
-                </strong>
-                <span className="hp-kpi__label">models in the library</span>
-              </div>
-              <div className="hp-trust__stat">
-                <strong className="hp-kpi__num">
-                  <CountUp target={29} />
-                </strong>
-                <span className="hp-kpi__label">statistical tools</span>
-              </div>
-              <div className="hp-trust__stat">
-                <strong className="hp-kpi__num">
-                  <CountUp target={6} />
-                </strong>
-                <span className="hp-kpi__label">export formats</span>
+
+              <div className="hp-hero__stage">
+                <Showcase onSlideChange={setSlide} />
               </div>
             </div>
-          </div>
+          </section>
+
+          {/* 2 — the pill band: what is in the box today */}
           <section className="hp-ship">
             <div className="hp-wrap hp-pills">
               <span className="hp-pill">NIST StRD reference sets</span>
