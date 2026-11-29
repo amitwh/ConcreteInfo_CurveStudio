@@ -14,7 +14,13 @@ import { installErrorReporter, reportApiError } from "./lib/errorReporter";
 // CDN (Google Fonts etc.) may be used. Vite fingerprints and emits the woff2 files.
 import "@fontsource-variable/inter";
 import "@fontsource-variable/jetbrains-mono";
+// The home page's display face, in the two weights it uses. Barlow Condensed is not
+// available as a variable font, so the two static weights come in separately.
+import "@fontsource/barlow-condensed/600.css";
+import "@fontsource/barlow-condensed/700.css";
 import "./styles.css";
+// The home page's own design system, after the app stylesheet so it wins on order.
+import "./pages/home/home.css";
 
 /**
  * Server state for the screens that read it through TanStack Query. One failed attempt is
