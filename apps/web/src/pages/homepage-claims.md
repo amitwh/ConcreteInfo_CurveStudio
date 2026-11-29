@@ -32,6 +32,77 @@ Pinned by the "keeps the trust strip pills and stats" test in `HomePage.test.tsx
 | "~200 models in the library" | As "~200 models" above |
 | "6 export formats" | CSV and JSON: `apps/web/src/workspace/results/PredictTab.tsx` and the autofit panel, served by `apps/api/src/curvestudio_api/export.py`. PDF report: `apps/web/src/lib/report/export.ts`. PNG plot: `apps/web/src/components/PlotChart.tsx` (`downloadPlotPng`). XLSX report: `packages/reporting/src/curvestudio_reporting/xlsx_report.py` (desktop today). SVG plot: `packages/plotting/src/curvestudio_plotting/figures.py` (desktop today). **Timing note:** the web app gains the server-side XLSX report and SVG plot in Task 3, and Task 3 also lands the test that pins this count. Until then the count is six on the desktop and four live formats on the web |
 
+## Hero stat cards
+
+The four cards under the lede carry `174`, `~200`, `29` and `6`. They are the same four
+numbers the trust strip carried before the redesign moved them into the hero, so the
+backing is the trust strip's row for row. `HomePage.test.tsx` matches each of the four
+exactly once inside `.hp-trust`, so no other element on the page may print them bare —
+the showcase chips were changed for this reason.
+
+| Card | Backing |
+|---|---|
+| 174 — "candidates ranked in one run" | As the trust strip's "174 candidates ranked in one run" above |
+| ~200 — "models in the library" | As the trust strip's "~200 models"; the count is pinned by `tests/api/test_api_platform.py::test_catalogue_size_backs_the_home_page_claim` (200 models) |
+| 29 — "statistical tools" | As the Statistics section's twenty-nine tool count: `packages/core/src/curvestudio/tools/stats/registry.py` |
+| 6 — "export formats" | As the trust strip's "6 export formats" above |
+
+The numerals count up as the page is read (`CountUp` in `HomePage.tsx`) and land on those
+values. No other number on the page is animated.
+
+## Hero showcase stage
+
+The hero's right column is a rotating stage (`apps/web/src/pages/home/showcase.tsx`): six
+slides, two floating chips each, auto-advancing every 6.5 s and pausable. Each slide is a
+hand-authored inline SVG — no images, no Plotly, no download — and the stage says so below
+the panel: "Figures are an illustrative run, not live data."
+
+The chip **values** are illustrative example runs. The chip **statements** are facts. Only
+one chip value is a count of something real.
+
+| Slide | Chip | Status | Backing |
+|---|---|---|---|
+| Auto-fit ranking | "Best by AICc · 1" | illustrative value | `discovery/ranking.py` orders the candidates by AICc |
+| Auto-fit ranking | "Ranking · Ties share a rank" | factual | `discovery/ranking.py`: candidates that draw the same curve share a rank |
+| A fit with its uncertainty | "R² (adj.) · 0.9873" | illustrative value | `discovery/ranking.py` reports adjusted R² per candidate |
+| A fit with its uncertainty | "RMSE · 0.0142" | illustrative value | as above |
+| Residual diagnostics | "Shapiro–Wilk p · 0.24" | illustrative value | `diagnostics/hypothesis_tests.py` |
+| Residual diagnostics | "Durbin–Watson · 1.97" | illustrative value | `diagnostics/hypothesis_tests.py` |
+| NIST StRD reference sets | "Certified datasets · 20" | **factual count** | The repository vendors 20 certified StRD datasets and the harness grades all 20: 5 linear (`tests/data/nist_strd/linear/` — Filip, Norris, Pontius, Wampler1, Wampler4 — graded in `tests/numerical/test_nist_linear.py`), 12 nonlinear (`tests/data/nist_strd/nonlinear/`, the twelve entries of `NIST_EXPRESSIONS` — `tests/numerical/nist_models.py`, graded in `tests/numerical/test_nist_nonlinear.py`) and 3 hard-start problems (`tests/data/nist_strd/nonlinear_hard/` — Bennett5, Rat43, Thurber — graded in `tests/numerical/test_nist_multistart.py`). NIST publishes 27 in total; the repository vendors 20 of them |
+| NIST StRD reference sets | "Checks run · CI on every push" | factual | `.github/workflows/ci.yml` runs on every push. The push run is `pytest -m "not slow"`, so the problems marked slow (Pontius, Wampler4, Filip and the multistart hard set) are graded in the nightly run, not on the push |
+| The model library | "Family · power law" | factual | `packages/model_library/src/curvestudio_models/families/power_log.py` |
+| The model library | "Your own equation · yes" | factual | `packages/core/src/curvestudio/expressions/grammar.py` (named parameters, start values, bounds) |
+| One export, everything in it | "Export format · PDF" | factual | `apps/web/src/lib/report/export.ts` |
+| One export, everything in it | "Carries · data + fit + stats" | factual | `packages/reporting/src/curvestudio_reporting/`; `apps/api/src/curvestudio_api/export.py` |
+
+The six rotating claim lines under the cards are the slides' claims, one per slide, and
+each restates a row already backed above:
+
+| Claim | Backing |
+|---|---|
+| "Every applicable model is fitted and ranked in one run. The order is the result." | `discovery/engine.py`, `discovery/candidates.py`, `discovery/ranking.py` |
+| "Adjusted R², AICc, RMSE and the parameter standard errors travel with the fit." | `discovery/ranking.py`; `fitting/_uncertainty.py`; `statistics/bands.py` |
+| "Residual diagnostics that show what a good R² is hiding." | `diagnostics/hypothesis_tests.py`, `diagnostics/residuals.py`, `diagnostics/report.py` |
+| "The NIST StRD certified datasets are the regression test behind every release." | `packages/core/src/curvestudio/testing/nist.py`; `tests/numerical/test_nist_*.py` |
+| "Your own equation, your own weights, your own bounds." | `expressions/grammar.py`; weighted least squares in `fitting/api.py` (`data.weights`) |
+| "One export carries the data, the model and the diagnostics." | `packages/reporting/`; `apps/api/src/curvestudio_api/export.py`; `apps/web/src/lib/report/export.ts` |
+
+## Before and now
+
+The band pairs what a paired-measurement analysis costs when the model choice is a matter
+of taste against the same analysis run through CurveStudio. Both columns describe what the
+software does, so neither carries a number.
+
+| "Now" | "With CurveStudio" | Backing |
+|---|---|---|
+| "a spreadsheet of pasted values" | "the pairs uploaded once" | `apps/web/src/workspace/` — the dataset upload and `SpreadsheetPaste.tsx` |
+| "a script copied from a forum" | "every applicable form enumerated" | `discovery/candidates.py` (`enumerate_candidates`) |
+| "whichever model happened to look best" | "candidates ranked by AICc, then BIC, then cross-validated error" | `discovery/ranking.py` |
+| "R² on its own" | "adjusted R², RMSE and confidence intervals side by side" | `discovery/ranking.py`; `fitting/_uncertainty.py` |
+| "parameters with no uncertainty" | "parameter standard errors and confidence bands" | `fitting/_uncertainty.py`; `statistics/bands.py` |
+| "a reviewer asking how the model was chosen" | "residual tests for normality, autocorrelation and heteroscedasticity" | `diagnostics/hypothesis_tests.py` (Shapiro–Wilk, Anderson–Darling, Durbin–Watson, Ljung–Box, Breusch–Pagan) |
+| "the whole analysis redone for the next paper" | "one export carrying the data, the fit and the diagnostics" | `packages/reporting/`; `apps/api/src/curvestudio_api/export.py` |
+
 ## Who it is for
 
 No numerical claims. The five cards and their bodies are pinned by the
