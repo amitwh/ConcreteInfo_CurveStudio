@@ -608,29 +608,12 @@ const styles = StyleSheet.create({
 const NO_HYPHENATION = { hyphenationCallback: (word: string): string[] => [word] };
 
 /**
- * The embedded faces have no glyph for U+2212 MINUS SIGN, so a minus written with it
- * would simply vanish — and an equation without its minus is a different equation.
- * The hyphen-minus carries the same meaning, and every face has it.
+ * The embedded faces cover every codepoint the copy uses — Latin, Greek, math
+ * operators (U+2212 minus included), sub/superscripts — since the fonts were
+ * rebuilt from the full variable sources by `scripts/build_report_fonts.py`.
+ * Nothing is substituted on the way in: the equations print the same minus
+ * sign the page shows.
  */
-const MINUS_SIGN = "−";
-
-/**
- * Every printed string, with the characters the embedded faces can actually draw.
- */
-function printable<T>(value: T): T {
-  if (typeof value === "string") {
-    return value.replaceAll(MINUS_SIGN, "-") as T;
-  }
-  if (Array.isArray(value)) {
-    return value.map((item) => printable(item)) as T;
-  }
-  if (value !== null && typeof value === "object") {
-    const drawn: Record<string, unknown> = {};
-    for (const [key, item] of Object.entries(value)) drawn[key] = printable(item);
-    return drawn as T;
-  }
-  return value;
-}
 
 /* ---- the layout arithmetic ----------------------------------------------------------- */
 
@@ -1206,16 +1189,15 @@ export function Brochure({
   logoDataUrl,
   concreteInfoLogoDataUrl,
 }: BrochureProps): ReactElement {
-  const drawn = printable(model);
   return (
     <Document
-      title={drawn.title}
-      author={drawn.author}
+      title={model.title}
+      author={model.author}
       creator="CurveStudio"
-      subject={drawn.subject}
+      subject={model.subject}
       keywords="curve fitting, statistics, AICc, model ranking, CurveStudio, brochure"
     >
-      {drawn.pages.map((page, index) => {
+      {model.pages.map((page, index) => {
         if (page.kind === "cover") {
           return <CoverPage key="cover" page={page} logoDataUrl={logoDataUrl} />;
         }
