@@ -1789,3 +1789,57 @@ html[data-theme="dark"] {
     animation: none;
   }
 }
+
+/* ---- the brochure button ---- */
+
+/*
+ * The button that generates the home-page brochure in the browser. The quiet variant
+ * sits under the hero's two actions; the accent variant is the closing band's third
+ * button. One component, two placements.
+ */
+
+.hp-brochure__wrap {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+.hp-brochure__wrap--quiet {
+  display: block;
+  margin-top: 0.85rem;
+}
+
+.hp-brochure {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.8rem;
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+.hp-brochure:hover:not(:disabled) {
+  color: var(--accent);
+}
+
+.hp-brochure:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+.hp-brochure:disabled {
+  color: var(--muted);
+  cursor: progress;
+}
+
+.hp-brochure__error {
+  display: block;
+  margin-top: 0.4rem;
+  color: var(--accent);
+  font-size: 0.75rem;
+}

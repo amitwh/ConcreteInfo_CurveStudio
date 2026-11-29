@@ -27,31 +27,53 @@ import {
   type RefObject,
   type SubmitEvent,
 } from "react";
-import {
-  Activity,
-  Atom,
-  Cog,
-  FileText,
-  FlaskConical,
-  Gauge,
-  GraduationCap,
-  Layers,
-  ListChecks,
-  MonitorSmartphone,
-  Presentation,
-  ScrollText,
-  Sigma,
-  Sparkles,
-  TestTube,
-  TrendingUp,
-  Waves,
-} from "lucide-react";
+import { Layers, ListChecks, MonitorSmartphone, ScrollText } from "lucide-react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../api/auth";
 import { api, ApiError } from "../api/client";
 import { OAuthButtons } from "../components/OAuthButtons";
 import { errorText } from "../components/States";
 import otherProjects from "../content/other-projects.json";
+import {
+  COMPARISON_HEADINGS,
+  CONTACT_EMAIL,
+  CURVESTUDIO_ITEMS,
+  DESKTOP_APP_POINTS,
+  EQUATIONS,
+  FAQ,
+  FIT_AUDIT_SENTENCE,
+  FIT_AUDIT_TITLE,
+  FIT_CHART,
+  FIT_MODELS,
+  FIT_NOISE,
+  FIT_TOOLS_SENTENCE,
+  GALLERY_LEDE,
+  HERO_EYEBROW,
+  HERO_HEADLINE,
+  HERO_LEDE,
+  HERO_STATS,
+  METHODS_TEXT_SENTENCE,
+  METHODS_TEXT_TITLE,
+  MODEL_CATEGORIES,
+  MORE_EQUATIONS_CHIP,
+  PERSONAS,
+  PILLARS,
+  PRIOR_ART_SENTENCE,
+  PRIOR_ART_URL,
+  RANK_ROWS,
+  REQUIREMENTS,
+  SPLIT_HEADINGS,
+  STEPS,
+  STATISTICS_FAMILIES,
+  STATISTICS_TOOLS_SENTENCE,
+  STATISTICS_TOOLS_TITLE,
+  STAT_ROWS,
+  TODAY_ITEMS,
+  USE_CASES,
+  WEB_APP_POINTS,
+  type FitModel,
+} from "../content/homepage";
+import { BrochureButton } from "../lib/brochure/BrochureButton";
 import { SHOWCASE_SLIDES, Showcase } from "./home/showcase";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -154,328 +176,7 @@ function Sketch({ kind }: { kind: "upload" | "rank" | "inspect" | "export" }): R
   );
 }
 
-const PILLARS = [
-  {
-    icon: Sparkles,
-    title: "Auto-fit ranking",
-    body: "Every applicable model is fitted and ranked in one run. The order is the ranking, not a guess.",
-  },
-  {
-    icon: Sigma,
-    title: "Honest statistics",
-    body: "R², adjusted R², RMSE, AICc and confidence bands are all reported, not hidden behind one score.",
-  },
-  {
-    icon: FileText,
-    title: "Reproducible reports",
-    body: "Export PDF, XLSX or CSV with the data, parameters and diagnostics that produced the result.",
-  },
-] as const;
-
-const STEPS = [
-  {
-    kind: "upload" as const,
-    title: "Upload x/y data",
-    body: "Drop a CSV or XLSX file, or paste columns. Map the pair you want to fit.",
-  },
-  {
-    kind: "rank" as const,
-    title: "Every model tried and ranked",
-    body: "Around 200 forms are fitted and ordered by AICc or BIC, not by whichever looks best.",
-  },
-  {
-    kind: "inspect" as const,
-    title: "Inspect statistics, bands, diagnostics",
-    body: "Read the parameters, confidence bands and residuals before you trust a line.",
-  },
-  {
-    kind: "export" as const,
-    title: "Export PDF / XLSX / CSV",
-    body: "The report carries the inputs, the model, the statistics and the plots together.",
-  },
-] as const;
-
-const EQUATIONS = [
-  "y = a·exp(−b·x)+c",
-  "y = L/(1+exp(−k(x−x₀)))",
-  "y = Vmax·S/(Km+S)",
-  "y = a+b·x+c·x²",
-];
-
-/** What a paired-measurement analysis costs when the model choice is a matter of taste. */
-const TODAY_ITEMS = [
-  "a spreadsheet of pasted values",
-  "a script copied from a forum",
-  "whichever model happened to look best",
-  "R² on its own",
-  "parameters with no uncertainty",
-  "a reviewer asking how the model was chosen",
-  "the whole analysis redone for the next paper",
-] as const;
-
-/** The same analysis, run through CurveStudio. */
-const CURVESTUDIO_ITEMS = [
-  "the pairs uploaded once",
-  "every applicable form enumerated",
-  "candidates ranked by AICc, then BIC, then cross-validated error",
-  "adjusted R², RMSE and confidence intervals side by side",
-  "parameter standard errors and confidence bands",
-  "residual tests for normality, autocorrelation and heteroscedasticity",
-  "one export carrying the data, the fit and the diagnostics",
-] as const;
-
-const STAT_ROWS: ReadonlyArray<[string, string]> = [
-  ["R²", "0.9964"],
-  ["Adjusted R²", "0.9951"],
-  ["RMSE", "0.0412"],
-  ["AICc", "−182.4"],
-  ["95% confidence interval", "±0.083"],
-];
-
-const RANK_ROWS = [
-  { rank: 1, name: "y = a·exp(−b·x)+c", r2: "0.9964", status: "best", best: true },
-  { rank: 2, name: "y = a·exp(−b·x)", r2: "0.9949", status: "close", best: false },
-  { rank: 3, name: "y = L/(1+exp(−k(x−x₀)))", r2: "0.9912", status: "plausible", best: false },
-  { rank: 4, name: "y = c+a·x^b", r2: "0.9871", status: "plausible", best: false },
-  { rank: 5, name: "y = a+b·ln(x)", r2: "0.9738", status: "review", best: false },
-] as const;
-
-const USE_CASES = [
-  { icon: Activity, title: "Reaction kinetics", body: "Concentration against time, with rate constants and their limits." },
-  { icon: FlaskConical, title: "Enzyme kinetics", body: "Rate against substrate concentration." },
-  { icon: TrendingUp, title: "Growth curves", body: "Population against time." },
-  { icon: Gauge, title: "Calibration and drift", body: "Instrument response against standard concentration, today and next month." },
-  { icon: Waves, title: "Spectra and chromatograms", body: "Sum-of-peaks models resolve overlapping bands." },
-  { icon: Sigma, title: "Dose–response", body: "Sigmoid models give a half-maximal concentration with its interval." },
-  { icon: Atom, title: "Teaching-lab physics", body: "Decay, cooling and damped oscillations." },
-] as const;
-
-const PERSONAS = [
-  { icon: FlaskConical, title: "Research scientists", body: "Test competing models on equal terms and report the one the data supports." },
-  { icon: TestTube, title: "Laboratory analysts", body: "Calibration curves, peak fits and method comparisons, with the uncertainty attached." },
-  { icon: GraduationCap, title: "Postgraduate students", body: "Learn what R², AICc and a confidence band actually say about your data." },
-  { icon: Cog, title: "Engineers in research and test", body: "Fit sensor, materials and reliability data on your own machine." },
-  { icon: Presentation, title: "Lecturers", body: "Show a class why a high R² is not the end of the argument." },
-] as const;
-
-/** The research requirements table: the requirement, then what the software does about it. */
-const REQUIREMENTS: ReadonlyArray<readonly [string, string]> = [
-  ["Choose a model on evidence", "Fits every applicable model and ranks them by AICc, BIC, adjusted R² and cross-validated error. Models that draw the same curve share a rank."],
-  ["Report uncertainty honestly", "Parameter standard errors and 95 % confidence intervals; confidence and prediction bands; bootstrap; Monte Carlo propagation."],
-  ["Show that the fit hides nothing", "Residual diagnostics: Shapiro–Wilk, Anderson–Darling, Durbin–Watson, Ljung–Box, Breusch–Pagan, leverage and influence."],
-  ["Trust the arithmetic", "Checked against NIST StRD certified datasets. A fit that does not converge is reported as failed, never replaced by a plausible answer."],
-  ["Use your own equation", "Custom models with named parameters, start values and bounds."],
-  ["Account for measurement error", "Weighted least squares."],
-  ["Reproduce it next year", "Desktop project files record the data, every cleaning step, the fit settings, random seeds and software versions."],
-  ["Publish and archive", "Reports in CSV, JSON, XLSX and PDF; plots as PNG, SVG and PDF."],
-] as const;
-
-const FAQ = [
-  {
-    q: "Is an R² of 1 meaningful?",
-    a: "Not on its own. A perfect R² can mean the model has enough parameters to trace noise. CurveStudio reports adjusted R², AICc and residual plots so you judge the fit, not just the headline number.",
-  },
-  {
-    q: "Can I use my own equation?",
-    a: "Yes. Custom models take your own equation with named parameters, start values and bounds, and are fitted and ranked exactly like the built-in forms.",
-  },
-  {
-    q: "How do I report a fit in a paper?",
-    a: "Export the numbers as CSV, JSON, XLSX or PDF and the plots as PNG, SVG or PDF, then report the model, the parameters with their confidence intervals and the ranking statistics. A desktop project file records the full analysis: the data, the cleaning steps, the fit settings and the software versions, so the run can be repeated as written.",
-  },
-  {
-    q: "Does it need an internet connection?",
-    a: "The desktop app runs fully offline. The web app needs a connection for the account, uploads and exports; the same fitting engine runs in both.",
-  },
-  {
-    q: "What happens to my data?",
-    a: "On the web app, datasets stay in your account on the server. The desktop app keeps them on your machine. It is not sold, and it is not shared for advertising.",
-  },
-  {
-    q: "Which models are available?",
-    a: "Around 200 forms: growth and decay, sigmoids, binding models, polynomials, plus a custom grammar for equations of your own.",
-  },
-  {
-    q: "What can I export?",
-    a: "Reports in CSV, JSON, XLSX and PDF; plots as PNG, SVG and PDF. Each export carries the input data, the fitted parameters, the statistics and the residual diagnostics in one report.",
-  },
-  {
-    q: "Is it free?",
-    a: "CurveStudio is AGPL-3.0 open source. Create an account to use the hosted web app, or build and run the desktop app yourself.",
-  },
-] as const;
-
-/* ---- Statistics: the fit audit and the methods text -------------------------------- */
-
-/** The section's three sentences. Pinned verbatim by `HomePage.test.tsx` and backed, claim
- *  by claim, in `homepage-claims.md`. The third says what a check found and where its record
- *  is: a capability not found is not proof that nobody has it, so nothing here claims one. */
-const FIT_AUDIT_SENTENCE =
-  "After every fit, a fit audit checks the evidence for you: each check gets a verdict, the numbers behind it and what to do next.";
-const METHODS_TEXT_SENTENCE =
-  "A methods text writes the fit up for you: the model, the estimator, the estimates with their standard errors and the citations, as plain text, Markdown or LaTeX.";
-const PRIOR_ART_SENTENCE =
-  "We looked for these two in the public documentation of CurveExpert and CurveExpert Pro, Origin, GraphPad Prism, LabPlot, SciDAVis, QtiPlot, jamovi and JASP in November 2026, and did not find either offered in its own right; those tools offer residual plots and tests, rankings, pairwise comparisons and equation export.";
-
-/** The record of that check: a file of the repository the footer's source link names. */
-const PRIOR_ART_URL =
-  "https://github.com/amitwh/ConcreteInfo_CurveStudio/blob/main/docs/prior-art.md";
-
-/** The twenty-nine statistical tools that have shipped, by family, in the catalogue's order.
- *  Titles are the catalogue's own (`packages/core/src/curvestudio/tools/stats/registry.py`,
- *  `FAMILIES` and each registered tool's `title`); the count and titles are pinned by the
- *  "lists the twenty-nine statistical tools by family" test in `HomePage.test.tsx`. */
-const STATISTICS_FAMILIES: ReadonlyArray<{ title: string; tools: readonly string[] }> = [
-  { title: "Summarise", tools: ["Descriptive statistics", "Distribution analysis"] },
-  {
-    title: "Compare means",
-    tools: [
-      "Analysis of variance",
-      "Two-way analysis of variance",
-      "Repeated-measures analysis of variance",
-      "t tests",
-    ],
-  },
-  {
-    title: "Rank-based comparisons",
-    tools: [
-      "Kruskal–Wallis test",
-      "Friedman test",
-      "Mann-Whitney U test",
-      "Wilcoxon signed-rank test",
-      "Sign test",
-    ],
-  },
-  {
-    title: "Relationships between columns",
-    tools: [
-      "Correlation",
-      "Principal component analysis",
-      "Factor analysis",
-      "Logistic regression",
-      "Linear regression",
-    ],
-  },
-  { title: "Counts", tools: ["Contingency table", "McNemar's test"] },
-  {
-    title: "Method comparison",
-    tools: ["Bland–Altman agreement", "Deming regression", "Passing–Bablok regression"],
-  },
-  {
-    title: "Measurement and classification",
-    tools: [
-      "Control chart and process capability",
-      "Reliability (Cronbach's alpha)",
-      "Receiver operating characteristic curve",
-    ],
-  },
-  { title: "Sample size and power", tools: ["Sample size and power"] },
-  { title: "Advanced models", tools: ["Linear mixed model", "Survival analysis"] },
-  { title: "Evidence synthesis", tools: ["Meta-analysis"] },
-  { title: "Bayesian tests", tools: ["Bayesian test"] },
-];
-
-/** What the tools are for, one sentence: each family's purpose in turn, and the three
- *  surfaces that run the same catalogue. Pinned verbatim by `HomePage.test.tsx`. */
-const STATISTICS_TOOLS_SENTENCE =
-  "Twenty-nine statistical tools, from summarising the columns of a dataset to planning the " +
-  "sample a study needs, compare means and ranks, trace relationships, count associations, " +
-  "compare two methods, check a score's discrimination, a scale's consistency and a " +
-  "process's stability, combine the effects of several studies, weigh a hypothesis against " +
-  "its alternative under a stated prior, and model grouped or time-to-event data — in the " +
-  "web app, the desktop app and the command line.";
-
-/** Three fit-centric tools that are not in the catalogue, because they start from a fit
- *  rather than a dataset's columns. Pinned verbatim by `HomePage.test.tsx`. */
-const FIT_TOOLS_SENTENCE =
-  "Three more tools start from a fit: a model discernibility report, an experiment " +
-  "feasibility simulator and a next-measurement advisor — in the web app, the desktop app " +
-  "and the command line.";
-
 /* ---- "Fits you can reproduce" gallery ------------------------------------------------ */
-
-interface FitModel {
-  id: string;
-  name: string;
-  equation: string;
-  r2: string;
-  rmse: string;
-  note: string;
-  f: (x: number) => number;
-  domain: readonly [number, number];
-}
-
-/** Six representative shapes, each with a fixed illustrative fit. Everything is
- *  deterministic, so the chart is identical on every visit without a fitting engine. */
-const FIT_MODELS: readonly FitModel[] = [
-  {
-    id: "exp-decay",
-    name: "Exponential decay",
-    equation: "y = a·exp(−b·x)+c",
-    r2: "0.9964",
-    rmse: "1.84",
-    note: "radioactive decay, first-order reaction kinetics and diffusion profiles with depth or time.",
-    f: (x) => 98 * Math.exp(-0.42 * x) + 12,
-    domain: [0, 10],
-  },
-  {
-    id: "logistic",
-    name: "Logistic growth",
-    equation: "y = L/(1+exp(−k(x−x₀)))",
-    r2: "0.9931",
-    rmse: "2.37",
-    note: "population growth, substrate uptake and any response that levels off.",
-    f: (x) => 96 / (1 + Math.exp(-0.9 * (x - 4))),
-    domain: [0, 10],
-  },
-  {
-    id: "langmuir",
-    name: "Langmuir binding",
-    equation: "y = Bmax·x/(Kd+x)",
-    r2: "0.9917",
-    rmse: "2.05",
-    note: "adsorption and binding isotherms, from inhibitor uptake to sensor saturation.",
-    f: (x) => (120 * x) / (3.2 + x),
-    domain: [0, 10],
-  },
-  {
-    id: "gaussian",
-    name: "Gaussian peak",
-    equation: "y = A·exp(−(x−μ)²/(2σ²))",
-    r2: "0.9894",
-    rmse: "1.62",
-    note: "peaks and drift: instrument response, particle-size modes and spectral lines.",
-    f: (x) => 95 * Math.exp(-((x - 5.2) ** 2) / (2 * 1.35 ** 2)),
-    domain: [0, 10],
-  },
-  {
-    id: "power",
-    name: "Power law",
-    equation: "y = a·x^b",
-    r2: "0.9862",
-    rmse: "3.41",
-    note: "scaling laws: allometric relations and fatigue or fracture growth exponents.",
-    f: (x) => 14 * x ** 0.72,
-    domain: [0, 10],
-  },
-  {
-    id: "quadratic",
-    name: "Quadratic",
-    equation: "y = a+b·x+c·x²",
-    r2: "0.9828",
-    rmse: "3.07",
-    note: "simple calibration and gentle curvature where a straight line is not enough.",
-    f: (x) => 8 - 2.4 * x + 0.62 * x * x,
-    domain: [0, 10],
-  },
-];
-
-const FIT_CHART = { width: 560, height: 320, top: 18, right: 18, bottom: 38, left: 48 } as const;
-
-/** Deterministic residuals (fractions of the data range) for the scattered points. */
-const FIT_NOISE = [
-  0.024, -0.018, 0.031, -0.026, 0.012, 0.038, -0.014, -0.033, 0.02, -0.007, 0.027, -0.021,
-] as const;
 
 interface FitChart {
   curve: string;
@@ -930,44 +631,24 @@ export function HomePage(): ReactElement {
           <section className="hp-hero">
             <div className="hp-wrap hp-hero__grid">
               <div className="hp-hero__copy">
-                <p className="hp-eyebrow">CURVE FITTING AND STATISTICS · VALIDATED ON NIST STRD DATASETS</p>
+                <p className="hp-eyebrow">{HERO_EYEBROW}</p>
                 <h1 className="hp-display">
-                  <span className="hp-display__line">From paired measurements </span>
-                  <span className="hp-display__line">to a defensible model. </span>
+                  <span className="hp-display__line">{HERO_HEADLINE.lead} </span>
+                  <span className="hp-display__line">{HERO_HEADLINE.middle} </span>
                   <span className="hp-display__line">
-                    <span className="hp-display__accent">automatically.</span>
+                    <span className="hp-display__accent">{HERO_HEADLINE.accent}</span>
                   </span>
                 </h1>
-                <p className="hp-lede">
-                  CurveStudio fits every applicable model to your data, ranks them on the evidence,
-                  and gives you the statistics to report: parameter uncertainty and residual
-                  diagnostics you can defend.
-                </p>
+                <p className="hp-lede">{HERO_LEDE}</p>
                 <div className="hp-trust__stats">
-                  <div className="hp-trust__stat">
-                    <strong className="hp-kpi__num">
-                      <CountUp target={174} />
-                    </strong>
-                    <span className="hp-kpi__label">candidates ranked in one run</span>
-                  </div>
-                  <div className="hp-trust__stat">
-                    <strong className="hp-kpi__num">
-                      <CountUp target={200} prefix="~" />
-                    </strong>
-                    <span className="hp-kpi__label">models in the library</span>
-                  </div>
-                  <div className="hp-trust__stat">
-                    <strong className="hp-kpi__num">
-                      <CountUp target={29} />
-                    </strong>
-                    <span className="hp-kpi__label">statistical tools</span>
-                  </div>
-                  <div className="hp-trust__stat">
-                    <strong className="hp-kpi__num">
-                      <CountUp target={6} />
-                    </strong>
-                    <span className="hp-kpi__label">export formats</span>
-                  </div>
+                  {HERO_STATS.map((stat) => (
+                    <div className="hp-trust__stat" key={stat.caption}>
+                      <strong className="hp-kpi__num">
+                        <CountUp target={stat.target} prefix={stat.prefix} />
+                      </strong>
+                      <span className="hp-kpi__label">{stat.caption}</span>
+                    </div>
+                  ))}
                 </div>
                 <div className="hp-claim">
                   {SHOWCASE_SLIDES.map((item, index) => (
@@ -991,6 +672,7 @@ export function HomePage(): ReactElement {
                     Sign in
                   </Link>
                 </div>
+                <BrochureButton variant="quiet" />
               </div>
 
               <div className="hp-hero__stage">
@@ -1025,7 +707,7 @@ export function HomePage(): ReactElement {
             </div>
             <div className="hp-cmp">
               <div className="hp-cmp__col hp-cmp__col--before">
-                <h3>What the analysis looks like now</h3>
+                <h3>{COMPARISON_HEADINGS.before}</h3>
                 <ul className="hp-cmp__list">
                   {TODAY_ITEMS.map((item) => (
                     <li className="hp-cmp__item" key={item}>
@@ -1035,7 +717,7 @@ export function HomePage(): ReactElement {
                 </ul>
               </div>
               <div className="hp-cmp__col hp-cmp__col--after">
-                <h3>What it looks like with CurveStudio</h3>
+                <h3>{COMPARISON_HEADINGS.after}</h3>
                 <ul className="hp-cmp__list">
                   {CURVESTUDIO_ITEMS.map((item) => (
                     <li className="hp-cmp__item" key={item}>
@@ -1127,14 +809,12 @@ export function HomePage(): ReactElement {
                   {eq}
                 </code>
               ))}
-              <span className="hp-eq hp-eq--more">and ~200 more</span>
+              <span className="hp-eq hp-eq--more">{MORE_EQUATIONS_CHIP}</span>
             </div>
             <div className="hp-categories">
-              <span>Growth &amp; decay</span>
-              <span>Sigmoids</span>
-              <span>Binding models</span>
-              <span>Polynomials</span>
-              <span>Custom grammar</span>
+              {MODEL_CATEGORIES.map((category) => (
+                <span key={category}>{category}</span>
+              ))}
             </div>
           </div>
         </section>
@@ -1145,7 +825,7 @@ export function HomePage(): ReactElement {
             <SectionHead
               eyebrow="MODEL GALLERY"
               title="Fits you can reproduce."
-              lede="Six shapes cover most measurements. Pick one to see the curve, the confidence band and the numbers CurveStudio reports. The values below are illustrative runs, not live data."
+              lede={GALLERY_LEDE}
             />
             <FitGallery />
           </div>
@@ -1163,18 +843,18 @@ export function HomePage(): ReactElement {
                 <span className="hp-icon-tile" aria-hidden="true">
                   <ListChecks />
                 </span>
-                <h3>Fit audit</h3>
+                <h3>{FIT_AUDIT_TITLE}</h3>
                 <p>{FIT_AUDIT_SENTENCE}</p>
               </article>
               <article className="hp-card">
                 <span className="hp-icon-tile" aria-hidden="true">
                   <ScrollText />
                 </span>
-                <h3>Methods text</h3>
+                <h3>{METHODS_TEXT_TITLE}</h3>
                 <p>{METHODS_TEXT_SENTENCE}</p>
               </article>
             </div>
-            <h3>The statistical tools</h3>
+            <h3>{STATISTICS_TOOLS_TITLE}</h3>
             <p>{STATISTICS_TOOLS_SENTENCE}</p>
             <ul className="hp-tools">
               {STATISTICS_FAMILIES.map((family) => (
@@ -1382,22 +1062,22 @@ export function HomePage(): ReactElement {
                 <span className="hp-icon-tile" aria-hidden="true">
                   <MonitorSmartphone />
                 </span>
-                <h3>Desktop app</h3>
+                <h3>{SPLIT_HEADINGS.desktop}</h3>
                 <ul className="hp-list">
-                  <li>Runs completely offline</li>
-                  <li>AGPL-3.0 source available</li>
-                  <li>Datasets stay on your machine</li>
+                  {DESKTOP_APP_POINTS.map((point) => (
+                    <li key={point}>{point}</li>
+                  ))}
                 </ul>
               </article>
               <article className="hp-card hp-split__card">
                 <span className="hp-icon-tile" aria-hidden="true">
                   <Layers />
                 </span>
-                <h3>Web app</h3>
+                <h3>{SPLIT_HEADINGS.web}</h3>
                 <ul className="hp-list">
-                  <li>Same fitting engine</li>
-                  <li>Your data stays in your account</li>
-                  <li>Nothing is sold or shared for advertising</li>
+                  {WEB_APP_POINTS.map((point) => (
+                    <li key={point}>{point}</li>
+                  ))}
                 </ul>
               </article>
             </div>
@@ -1568,6 +1248,7 @@ export function HomePage(): ReactElement {
               <Link to="/#login-card" className="btn btn--on-accent btn--pill">
                 Sign in
               </Link>
+              <BrochureButton variant="accent" />
             </div>
           </div>
         </section>
@@ -1624,7 +1305,7 @@ export function HomePage(): ReactElement {
                 <Link to="/about">About</Link>
               </li>
               <li>
-                <a href="mailto:amit@concreteinfo.in">Contact</a>
+                <a href={`mailto:${CONTACT_EMAIL}`}>Contact</a>
               </li>
               <li>
                 <Link to="/about">Privacy</Link>
