@@ -348,7 +348,10 @@ describe("queue and flush", () => {
     expect(messages[19]).toBe("boom30");
   });
 
-  it("a batch stays under the server's 64 KB", async () => {
+  // timeout headroom — this test grinds through five 20 KB stacks and ~10 s of
+  // virtual batching time, and on a busy runner its wall-clock cost once crossed
+  // the default 5 s budget. The budget, not the logic, is what failed.
+  it("a batch stays under the server's 64 KB", { timeout: 20_000 }, async () => {
     // Five events at the caps (2,000 + 6,000 + about 4,000 characters) are about 61 KB
     // together: four go in the first request, the fifth follows.
     for (let n = 1; n <= 5; n++) {

@@ -182,7 +182,11 @@ describe("HelpPage", () => {
     });
   });
 
-  it("filters the section index to a match and jumps to it, case-insensitively", async () => {
+  // The timeout headroom: typing re-renders the whole twenty-five-section page per
+  // keystroke, and on a CPU-starved runner (parallel suites on the same box) that
+  // synchronous work stretches ~15× in wall clock — this test has measured 4.2 s
+  // against the default 5 s budget. The budget, not the logic, is what fails.
+  it("filters the section index to a match and jumps to it, case-insensitively", { timeout: 20_000 }, async () => {
     const scrollIntoView = vi.fn();
     Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
       configurable: true,
@@ -190,7 +194,9 @@ describe("HelpPage", () => {
       value: scrollIntoView,
     });
     renderHelp();
-    const user = userEvent.setup();
+    // delay: null — the component filters synchronously, so per-keystroke waits
+    // buy nothing.
+    const user = userEvent.setup({ delay: null });
 
     await user.type(screen.getByLabelText("Search help"), "SHORTCUT");
 
@@ -203,9 +209,14 @@ describe("HelpPage", () => {
     expect(scrollIntoView).toHaveBeenCalled();
   });
 
-  it("says explicitly when no section matches", async () => {
+  it("says explicitly when no section matches", { timeout: 20_000 }, async () => {
     renderHelp();
-    const user = userEvent.setup();
+    // Same shape as the test above, and it is the one that actually went over:
+    // 6.2 s of wall clock measured while three other suite lanes ran on the same
+    // box — a starved CPU stretches every keystroke's synchronous re-render, and
+    // the default 5 s budget fails though nothing is wrong. delay: null keeps
+    // the typing free of timer waits; the rest is budget, not logic.
+    const user = userEvent.setup({ delay: null });
     await user.type(screen.getByLabelText("Search help"), "zzzz-no-such-section");
 
     expect(screen.getByRole("status").textContent).toMatch(/no section matches/i);
