@@ -147,6 +147,32 @@ html[data-theme="dark"] {
   gap: 8px;
 }
 
+/*
+ * The repository mark, between the nav and the CTA buttons. Icon-only, so it gets its
+ * accessible name from aria-label; a tight circle keeps it in the header's rhythm and,
+ * at 390px, inside the row beside the brand and the two buttons.
+ */
+.hp-hdr__gh {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
+  color: var(--text);
+  font-size: 18px;
+  text-decoration: none;
+  transition:
+    color 0.16s ease,
+    background 0.16s ease;
+}
+
+.hp-hdr__gh:hover {
+  background: var(--accent-weak);
+  color: var(--accent);
+}
+
 /* ---- hero ---- */
 
 .hp-hero {
@@ -301,6 +327,26 @@ html[data-theme="dark"] {
 
 .hp-actions--center {
   justify-content: center;
+}
+
+/* The hero's quiet source and release links, under the buttons and the brochure. */
+.hp-hero__links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 1rem;
+  margin-top: 0.85rem;
+}
+
+.hp-hero__links a {
+  color: var(--muted);
+  font-size: 0.78rem;
+  text-decoration: none;
+  transition: color 0.16s ease;
+}
+
+.hp-hero__links a:hover {
+  color: var(--accent);
+  text-decoration: underline;
 }
 
 /* ---- the showcase stage ---- */
@@ -1022,8 +1068,9 @@ html[data-theme="dark"] {
 /* ---- the footer ---- */
 
 .hp-footer {
-  padding: 40px 0 20px;
-  border-top: 1px solid var(--border);
+  padding: 48px 0 24px;
+  /* The orange CTA band sits directly above; a firmer hairline keeps the two apart. */
+  border-top: 1px solid var(--border-strong);
   background: var(--surface);
   color: var(--muted);
   font-size: 0.8rem;
@@ -1032,8 +1079,8 @@ html[data-theme="dark"] {
 .hp-footer__grid {
   display: grid;
   grid-template-columns: 1.4fr repeat(4, minmax(0, 1fr));
-  gap: 24px;
-  padding-bottom: 24px;
+  gap: 28px;
+  padding-bottom: 28px;
   border-bottom: 1px solid var(--border);
 }
 
@@ -1069,13 +1116,55 @@ html[data-theme="dark"] {
   font-size: 0.8rem;
 }
 
+/* The social row: the two brand marks, each a link that carries the hover colour. */
+.hp-footer__social {
+  display: flex;
+  gap: 0.5rem;
+  margin-top: 1rem;
+}
+
+.hp-footer__social a {
+  display: inline-grid;
+  place-items: center;
+  width: 2.1rem;
+  height: 2.1rem;
+  border-radius: var(--radius-md);
+  background: var(--bg);
+  box-shadow: inset 0 0 0 1px var(--border);
+  color: var(--muted);
+}
+
+.hp-footer__social a:hover {
+  color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.hp-footer__social svg {
+  width: 1.1rem;
+  height: 1.1rem;
+}
+
+/* The column headings take the page's eyebrow voice: mono, spaced, uppercase, with
+   the same short orange rule the eyebrow carries. */
 .hp-footer h3 {
-  margin: 0 0 0.6rem;
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  margin: 0 0 0.7rem;
   color: var(--heading);
-  font-size: 0.74rem;
-  font-weight: 700;
-  letter-spacing: 0.08em;
+  font-family: var(--hp-mono);
+  font-size: 0.64rem;
+  font-weight: 600;
+  letter-spacing: 0.1em;
   text-transform: uppercase;
+}
+
+.hp-footer h3::before {
+  content: "";
+  flex: none;
+  width: 13px;
+  height: 1.5px;
+  background: var(--accent);
 }
 
 .hp-footer ul {
@@ -1100,16 +1189,46 @@ html[data-theme="dark"] {
 .hp-footer__legal {
   display: flex;
   flex-wrap: wrap;
+  align-items: flex-end;
   justify-content: space-between;
-  gap: 0.4rem 1.5rem;
+  gap: 0.9rem 1.5rem;
   margin-top: 2rem;
   padding-top: 1rem;
   border-top: 1px solid var(--border);
-  font-size: 0.76rem;
+  font-size: 0.74rem;
 }
 
 .hp-footer__legal p {
   margin: 0;
+}
+
+.hp-footer__legal-copy {
+  display: grid;
+  gap: 0.2rem;
+}
+
+.hp-footer__legal-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 1.2rem;
+}
+
+.hp-footer__legal a {
+  color: var(--muted);
+  font-size: inherit;
+  text-decoration: none;
+  transition: color 0.15s ease;
+}
+
+.hp-footer__legal a:hover {
+  color: var(--accent);
+}
+
+.hp-footer__top {
+  font-family: var(--hp-mono);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
 }
 
 /* ---- the sign-in card (the hero's right column until the showcase takes it) ---- */
@@ -1422,6 +1541,221 @@ html[data-theme="dark"] {
   margin-top: 0.8rem;
 }
 
+/* ---- the source and releases band ---- */
+
+/* The two cards reuse .hp-split; only their inner details are new. The cards stretch to
+   the same height, and the repository card's contents list fills its share. */
+.hp-gh {
+  align-items: stretch;
+}
+
+/* Both cards stretch to the release card's height. The repository card is a column so
+   its action links sit at the card's foot instead of pooling empty space there. */
+.hp-gh__card {
+  display: flex;
+  flex-direction: column;
+}
+
+/* The card's action links form its foot: the hairline separates them from the body,
+   so the space between the contents list and the foot reads as part of the card. */
+.hp-gh__card--repo .hp-gh__meta {
+  margin-top: auto;
+  padding-top: 0.8rem;
+  border-top: 1px solid var(--border);
+}
+
+.hp-gh__tag {
+  display: inline-block;
+  padding: 0.1rem 0.45rem;
+  border-radius: 999px;
+  background: var(--accent-weak);
+  color: var(--accent);
+  font-family: var(--hp-mono);
+  font-size: 0.7rem;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  vertical-align: 0.1em;
+}
+
+.hp-gh__meta {
+  margin: 0.55rem 0 0;
+  color: var(--muted);
+  font-size: 0.78rem;
+  line-height: 1.5;
+}
+
+.hp-gh__inline-link {
+  color: var(--accent);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.hp-gh__inline-link:hover {
+  text-decoration: underline;
+}
+
+.hp-gh__links {
+  margin-top: 0.7rem;
+  padding-left: 0;
+  list-style: none;
+}
+
+.hp-gh__links a {
+  color: var(--accent);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.hp-gh__links a:hover {
+  text-decoration: underline;
+}
+
+/* The repository card's contents: the directories the repository holds. */
+.hp-gh__contents {
+  margin-top: 0.9rem;
+  font-size: 0.84rem;
+  line-height: 1.6;
+}
+
+.hp-gh__contents li + li {
+  margin-top: 0.45rem;
+}
+
+/*
+ * The repository card's quick facts: the label on the left, the value on the right, one
+ * row per fact. The clone command is set in the mono face, so it reads as a command
+ * rather than as prose.
+ */
+.hp-gh__facts {
+  margin: 1.15rem 0 0;
+  display: grid;
+  gap: 0.5rem;
+  font-size: 0.84rem;
+}
+
+.hp-gh__fact {
+  display: grid;
+  grid-template-columns: 8rem 1fr;
+  gap: 0.7rem;
+  align-items: baseline;
+}
+
+.hp-gh__fact dt {
+  color: var(--muted);
+  font-size: 0.68rem;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+}
+
+.hp-gh__fact dd {
+  margin: 0;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+/* The clone command, on a line of its own so the address never breaks mid-word. */
+.hp-gh__clone {
+  margin-top: 0.9rem;
+  display: flex;
+  align-items: baseline;
+  gap: 0.7rem;
+}
+
+.hp-gh__clone-label {
+  flex: 0 0 8rem;
+  color: var(--muted);
+  font-size: 0.68rem;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+}
+
+.hp-gh__clone code {
+  font-family: var(--hp-mono);
+  font-size: 0.76rem;
+  color: var(--text);
+  overflow-wrap: break-word;
+}
+
+/*
+ * The release's files: one row per asset, the platform as a small label, the kind and
+ * file name stacked, and the download at the right. The file name wraps anywhere so a
+ * long build name never widens the card or overflows it.
+ */
+.hp-gh__assets {
+  margin: 0.9rem 0 0;
+  padding: 0;
+  border-top: 1px solid var(--border);
+  list-style: none;
+}
+
+.hp-gh__asset {
+  display: grid;
+  grid-template-columns: 4.4rem minmax(0, 1fr) auto;
+  grid-template-areas:
+    "platform kind download"
+    "platform file download";
+  align-items: center;
+  column-gap: 0.6rem;
+  row-gap: 0.1rem;
+  padding: 0.55rem 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.hp-gh__platform {
+  grid-area: platform;
+  color: var(--accent);
+  font-family: var(--hp-mono);
+  font-size: 0.6rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.hp-gh__kind {
+  grid-area: kind;
+  color: var(--text);
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.hp-gh__file {
+  grid-area: file;
+  color: var(--muted);
+  font-family: var(--hp-mono);
+  font-size: 0.68rem;
+  overflow-wrap: anywhere;
+}
+
+.hp-gh__download {
+  grid-area: download;
+  color: var(--accent);
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.hp-gh__download:hover {
+  color: var(--accent-dark);
+  text-decoration: underline;
+}
+
+/* A checksum file is not a build: its label is quieter than the builds' kinds. */
+.hp-gh__asset--sums .hp-gh__kind {
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.hp-gh__note {
+  margin: 0.7rem 0 0;
+  color: var(--muted);
+  font-size: 0.76rem;
+  line-height: 1.5;
+}
+
+.hp-gh__actions {
+  margin-top: 1.6rem;
+}
+
 /* ---- fits you can reproduce ---- */
 
 .hp-chips {
@@ -1730,12 +2064,6 @@ html[data-theme="dark"] {
   }
 }
 
-@media (max-width: 700px) {
-  .hp-footer__grid {
-    grid-template-columns: 1fr;
-  }
-}
-
 @media (max-width: 620px) {
   .hp-rail {
     grid-template-columns: 1fr 1fr;
@@ -1761,6 +2089,22 @@ html[data-theme="dark"] {
 }
 
 @media (max-width: 520px) {
+  /* The footer keeps two columns to the smallest width; only the gaps tighten. */
+  .hp-footer__grid {
+    gap: 20px 18px;
+  }
+
+  /* The asset rows keep their download on the same line, so the two leading columns
+     give up width first and the file name wraps instead. */
+  .hp-gh__asset {
+    grid-template-columns: 3.2rem minmax(0, 1fr) auto;
+    column-gap: 0.5rem;
+  }
+
+  .hp-gh__file {
+    font-size: 0.64rem;
+  }
+
   .hp-grid-4 {
     grid-template-columns: 1fr;
   }
@@ -1780,6 +2124,33 @@ html[data-theme="dark"] {
 @media (max-width: 500px) {
   .hp-numbers {
     grid-template-columns: 1fr;
+  }
+}
+
+/*
+ * On a phone the bar carries the brand, the repository mark and the two buttons on one
+ * row. The mark, the gaps and the button labels all tighten, and nowrap keeps "Sign in"
+ * and "Create account" on one line each instead of wrapping inside a narrowed pill.
+ */
+@media (max-width: 480px) {
+  .hp-hdr__bar {
+    gap: 0.35rem;
+  }
+
+  .hp-hdr__gh {
+    width: 26px;
+    height: 26px;
+    font-size: 15px;
+  }
+
+  .hp-hdr__cta {
+    gap: 0.25rem;
+  }
+
+  .hp-hdr__cta .btn--pill {
+    padding: 0.35rem 0.5rem;
+    font-size: 0.76rem;
+    white-space: nowrap;
   }
 }
 

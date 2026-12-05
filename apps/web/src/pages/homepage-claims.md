@@ -215,6 +215,27 @@ check it records, and a later capability repeats the check for itself first.
 |---|---|
 | The five entries, their summaries and links | `apps/web/src/content/other-projects.json`, which `src/content/other-projects.test.ts` pins byte-identical to the canonical `docs/other-projects.json`; rendering (open-source group first) pinned by the "renders the More from ConcreteInfo section" test |
 
+## Source and releases
+
+The band `#github` (between the ConcreteInfo projects and the FAQ) is pinned by the
+"links the repository, its releases and its issue tracker from the GitHub band",
+"lists every asset of the advertised release and links its download" and "advertises the
+release the web app is versioned as, with matching file names" tests in
+`apps/web/src/pages/HomePage.test.tsx`. The header's GitHub mark links the same
+repository.
+
+| Claim | Backing |
+|---|---|
+| "The source is open", "public", "licensed AGPL-3.0" | `LICENSE` at the repository root (AGPL-3.0); the repository is public at `REPO_URL` |
+| The repository, releases and issue-tracker addresses | The repository's own address: `https://github.com/amitwh/ConcreteInfo_CurveStudio`, `/releases` and `/issues` on it |
+| The repository card's contents list ("packages/core", "packages/model_library", "packages/reporting, packages/plotting", "apps/web, apps/api, apps/desktop", "tests/") | `REPO_CONTENTS` in `apps/web/src/content/homepage.ts`; each path is a directory of the repository tree |
+| The repository's quick facts: "Written in — Python and TypeScript", "Licence — AGPL-3.0", "Issues — Open, on GitHub", "Clone it with — git clone <repo>.git" | `REPO_FACTS` in `apps/web/src/content/homepage.ts`; the languages are the repository's own (`packages/core` and `packages/model_library` in Python, `apps/web` in TypeScript), the licence is `LICENSE` at the repository root, the issue tracker is open on the repository, and the clone address is the repository's HTTPS address |
+| "Every release carries the desktop builds for Windows and Linux" | `apps/desktop/README.md` (the standalone builds attached to every GitHub Release); `apps/desktop/packaging/build.py` (the release chain builds the tarball, zip, `.deb` and AppImage) |
+| The five asset file names and their download addresses | The v1.13.0 release's assets; the naming is defined in `apps/desktop/packaging/build.py` and `apps/desktop/README.md`, and the addresses in `apps/web/src/content/homepage.ts` (`releaseAssetUrl`) |
+| "The desktop app needs no account and runs fully offline" | `apps/desktop/README.md`, "Works fully offline, no account needed." (the one anonymous install record is disclosed there) |
+| "Each SHA256SUMS file lists the checksum of every build for its platform" | `apps/desktop/README.md`, "Verify a download against the matching `SHA256SUMS-<os>-<arch>` file"; `apps/desktop/packaging/build.py` (`sums` step) |
+| The advertised tag and release date | The v1.13.0 release on GitHub (published 27 November 2026); the tag is pinned to `apps/web/package.json`'s version by the version test, so a version bump cannot leave the page advertising a stale release |
+
 ## FAQ
 
 | Claim | Backing |
@@ -231,7 +252,13 @@ check it records, and a later capability repeats the check for itself first.
 |---|---|
 | Contact `mailto:amit@concreteinfo.in` | Owner-provided address; nothing to test beyond the link itself (pinned by the footer test) |
 | Privacy `/about` | `/about` renders the privacy policy (`AboutPage.tsx`, "Privacy and fair-use policy" section). **Note:** that section has no HTML anchor yet, so the link opens the page rather than the section; add an `id` there to deep-link |
-| Open source column | CurveStudio source plus the `open-source` entries of `other-projects.json`, pinned by the two footer tests in `HomePage.test.tsx` |
+| "Terms" | **Removed.** The link pointed at the AGPL-3.0 licence text while calling itself "Terms", and the same address now sits in the Open source column under its honest name, "Licence (AGPL-3.0)". The footer test now pins that link instead |
+| Downloads column: the five desktop builds | `LATEST_RELEASE.assets` (the v1.13.0 release), filtered to the builds and addressed through `releaseAssetUrl`; the file names are backed as "The five asset file names" above |
+| "Release v1.13.0" and "All releases" | `LATEST_RELEASE.url` and `RELEASES_URL` |
+| "Version v1.13.0 · released 27 November 2026" | `LATEST_RELEASE` in `apps/web/src/content/homepage.ts`; the tag is pinned to `apps/web/package.json` by the version test and the date is the GitHub release's |
+| Social row (GitHub, LinkedIn) | `REPO_URL` and `https://in.linkedin.com/company/concreteinfo` (the company page `AppFooter.tsx` links) |
+| "Back to top" | In-page anchor to `<main id="top">` in `HomePage.tsx` |
+| Open source column | CurveStudio source (`REPO_URL`), issue tracker (`ISSUES_URL`), licence (`LICENCE_URL`) and the `open-source` entries of `other-projects.json`, pinned by the two footer tests in `HomePage.test.tsx` |
 
 ## Claims that are not yet fully backed
 

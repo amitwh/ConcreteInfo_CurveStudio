@@ -34,6 +34,168 @@ export const CONTACT_EMAIL = "amit@concreteinfo.in";
 /** How to telephone. */
 export const CONTACT_PHONE = "+91 99309 54848";
 
+/** The public repository: the source, the issues and the releases. */
+export const REPO_URL = "https://github.com/amitwh/ConcreteInfo_CurveStudio";
+
+/** Every release, with the downloadable desktop builds. */
+export const RELEASES_URL = `${REPO_URL}/releases`;
+
+/** The issue tracker, where a bug or a request is filed. */
+export const ISSUES_URL = `${REPO_URL}/issues`;
+
+/** The licence the repository carries, as the FAQ and the footer already state it. */
+export const LICENCE_URL = "https://www.gnu.org/licenses/agpl-3.0.html";
+
+/** One file the advertised release carries: a desktop build, or its checksum file. */
+export interface ReleaseAsset {
+  /** The platform the file runs on. */
+  platform: "Windows" | "Linux";
+  /** What the file is, in the user's words; "checksums" marks a checksum file. */
+  kind: string;
+  /** The file's name, exactly as the release carries it. */
+  file: string;
+}
+
+/** The release's tag, shared by the tag line and the download addresses. */
+const RELEASE_TAG = "v1.13.0";
+
+/** The release the page advertises. Bump the tag and these files together. */
+export const LATEST_RELEASE = {
+  /** The tag of the release the page advertises. */
+  tag: RELEASE_TAG,
+  /** The day the release was published, written out. */
+  releasedOn: "27 November 2026",
+  /** The release's own page on GitHub. */
+  url: `${RELEASES_URL}/tag/${RELEASE_TAG}`,
+  /** The downloadable files that release carries: five builds, then two checksum files. */
+  assets: [
+    {
+      platform: "Windows",
+      kind: "installer",
+      file: "curvestudio-desktop-1.13.0-windows-x86_64-setup.exe",
+    },
+    {
+      platform: "Windows",
+      kind: "portable zip",
+      file: "curvestudio-desktop-1.13.0-windows-x86_64.zip",
+    },
+    {
+      platform: "Linux",
+      kind: "AppImage",
+      file: "curvestudio-desktop-1.13.0-linux-x86_64.AppImage",
+    },
+    {
+      platform: "Linux",
+      kind: "tarball",
+      file: "curvestudio-desktop-1.13.0-linux-x86_64.tar.gz",
+    },
+    {
+      platform: "Linux",
+      kind: "Debian package",
+      file: "curvestudio-desktop_1.13.0_amd64.deb",
+    },
+    {
+      platform: "Windows",
+      kind: "checksums",
+      file: "SHA256SUMS-windows-x86_64",
+    },
+    {
+      platform: "Linux",
+      kind: "checksums",
+      file: "SHA256SUMS-linux-x86_64",
+    },
+  ] as const,
+};
+
+/** Where one asset of the release downloads from. */
+export function releaseAssetUrl(file: string): string {
+  return `${RELEASES_URL}/download/${LATEST_RELEASE.tag}/${file}`;
+}
+
+/* ---- the source and release band ------------------------------------------------ */
+
+/** The band's eyebrow. */
+export const GITHUB_EYEBROW = "SOURCE AND RELEASES";
+
+/** The band's heading. */
+export const GITHUB_HEADING = "The source is open. The installers are on the releases page.";
+
+/** The band's lede. */
+export const GITHUB_LEDE =
+  "CurveStudio is developed in public under AGPL-3.0. Every release carries the desktop " +
+  "builds for Windows and Linux, with SHA256SUMS files to check a download before you run it.";
+
+/** The repository card's heading. */
+export const REPO_CARD_TITLE = "The repository";
+
+/** What the repository card says the repository holds. */
+export const REPO_CARD_NOTE =
+  "The full source of the web app, the desktop app and the fitting engine. The repository " +
+  "is public and licensed AGPL-3.0.";
+
+/** The repository's contents, as the card's list. Every path is a directory of the
+ *  repository, so the claim is checkable from the tree. */
+export const REPO_CONTENTS: ReadonlyArray<string> = [
+  "The fitting engine and the statistical tools (packages/core)",
+  "The model library (packages/model_library)",
+  "Reporting and plotting (packages/reporting, packages/plotting)",
+  "The web app, the API and the desktop app (apps/web, apps/api, apps/desktop), with the test suite in tests/",
+];
+
+/** The link to the licence, under the repository card's note. */
+export const REPO_LICENCE_LINK = "Read the AGPL-3.0 licence";
+
+/**
+ * The repository's quick facts, as the repository itself reports them: the languages it
+ * is written in, the licence it carries and the way to take a copy of it.
+ */
+export const REPO_FACTS: ReadonlyArray<{ label: string; value: string }> = [
+  { label: "Written in", value: "Python and TypeScript" },
+  { label: "Licence", value: "AGPL-3.0" },
+  { label: "Issues", value: "Open, on GitHub" },
+];
+
+/** The command that takes a copy of the repository. */
+export const REPO_CLONE = {
+  label: "Clone it with",
+  command: `git clone ${REPO_URL}.git`,
+} as const;
+
+/** The repository card's link to browse the source. */
+export const REPO_SOURCE_LINK = "Browse the source";
+
+/** The repository card's link to the issue tracker. */
+export const REPO_ISSUES_LINK = "Report an issue";
+
+/** The release card's heading. */
+export const RELEASE_CARD_TITLE = "The latest release";
+
+/** The release card's note about the desktop builds. */
+export const RELEASE_CARD_NOTE =
+  "The desktop builds are attached to every release. The desktop app needs no account and " +
+  "runs fully offline.";
+
+/** The release card's note about the checksum files. */
+export const RELEASE_CHECKSUMS_NOTE =
+  "Each SHA256SUMS file lists the checksum of every build for its platform.";
+
+/** The release card's link to the release's own page. */
+export const RELEASE_PAGE_LINK = "Open the release page";
+
+/** The band's button to the repository. */
+export const GITHUB_REPO_BUTTON = "View the source on GitHub";
+
+/** The band's button to the releases. */
+export const GITHUB_RELEASES_BUTTON = "Get the latest release";
+
+/* ---- the hero's quiet links ------------------------------------------------------- */
+
+/** The hero's quiet link to the repository. */
+export const HERO_REPO_LINK = "Source on GitHub";
+
+/** The hero's quiet link to the latest release. */
+export const HERO_RELEASES_LINK = `Latest release (${RELEASE_TAG})`;
+
 /* ---- the hero ------------------------------------------------------------------ */
 
 /** The hero's eyebrow, over the headline. */

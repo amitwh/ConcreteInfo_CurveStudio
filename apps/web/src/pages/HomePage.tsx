@@ -6,9 +6,9 @@
  * beside the way it can be done, the three pillars, how it works, who it is for, the
  * model library, the fits you can reproduce, the fit audit and the methods text, the
  * statistics that matter, the auto-fit ranking, the research requirements, the use
- * cases, the desktop/web split, the other ConcreteInfo projects, the FAQ, the
- * sign-in card, and a closing CTA and footer. The public header that frames it all
- * lives in `App.tsx`.
+ * cases, the desktop/web split, the other ConcreteInfo projects, the source and
+ * releases, the FAQ, the sign-in card, and a closing CTA and footer. The public header
+ * that frames it all lives in `App.tsx`.
  *
  * Every illustration is a hand-authored inline SVG (no Plotly, no downloaded images) so
  * the page stays still, same-origin and cheap. Equations use the mono font; the single
@@ -31,6 +31,7 @@ import { Layers, ListChecks, MonitorSmartphone, ScrollText } from "lucide-react"
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../api/auth";
 import { api, ApiError } from "../api/client";
+import { GitHubIcon, LinkedInIcon } from "../components/BrandIcons";
 import { OAuthButtons } from "../components/OAuthButtons";
 import { errorText } from "../components/States";
 import otherProjects from "../content/other-projects.json";
@@ -48,10 +49,20 @@ import {
   FIT_NOISE,
   FIT_TOOLS_SENTENCE,
   GALLERY_LEDE,
+  GITHUB_EYEBROW,
+  GITHUB_HEADING,
+  GITHUB_LEDE,
+  GITHUB_RELEASES_BUTTON,
+  GITHUB_REPO_BUTTON,
   HERO_EYEBROW,
   HERO_HEADLINE,
   HERO_LEDE,
+  HERO_RELEASES_LINK,
+  HERO_REPO_LINK,
   HERO_STATS,
+  ISSUES_URL,
+  LATEST_RELEASE,
+  LICENCE_URL,
   METHODS_TEXT_SENTENCE,
   METHODS_TEXT_TITLE,
   MODEL_CATEGORIES,
@@ -60,7 +71,23 @@ import {
   PILLARS,
   PRIOR_ART_SENTENCE,
   PRIOR_ART_URL,
+  PRODUCT_LINE,
   RANK_ROWS,
+  RELEASE_CARD_NOTE,
+  RELEASE_CARD_TITLE,
+  RELEASE_CHECKSUMS_NOTE,
+  RELEASE_PAGE_LINK,
+  releaseAssetUrl,
+  RELEASES_URL,
+  REPO_CARD_NOTE,
+  REPO_CARD_TITLE,
+  REPO_CONTENTS,
+  REPO_CLONE,
+  REPO_FACTS,
+  REPO_ISSUES_LINK,
+  REPO_LICENCE_LINK,
+  REPO_SOURCE_LINK,
+  REPO_URL,
   REQUIREMENTS,
   SPLIT_HEADINGS,
   STEPS,
@@ -79,6 +106,18 @@ import { SHOWCASE_SLIDES, Showcase } from "./home/showcase";
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 const RESEND_NOTE = "if an unverified account exists, a new verification email has been sent.";
+
+/** ConcreteInfo's company page, as the footer's social row links it. */
+const LINKEDIN_URL = "https://in.linkedin.com/company/concreteinfo";
+
+/** The short name each release build is listed under in the footer's Downloads column. */
+const DOWNLOAD_LABELS: Record<string, string> = {
+  installer: "Windows installer",
+  "portable zip": "Windows portable zip",
+  AppImage: "Linux AppImage",
+  tarball: "Linux tarball",
+  "Debian package": "Linux .deb",
+};
 
 /** The API redirects failed social sign-ins back with ?oauth_error=<reason>. */
 const OAUTH_ERRORS: Record<string, string> = {
@@ -673,6 +712,14 @@ export function HomePage(): ReactElement {
                   </Link>
                 </div>
                 <BrochureButton variant="quiet" />
+                <div className="hp-hero__links">
+                  <a href={REPO_URL} target="_blank" rel="noopener noreferrer">
+                    {HERO_REPO_LINK}
+                  </a>
+                  <a href={LATEST_RELEASE.url} target="_blank" rel="noopener noreferrer">
+                    {HERO_RELEASES_LINK}
+                  </a>
+                </div>
               </div>
 
               <div className="hp-hero__stage">
@@ -1140,7 +1187,127 @@ export function HomePage(): ReactElement {
           </div>
         </section>
 
-        {/* 16 — the FAQ */}
+        {/* 16 — the source and releases */}
+        <section className="hp-sec" id="github">
+          <div className="hp-wrap">
+            <SectionHead eyebrow={GITHUB_EYEBROW} title={GITHUB_HEADING} lede={GITHUB_LEDE} />
+            <div className="hp-split hp-gh">
+              <article className="hp-card hp-split__card hp-gh__card hp-gh__card--repo">
+                <span className="hp-icon-tile" aria-hidden="true">
+                  <GitHubIcon />
+                </span>
+                <h3>{REPO_CARD_TITLE}</h3>
+                <p>{REPO_CARD_NOTE}</p>
+                <ul className="hp-list hp-gh__contents">
+                  {REPO_CONTENTS.map((item) => (
+                    <li key={item}>{item}</li>
+                  ))}
+                </ul>
+                <dl className="hp-gh__facts">
+                  {REPO_FACTS.map((fact) => (
+                    <div className="hp-gh__fact" key={fact.label}>
+                      <dt>{fact.label}</dt>
+                      <dd>{fact.value}</dd>
+                    </div>
+                  ))}
+                </dl>
+                <div className="hp-gh__clone">
+                  <span className="hp-gh__clone-label">{REPO_CLONE.label}</span>
+                  <code>{REPO_CLONE.command}</code>
+                </div>
+                <p className="hp-gh__meta">
+                  <a
+                    className="hp-gh__inline-link"
+                    href={LICENCE_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    {REPO_LICENCE_LINK}
+                  </a>
+                </p>
+                <ul className="hp-list hp-gh__links">
+                  <li>
+                    <a href={REPO_URL} target="_blank" rel="noopener noreferrer">
+                      {REPO_SOURCE_LINK}
+                    </a>
+                  </li>
+                  <li>
+                    <a href={ISSUES_URL} target="_blank" rel="noopener noreferrer">
+                      {REPO_ISSUES_LINK}
+                    </a>
+                  </li>
+                </ul>
+              </article>
+
+              <article className="hp-card hp-split__card hp-gh__card">
+                <h3>
+                  {RELEASE_CARD_TITLE}{" "}
+                  <span className="hp-gh__tag">{LATEST_RELEASE.tag}</span>
+                </h3>
+                <p className="hp-gh__meta">Published {LATEST_RELEASE.releasedOn}</p>
+                <p>{RELEASE_CARD_NOTE}</p>
+                <ul className="hp-gh__assets">
+                  {LATEST_RELEASE.assets.map((asset) => (
+                    <li
+                      className={
+                        asset.kind === "checksums"
+                          ? "hp-gh__asset hp-gh__asset--sums"
+                          : "hp-gh__asset"
+                      }
+                      key={asset.file}
+                    >
+                      <span className="hp-gh__platform">{asset.platform}</span>
+                      <span className="hp-gh__kind">
+                        {asset.kind === "checksums" ? "SHA-256 checksums" : asset.kind}
+                      </span>
+                      <code className="hp-gh__file">{asset.file}</code>
+                      <a
+                        className="hp-gh__download"
+                        href={releaseAssetUrl(asset.file)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        aria-label={`Download ${asset.file}`}
+                      >
+                        Download
+                      </a>
+                    </li>
+                  ))}
+                </ul>
+                <p className="hp-gh__note">{RELEASE_CHECKSUMS_NOTE}</p>
+                <p className="hp-gh__meta">
+                  <a
+                    className="hp-gh__inline-link"
+                    href={LATEST_RELEASE.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    {RELEASE_PAGE_LINK}
+                  </a>
+                </p>
+              </article>
+            </div>
+            <div className="hp-actions hp-actions--center hp-gh__actions">
+              <a
+                href={REPO_URL}
+                className="btn btn--accent-outline btn--pill"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                {GITHUB_REPO_BUTTON}
+              </a>
+              <a
+                href={RELEASES_URL}
+                className="btn btn--primary btn--pill"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                {GITHUB_RELEASES_BUTTON}
+              </a>
+            </div>
+          </div>
+        </section>
+
+        {/* 17 — the FAQ */}
         <section className="hp-sec hp-sec--alt" id="faq">
           <div className="hp-wrap hp-faq">
             <SectionHead eyebrow="FAQ" title="Questions we get asked." />
@@ -1153,7 +1320,7 @@ export function HomePage(): ReactElement {
           </div>
         </section>
 
-        {/* 17 — open the workbench */}
+        {/* 18 — open the workbench */}
         <section className="hp-sec" id="signin">
           <div className="hp-wrap">
             <div className="hp-split">
@@ -1236,7 +1403,7 @@ export function HomePage(): ReactElement {
           </div>
         </section>
 
-        {/* 18 — the closing call to action */}
+        {/* 19 — the closing call to action */}
         <section className="hp-cta">
           <div className="hp-wrap hp-cta__inner">
             <h2>Start fitting in minutes.</h2>
@@ -1264,7 +1431,7 @@ export function HomePage(): ReactElement {
               width={165}
               height={44}
             />
-            <p>Curve fitting and model discovery for paired measurements.</p>
+            <p>{PRODUCT_LINE}</p>
             <a
               className="hp-footer__ci"
               href="https://www.concreteinfo.in"
@@ -1274,6 +1441,26 @@ export function HomePage(): ReactElement {
               <img src="/concreteinfo-logo.png" alt="ConcreteInfo" width={100} height={28} />
             </a>
             <p className="hp-footer__ci-note">A ConcreteInfo product.</p>
+            <div className="hp-footer__social">
+              <a
+                href={REPO_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label="CurveStudio on GitHub"
+                title="CurveStudio on GitHub"
+              >
+                <GitHubIcon />
+              </a>
+              <a
+                href={LINKEDIN_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label="ConcreteInfo on LinkedIn"
+                title="ConcreteInfo on LinkedIn"
+              >
+                <LinkedInIcon />
+              </a>
+            </div>
           </div>
           <nav aria-label="Product">
             <h3>Product</h3>
@@ -1295,6 +1482,38 @@ export function HomePage(): ReactElement {
               </li>
             </ul>
           </nav>
+          <nav aria-label="Downloads">
+            <h3>Downloads</h3>
+            <ul>
+              {LATEST_RELEASE.assets
+                .filter((asset) => asset.kind !== "checksums")
+                .map((asset) => {
+                  const label = DOWNLOAD_LABELS[asset.kind] ?? `${asset.platform} ${asset.kind}`;
+                  return (
+                    <li key={asset.file}>
+                      <a
+                        href={releaseAssetUrl(asset.file)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        aria-label={`${label} (${LATEST_RELEASE.tag})`}
+                      >
+                        {label}
+                      </a>
+                    </li>
+                  );
+                })}
+              <li>
+                <a href={LATEST_RELEASE.url} target="_blank" rel="noopener noreferrer">
+                  Release {LATEST_RELEASE.tag}
+                </a>
+              </li>
+              <li>
+                <a href={RELEASES_URL} target="_blank" rel="noopener noreferrer">
+                  All releases
+                </a>
+              </li>
+            </ul>
+          </nav>
           <nav aria-label="Resources">
             <h3>Resources</h3>
             <ul>
@@ -1311,11 +1530,6 @@ export function HomePage(): ReactElement {
                 <Link to="/about">Privacy</Link>
               </li>
               <li>
-                <a href="https://www.gnu.org/licenses/agpl-3.0.html" target="_blank" rel="noopener noreferrer">
-                  Terms
-                </a>
-              </li>
-              <li>
                 <a href="https://www.concreteinfo.in">ConcreteInfo</a>
               </li>
             </ul>
@@ -1324,12 +1538,13 @@ export function HomePage(): ReactElement {
             <h3>Open source</h3>
             <ul>
               <li>
-                <a
-                  href="https://github.com/amitwh/ConcreteInfo_CurveStudio"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
-                  CurveStudio source (AGPL-3.0)
+                <a href={REPO_URL} target="_blank" rel="noopener noreferrer">
+                  CurveStudio source
+                </a>
+              </li>
+              <li>
+                <a href={ISSUES_URL} target="_blank" rel="noopener noreferrer">
+                  Report an issue
                 </a>
               </li>
               {otherProjects.entries
@@ -1341,12 +1556,29 @@ export function HomePage(): ReactElement {
                     </a>
                   </li>
                 ))}
+              <li>
+                <a href={LICENCE_URL} target="_blank" rel="noopener noreferrer">
+                  Licence (AGPL-3.0)
+                </a>
+              </li>
             </ul>
           </nav>
         </div>
         <div className="hp-wrap hp-footer__legal">
-          <p>© {new Date().getFullYear()} ConcreteInfo. CurveStudio is AGPL-3.0 licensed.</p>
-          <p>Built for the analysis behind a paper, a thesis or a lab report.</p>
+          <div className="hp-footer__legal-copy">
+            <p>© {new Date().getFullYear()} ConcreteInfo. CurveStudio is AGPL-3.0 licensed.</p>
+            <p>Built for the analysis behind a paper, a thesis or a lab report.</p>
+          </div>
+          <div className="hp-footer__legal-meta">
+            <p className="hp-footer__version">
+              <a href={LATEST_RELEASE.url} target="_blank" rel="noopener noreferrer">
+                Version {LATEST_RELEASE.tag} · released {LATEST_RELEASE.releasedOn}
+              </a>
+            </p>
+            <a className="hp-footer__top" href="#top">
+              Back to top
+            </a>
+          </div>
         </div>
       </footer>
     </>

@@ -7,6 +7,14 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { API_BASE, api, ApiError } from "../api/client";
 import otherProjects from "../content/other-projects.json";
+import {
+  ISSUES_URL,
+  LATEST_RELEASE,
+  LICENCE_URL,
+  RELEASES_URL,
+  REPO_URL,
+  releaseAssetUrl,
+} from "../content/homepage";
 import { HomePage } from "./HomePage";
 
 const { loginMock } = vi.hoisted(() => ({ loginMock: vi.fn() }));
@@ -459,9 +467,9 @@ describe("HomePage", () => {
     expect(within(footer).getByRole("link", { name: "Privacy" }).getAttribute("href")).toBe(
       "/about",
     );
-    expect(within(footer).getByRole("link", { name: "Terms" }).getAttribute("href")).toBe(
-      "https://www.gnu.org/licenses/agpl-3.0.html",
-    );
+    expect(
+      within(footer).getByRole("link", { name: /licence \(AGPL-3\.0\)/i }).getAttribute("href"),
+    ).toBe("https://www.gnu.org/licenses/agpl-3.0.html");
 
     // The Open source column mirrors the shared list, plus CurveStudio's own source.
     for (const entry of otherProjects.entries.filter((e) => e.kind === "open-source")) {
@@ -472,6 +480,82 @@ describe("HomePage", () => {
     expect(
       within(footer).getByRole("link", { name: /CurveStudio source/i }).getAttribute("href"),
     ).toBe("https://github.com/amitwh/ConcreteInfo_CurveStudio");
+  });
+
+  it("links the repository, its releases and its issue tracker from the GitHub band", () => {
+    renderHome();
+    const band = document.getElementById("github");
+    expect(band).not.toBeNull();
+    const scoped = within(band as HTMLElement);
+
+    expect(scoped.getByRole("link", { name: "Browse the source" }).getAttribute("href")).toBe(
+      REPO_URL,
+    );
+    expect(scoped.getByRole("link", { name: "Report an issue" }).getAttribute("href")).toBe(
+      ISSUES_URL,
+    );
+    expect(
+      scoped.getByRole("link", { name: "View the source on GitHub" }).getAttribute("href"),
+    ).toBe(REPO_URL);
+    expect(
+      scoped.getByRole("link", { name: "Get the latest release" }).getAttribute("href"),
+    ).toBe(RELEASES_URL);
+    expect(
+      scoped.getByRole("link", { name: "Read the AGPL-3.0 licence" }).getAttribute("href"),
+    ).toBe(LICENCE_URL);
+    expect(
+      scoped.getByRole("link", { name: "Open the release page" }).getAttribute("href"),
+    ).toBe(LATEST_RELEASE.url);
+
+    // The repository card's quick facts: the languages, the licence and the clone command.
+    expect(scoped.getByText("Python and TypeScript")).toBeTruthy();
+    expect(scoped.getByText("Open, on GitHub")).toBeTruthy();
+    expect(scoped.getByText(`git clone ${REPO_URL}.git`)).toBeTruthy();
+
+    for (const name of [
+      "Browse the source",
+      "Report an issue",
+      "View the source on GitHub",
+      "Get the latest release",
+    ]) {
+      const link = scoped.getByRole("link", { name });
+      expect(link.getAttribute("target")).toBe("_blank");
+      expect(link.getAttribute("rel")).toBe("noopener noreferrer");
+    }
+  });
+
+  it("lists every asset of the advertised release and links its download", () => {
+    renderHome();
+    const band = document.getElementById("github") as HTMLElement;
+    const scoped = within(band);
+
+    expect(scoped.getByText(LATEST_RELEASE.tag)).toBeTruthy();
+    expect(scoped.getByText(`Published ${LATEST_RELEASE.releasedOn}`)).toBeTruthy();
+
+    for (const asset of LATEST_RELEASE.assets) {
+      expect(scoped.getByText(asset.file)).toBeTruthy();
+      const download = scoped.getByRole("link", { name: `Download ${asset.file}` });
+      expect(download.getAttribute("href")).toBe(
+        `${RELEASES_URL}/download/v1.13.0/${asset.file}`,
+      );
+      expect(download.getAttribute("href")).toBe(releaseAssetUrl(asset.file));
+    }
+  });
+
+  it("advertises the release the web app is versioned as, with matching file names", () => {
+    const pkg = JSON.parse(
+      readFileSync(
+        resolve(dirname(fileURLToPath(import.meta.url)), "../../package.json"),
+        "utf-8",
+      ),
+    ) as { version: string };
+
+    expect(LATEST_RELEASE.tag).toBe(`v${pkg.version}`);
+    for (const asset of LATEST_RELEASE.assets) {
+      // The checksum files are named per platform, not per version; every build carries it.
+      if (asset.kind === "checksums") continue;
+      expect(asset.file).toContain(pkg.version);
+    }
   });
 
   it("renders the six reproducible-fit chips and switches the displayed equation", async () => {

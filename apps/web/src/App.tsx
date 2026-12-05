@@ -19,8 +19,10 @@
 import { lazy, useEffect, useState, type ReactElement } from "react";
 import { Link, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { useAuth } from "./api/auth";
+import { GitHubIcon } from "./components/BrandIcons";
 import { LazyBoundary, Loading } from "./components/States";
 import { ThemeProvider } from "./components/ThemeToggle";
+import { REPO_URL } from "./content/homepage";
 import { useChartPrefetch } from "./lib/chartPrefetch";
 import { HomePage } from "./pages/HomePage";
 
@@ -104,6 +106,16 @@ function PublicHeader(): ReactElement {
           <Link to="/#use-cases">Use cases</Link>
           <Link to="/#faq">FAQ</Link>
         </nav>
+        <a
+          className="hp-hdr__gh"
+          href={REPO_URL}
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label="CurveStudio on GitHub"
+          title="CurveStudio on GitHub"
+        >
+          <GitHubIcon />
+        </a>
         <div className="hp-hdr__cta">
           <Link to="/#login-card" className="btn btn--accent-outline btn--pill">
             Sign in
