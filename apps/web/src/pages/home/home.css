@@ -11,8 +11,17 @@
  */
 
 :root {
-  /* The display face: Barlow Condensed, self-hosted through fontsource. */
-  --hp-display: "Barlow Condensed", "Inter Variable", Inter, system-ui, sans-serif;
+  /* The display face: Inter, self-hosted through fontsource. */
+  --hp-display: "Inter Variable", Inter, system-ui, sans-serif;
+  /*
+   * The hero headline's size. Inter is a wide face, and the headline's three lines are
+   * fixed blocks, so the size has to keep the longest of them ("From paired
+   * measurements") on one line inside the hero's copy column. With the hero in two
+   * columns that column is a share of the wrap, so the size follows the share; the
+   * single-column case is in the responsive section. The letter-spacing on the headline
+   * itself is tightened to buy back some of the width a wide face costs.
+   */
+  --hp-display-size: clamp(2.48rem, calc(0.5vw + 2.14rem), 2.62rem);
   --hp-mono: var(--font-mono);
   /* The alternate section band and the hairline the feature grids share. */
   --hp-band: #f1f1f1;
@@ -163,14 +172,18 @@ html[data-theme="dark"] {
   min-width: 0;
 }
 
+/*
+ * The hero headline. Its three lines are fixed blocks, so the size has to keep each of
+ * them on one line inside the hero's column; --hp-display-size is that size.
+ */
 .hp-display {
   margin: 0.9rem 0 0;
   color: var(--heading);
   font-family: var(--hp-display);
-  font-size: clamp(2.1rem, 4.6vw, 3.35rem);
+  font-size: var(--hp-display-size);
   font-weight: 700;
-  line-height: 1.03;
-  letter-spacing: -0.005em;
+  line-height: 1.1;
+  letter-spacing: -0.03em;
 }
 
 .hp-display__line {
@@ -194,10 +207,10 @@ html[data-theme="dark"] {
   margin: 0.9rem 0 0;
   color: var(--heading);
   font-family: var(--hp-display);
-  font-size: clamp(2.1rem, 4.6vw, 3.35rem);
+  font-size: var(--hp-display-size);
   font-weight: 700;
-  line-height: 1.03;
-  letter-spacing: -0.005em;
+  line-height: 1.1;
+  letter-spacing: -0.03em;
 }
 
 .hp-eyebrow {
@@ -229,7 +242,7 @@ html[data-theme="dark"] {
   line-height: 1.6;
 }
 
-/* The four figures in the hero's left column: a big condensed numeral over a label. */
+/* The four figures in the hero's left column: a big display numeral over a label. */
 .hp-kpi__num {
   display: block;
   color: var(--accent);
@@ -237,6 +250,7 @@ html[data-theme="dark"] {
   font-size: 1.6rem;
   font-weight: 700;
   line-height: 1;
+  letter-spacing: -0.02em;
   font-variant-numeric: tabular-nums;
 }
 
@@ -401,6 +415,7 @@ html[data-theme="dark"] {
   font-size: 1.02rem;
   font-weight: 700;
   line-height: 1.15;
+  letter-spacing: -0.014em;
 }
 
 .hp-stage__chip[data-primary="true"] .hp-stage__chip-value {
@@ -552,7 +567,7 @@ html[data-theme="dark"] {
 }
 
 .hp-sec-head {
-  max-width: 700px;
+  max-width: 860px;
   margin-bottom: 32px;
 }
 
@@ -569,10 +584,12 @@ html[data-theme="dark"] {
   margin: 0.55rem 0 0.6rem;
   color: var(--heading);
   font-family: var(--hp-display);
-  font-size: clamp(1.5rem, 2.4vw, 1.95rem);
+  font-size: clamp(1.45rem, 2.3vw, 1.85rem);
   font-weight: 700;
-  line-height: 1.1;
-  letter-spacing: -0.005em;
+  line-height: 1.14;
+  letter-spacing: -0.022em;
+  /* Inter is wide; a heading that still wraps should break evenly, not orphan a word. */
+  text-wrap: balance;
 }
 
 /* ---- cards and grids ---- */
@@ -845,6 +862,7 @@ html[data-theme="dark"] {
   font-size: 1.95rem;
   font-weight: 700;
   line-height: 1;
+  letter-spacing: -0.025em;
   font-variant-numeric: tabular-nums;
 }
 
@@ -989,9 +1007,10 @@ html[data-theme="dark"] {
   margin: 0 0 11px;
   color: var(--hp-on-accent);
   font-family: var(--hp-display);
-  font-size: clamp(1.8rem, 3vw, 2.35rem);
+  font-size: clamp(1.7rem, 2.8vw, 2.2rem);
   font-weight: 700;
-  line-height: 1.08;
+  line-height: 1.12;
+  letter-spacing: -0.024em;
 }
 
 .hp-cta p {
@@ -1578,6 +1597,14 @@ html[data-theme="dark"] {
 }
 
 @media (max-width: 1020px) {
+  /*
+   * The hero is one column here, so the headline's column is the page width and the
+   * size follows the viewport instead of the wrap's share.
+   */
+  :root {
+    --hp-display-size: clamp(1.25rem, calc(7.4vw - 4.15px), 2.48rem);
+  }
+
   .hp-hero__grid {
     grid-template-columns: 1fr;
     gap: 32px;

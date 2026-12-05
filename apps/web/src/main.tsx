@@ -12,12 +12,10 @@ import { ErrorReportConsent } from "./components/ErrorReportConsent";
 import { installErrorReporter, reportApiError } from "./lib/errorReporter";
 // Self-hosted variable fonts: the API serves a strict `default-src 'self'` CSP, so no
 // CDN (Google Fonts etc.) may be used. Vite fingerprints and emits the woff2 files.
+// Inter carries the home page's display voice as well as its body voice; JetBrains
+// Mono carries the numeric and label voice.
 import "@fontsource-variable/inter";
 import "@fontsource-variable/jetbrains-mono";
-// The home page's display face, in the two weights it uses. Barlow Condensed is not
-// available as a variable font, so the two static weights come in separately.
-import "@fontsource/barlow-condensed/600.css";
-import "@fontsource/barlow-condensed/700.css";
 import "./styles.css";
 // The home page's own design system, after the app stylesheet so it wins on order.
 import "./pages/home/home.css";

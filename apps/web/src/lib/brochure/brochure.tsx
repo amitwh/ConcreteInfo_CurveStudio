@@ -98,10 +98,11 @@ const styles = StyleSheet.create({
   },
   coverTitle: {
     fontFamily: BROCHURE_FONT_FAMILIES.display,
-    fontSize: 43,
+    fontSize: 38,
     fontWeight: 700,
     color: INK,
-    lineHeight: 1.04,
+    lineHeight: 1.06,
+    letterSpacing: -1.1,
   },
   coverAccent: {
     color: ACCENT,
@@ -124,10 +125,11 @@ const styles = StyleSheet.create({
   },
   coverStatValue: {
     fontFamily: BROCHURE_FONT_FAMILIES.display,
-    fontSize: 36,
+    fontSize: 32,
     fontWeight: 700,
     color: ACCENT,
     lineHeight: 1,
+    letterSpacing: -0.9,
   },
   coverStatCaption: {
     fontSize: 8.5,
@@ -156,10 +158,11 @@ const styles = StyleSheet.create({
   },
   sectionTitle: {
     fontFamily: BROCHURE_FONT_FAMILIES.display,
-    fontSize: 23,
+    fontSize: 20,
     fontWeight: 700,
     color: INK,
-    lineHeight: 1.08,
+    lineHeight: 1.12,
+    letterSpacing: -0.6,
     marginTop: 3,
   },
   sectionLede: {
@@ -211,10 +214,11 @@ const styles = StyleSheet.create({
   },
   stepNumber: {
     fontFamily: BROCHURE_FONT_FAMILIES.display,
-    fontSize: 19,
+    fontSize: 18,
     fontWeight: 700,
     color: ACCENT,
     lineHeight: 1,
+    letterSpacing: -0.4,
     marginBottom: 5,
   },
   cardLabel: {
@@ -544,10 +548,11 @@ const styles = StyleSheet.create({
   /* ---- the back cover ---- */
   backTitle: {
     fontFamily: BROCHURE_FONT_FAMILIES.display,
-    fontSize: 28,
+    fontSize: 26,
     fontWeight: 700,
     color: INK,
-    lineHeight: 1.05,
+    lineHeight: 1.08,
+    letterSpacing: -0.7,
     marginTop: 16,
   },
   backUrl: {

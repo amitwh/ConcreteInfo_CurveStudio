@@ -3,20 +3,19 @@
  *
  * The body face is Inter (400/600/700) and the numeric/equation face is JetBrains Mono
  * (400) — both registered by the fit report's own font module, which this one reuses
- * rather than re-registers. The display face is Barlow Condensed (700), the condensed
- * face the home page's headlines use, so the brochure carries the same typographic
- * voice as the page.
+ * rather than re-registers. The display face is Inter too, at weight 700, so the
+ * brochure carries the same typographic voice as the page.
  *
- * `Font` is imported statically because it is a tiny registry entry point; the heavy
- * renderer is only ever reached through the dynamic import in `export.ts`, so this module
- * is itself part of the lazily-loaded brochure chunk.
+ * The registration itself is lazy: the heavy renderer is only ever reached through the
+ * dynamic import in `export.ts`, so this module is part of the lazily-loaded brochure
+ * chunk.
  */
 
-import { Font } from "@react-pdf/renderer";
 import { registerReportFonts } from "../report/fonts";
 
 export const BROCHURE_FONT_FAMILIES = {
-  display: "Barlow Condensed",
+  /** The display face: Inter at weight 700, set against the same family's body weight. */
+  display: "Inter",
   body: "Inter",
   numeric: "JetBrains Mono",
 } as const;
@@ -32,13 +31,9 @@ let registered = false;
 export function registerBrochureFonts(base = "/fonts/report"): void {
   if (registered) return;
 
-  // The report's Inter and JetBrains Mono, registered exactly as the fit report does.
+  // The report's Inter (400/600/700) and JetBrains Mono, registered exactly as the fit
+  // report does. The display face is Inter as well, so there is nothing to add here.
   registerReportFonts(base);
-
-  Font.register({
-    family: BROCHURE_FONT_FAMILIES.display,
-    fonts: [{ src: `${base}/BarlowCondensed-Bold.ttf`, fontWeight: 700 }],
-  });
 
   registered = true;
 }
