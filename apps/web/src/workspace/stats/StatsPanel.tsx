@@ -549,7 +549,7 @@ export function StatsPanel({
               onClick={() => {
                 if (tool !== null) onRun(tool.name, buildChoices(tool, values, dataset));
               }}
-              className="stats-run"
+              className="btn btn--primary stats-run"
               disabled={blocked}
             >
               Run the tool

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { components } from "../../api/schema";
-import { reportModel, reportFileName, istTimestamp } from "./export";
+import { reportModel, reportFileName, reportNumber, istTimestamp } from "./export";
 
 type FitBundle = components["schemas"]["FitBundle"];
 
@@ -117,6 +117,34 @@ describe("reportModel — converged fit", () => {
     expect(report.subtitle).toBe("decay.csv — exp_decay");
     expect(report.generatedAt).toBe("22/11/2026 14:05");
     expect(report.version).toBe("0.11.0");
+  });
+
+  it("prints the entered data points, in fitting order", () => {
+    const report = reportModel(convergedBundle(), META);
+    expect(report.dataPoints.columns).toEqual(["time", "response"]);
+    expect(report.dataPoints.rows).toEqual([
+      ["0", "2"],
+      ["1", "1"],
+    ]);
+    expect(report.dataPoints.intro).toBe(
+      "The 2 input row(s) for time → response, in the order fitted.",
+    );
+  });
+
+  it("caps a long dataset at the first and last hundred rows, and says so", () => {
+    const bundle = convergedBundle();
+    const x = Array.from({ length: 300 }, (_, index) => index);
+    bundle.data = { ...bundle.data, x, y: x.map((value) => value * 2), n_total: 300 };
+    const report = reportModel(bundle, META);
+    expect(report.dataPoints.rows).toHaveLength(201); // 100 + ellipsis row + 100
+    expect(report.dataPoints.rows[100]?.[1]).toBe("100 rows omitted …");
+    expect(report.dataPoints.rows[200]).toEqual(["299", "598"]);
+    expect(report.dataPoints.intro).toContain("100 row(s) are not printed here");
+  });
+
+  it("numbers the report in IST with the seconds, for the footer", () => {
+    expect(reportNumber(new Date("2026-11-22T08:35:00Z"))).toBe("CS-20261122-140500");
+    expect(reportModel(convergedBundle(), META).reportNo).toBe("CS-20261122-140500");
   });
 
   it("prints the columns and the seed without digit grouping", () => {

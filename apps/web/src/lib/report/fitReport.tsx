@@ -12,9 +12,36 @@ import { StyleSheet, Document, Page, View, Text, Image } from "@react-pdf/render
 import type { ReactElement } from "react";
 import { REPORT_FONT_FAMILIES } from "./fonts";
 
+/**
+ * The report's closing disclaimer. It stands at the end of the document, after every
+ * number; the desktop report duplicates this text by design (the two bundles never
+ * import one another), like the watermark.
+ */
+export const DISCLAIMER_PARAGRAPH =
+  "This report records a curve fit performed on the data supplied to CurveStudio. It " +
+  "describes how well the fitted equation agrees with that sample; it does not certify " +
+  "compliance with any code, standard, specification or contract, and it is not " +
+  "engineering, scientific, medical, regulatory or financial advice. Parameters and their " +
+  "uncertainties are estimates under the stated assumptions, and every test carries its own " +
+  "limitations. Results depend on the data, the model form chosen and the range fitted; " +
+  "predictions outside the observed range are extrapolation and rest on the model alone. " +
+  "The report does not re-fit or re-verify anything — every number is carried over from the " +
+  "recorded fit result. Verify results independently before they are relied on in a design, " +
+  "test report, publication or decision.";
+
+/** Data rows per table block; a page break repeats the header instead of orphaning it. */
+const DATA_CHUNK_ROWS = 24;
+
 export interface ReportMetaRow {
   key: string;
   value: string;
+}
+
+/** The data appendix: column names, the printed rows, and the sentence introducing them. */
+export interface ReportDataPoints {
+  columns: string[];
+  rows: string[][];
+  intro: string;
 }
 
 export interface ReportStat {
@@ -37,8 +64,12 @@ export interface FitReportModel {
   statusLabel: string;
   converged: boolean;
   generatedAt: string;
+  /** `CS-YYYYMMDD-HHmmss`: the document number repeated in every page's footer. */
+  reportNo: string;
   version: string;
   dataset: ReportMetaRow[];
+  /** The input rows, in fitting order, for the data appendix. */
+  dataPoints: ReportDataPoints;
   model: ReportMetaRow[];
   statusRows: ReportMetaRow[];
   failureBanner: string | null;
@@ -144,8 +175,18 @@ const styles = StyleSheet.create({
     top: A4_HEIGHT - PAGE_MARGIN,
     left: PAGE_MARGIN,
     right: PAGE_MARGIN,
-    height: 0.7,
-    backgroundColor: RULE,
+    height: 1.2,
+    backgroundColor: BRAND,
+  },
+  /* The standard report footer: identity, report number and time on the left, the page
+     count on the right, both above the disclaimer line. */
+  footerIdentity: {
+    position: "absolute",
+    top: A4_HEIGHT - PAGE_MARGIN + 3,
+    left: PAGE_MARGIN,
+    right: PAGE_MARGIN + 64,
+    fontSize: 6.5,
+    color: MUTED,
   },
   footerPage: {
     position: "absolute",
@@ -160,7 +201,7 @@ const styles = StyleSheet.create({
     top: A4_HEIGHT - PAGE_MARGIN + 13,
     left: PAGE_MARGIN,
     right: PAGE_MARGIN,
-    fontSize: 6.5,
+    fontSize: 6,
     color: FAINT,
   },
   title: {
@@ -328,6 +369,12 @@ const styles = StyleSheet.create({
   tableCellRight: {
     textAlign: "right",
   },
+  colData: {
+    flex: 1,
+  },
+  dataIntro: {
+    marginBottom: 6,
+  },
   note: {
     fontSize: 8,
     color: AMBER,
@@ -390,6 +437,10 @@ export function FitReport({
     parameterChunks.push(report.parameters.slice(i, i + PARAMETER_CHUNK_ROWS));
   }
   if (parameterChunks.length === 0) parameterChunks.push([]);
+  const dataPointChunks: string[][][] = [];
+  for (let i = 0; i < report.dataPoints.rows.length; i += DATA_CHUNK_ROWS) {
+    dataPointChunks.push(report.dataPoints.rows.slice(i, i + DATA_CHUNK_ROWS));
+  }
 
   return (
     <Document
@@ -555,7 +606,64 @@ export function FitReport({
           </View>
         ) : null}
 
+        {dataPointChunks.map((chunk, chunkIndex) => (
+          <View
+            key={`data-points-${chunkIndex}`}
+            wrap={false}
+            style={chunkIndex > 0 ? styles.tableBlockSpaced : styles.section}
+          >
+            {chunkIndex === 0 ? (
+              <>
+                <Text style={styles.sectionHeading}>Data points</Text>
+                <Text style={[styles.note, styles.dataIntro]}>{report.dataPoints.intro}</Text>
+              </>
+            ) : null}
+            <View style={styles.tableHeaderRow}>
+              {report.dataPoints.columns.map((column, columnIndex) => (
+                <Text
+                  key={column}
+                  style={[
+                    styles.tableHeaderCell,
+                    styles.colData,
+                    columnIndex > 0 ? styles.tableCellRight : {},
+                  ]}
+                >
+                  {column}
+                </Text>
+              ))}
+            </View>
+            {chunk.map((row, index) => (
+              <View
+                key={`${chunkIndex}-${index}`}
+                style={[styles.tableRow, index % 2 === 1 ? styles.tableRowAlt : {}]}
+                wrap={false}
+              >
+                {row.map((cell, columnIndex) => (
+                  <Text
+                    key={`${columnIndex}-${cell}`}
+                    style={[
+                      styles.tableCell,
+                      styles.colData,
+                      columnIndex > 0 ? styles.tableCellNumeric : {},
+                    ]}
+                  >
+                    {cell}
+                  </Text>
+                ))}
+              </View>
+            ))}
+          </View>
+        ))}
+
+        <View style={styles.section} wrap={false}>
+          <Text style={styles.sectionHeading}>Disclaimer</Text>
+          <Text style={styles.note}>{DISCLAIMER_PARAGRAPH}</Text>
+        </View>
+
         <View fixed style={styles.footerRule} />
+        <Text fixed style={styles.footerIdentity}>
+          {`ConcreteInfo · ${report.reportNo} · Generated ${report.generatedAt} IST`}
+        </Text>
         <Text
           fixed
           style={styles.footerPage}

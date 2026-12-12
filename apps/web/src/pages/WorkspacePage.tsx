@@ -158,6 +158,7 @@ export function WorkspacePage({
   const [statBusy, setStatBusy] = useState(false);
   const [statError, setStatError] = useState<unknown>(null);
   const [statPlotIndex, setStatPlotIndex] = useState(0);
+  const [statExportBusy, setStatExportBusy] = useState(false);
 
   const loadBundle = useCallback(async (fitId: string, source: BundleSource): Promise<void> => {
     setBundleError(null);
@@ -516,6 +517,33 @@ export function WorkspacePage({
     [statShown?.id],
   );
 
+  /** Export the shown statistics result as the standard PDF, with the plot as drawn. */
+  const exportStatResult = useCallback(async (): Promise<void> => {
+    if (statShown === null || statExportBusy) return;
+    setStatError(null);
+    setStatExportBusy(true);
+    try {
+      const activePlot = statShown.result.plots[statPlotIndex] ?? null;
+      const image = await exportPlotPngDataUrl(
+        document.querySelector<HTMLElement>(".stats-workbench .js-plotly-plot"),
+      );
+      const { exportStatsPdf } = await import("../lib/report/statsExport");
+      await exportStatsPdf(statShown.result, {
+        version: __APP_VERSION__,
+        datasetName: detail?.name ?? null,
+        request: statShown.request,
+        plotImages:
+          image !== null && activePlot !== null
+            ? [{ title: activePlot.title, note: activePlot.note ?? null, image }]
+            : [],
+      });
+    } catch (error) {
+      setStatError(error);
+    } finally {
+      setStatExportBusy(false);
+    }
+  }, [statShown, statExportBusy, statPlotIndex, detail?.name]);
+
   const changeMode = useCallback(
     (next: WorkspaceMode): void => {
       setMode(next);
@@ -755,6 +783,16 @@ export function WorkspacePage({
                     </section>
                   )}
                   <section className="panel" aria-label="Statistical result">
+                    <div className="stats-result-bar">
+                      <button
+                        type="button"
+                        className="btn btn--small"
+                        onClick={() => void exportStatResult()}
+                        disabled={statExportBusy}
+                      >
+                        {statExportBusy ? "Preparing…" : "Export PDF"}
+                      </button>
+                    </div>
                     <StatsResult result={statShown.result} />
                   </section>
                 </div>

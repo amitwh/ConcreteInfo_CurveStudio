@@ -12,7 +12,12 @@ import { createElement, type ReactElement } from "react";
 import type { DocumentProps } from "@react-pdf/renderer";
 import { fmtCI, fmtEquation, fmtInt, fmtNumber } from "../../format";
 import type { FitBundle } from "../../api/client";
-import type { FitReportModel, ReportMetaRow, ReportStat } from "./fitReport";
+import type {
+  FitReportModel,
+  ReportDataPoints,
+  ReportMetaRow,
+  ReportStat,
+} from "./fitReport";
 
 const NA = "n/a";
 
@@ -75,6 +80,62 @@ export function istFileStamp(date: Date): string {
   const part = (type: Intl.DateTimeFormatPartTypes): string =>
     parts.find((candidate) => candidate.type === type)?.value ?? "";
   return `${part("year")}${part("month")}${part("day")}-${part("hour")}${part("minute")}`;
+}
+
+const DATA_ROWS_IN_FULL = 200;
+const DATA_HEAD_ROWS = 100;
+const DATA_TAIL_ROWS = 100;
+
+/**
+ * The data appendix: the rows the fit was given, in fitting order. A long dataset
+ * prints its first and last hundred rows with a count of those omitted; the report's
+ * CSV export carries the full set.
+ */
+function dataPointRows(data: FitBundle["data"]): ReportDataPoints {
+  const total = data.x.length;
+  const hasWeights = data.weights !== null;
+  const columns = [data.x_name, data.y_name, ...(hasWeights ? ["weight"] : [])];
+  const row = (index: number): string[] => [
+    String(data.x[index]),
+    String(data.y[index]),
+    ...(hasWeights ? [String(data.weights?.[index])] : []),
+  ];
+  const rows: string[][] = [];
+  let omitted = 0;
+  if (total <= DATA_ROWS_IN_FULL) {
+    for (let index = 0; index < total; index += 1) rows.push(row(index));
+  } else {
+    omitted = total - DATA_HEAD_ROWS - DATA_TAIL_ROWS;
+    for (let index = 0; index < DATA_HEAD_ROWS; index += 1) rows.push(row(index));
+    rows.push(["…", `${omitted} rows omitted …`, ...(hasWeights ? ["…"] : [])]);
+    for (let index = total - DATA_TAIL_ROWS; index < total; index += 1) rows.push(row(index));
+  }
+  const shortName = (name: string): string => (name.length <= 60 ? name : `${name.slice(0, 59)}…`);
+  let intro = `The ${total} input row(s) for ${shortName(data.x_name)} → ${shortName(data.y_name)}, in the order fitted.`;
+  if (data.subsampled) {
+    intro += ` The stored sample is evenly strided for plotting; ${data.n_total} rows were fitted.`;
+  }
+  if (omitted) {
+    intro += ` ${omitted} row(s) are not printed here; export the report's CSV for the full set.`;
+  }
+  return { columns, rows, intro };
+}
+
+/** UTC instant → `CS-YYYYMMDD-HHmmss` in IST: the report number on every page. */
+export function reportNumber(date: Date): string {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hourCycle: "h23",
+    timeZone: "Asia/Kolkata",
+  }).formatToParts(date);
+  const part = (type: Intl.DateTimeFormatPartTypes): string =>
+    parts.find((candidate) => candidate.type === type)?.value ?? "";
+  return `CS-${part("year")}${part("month")}${part("day")}-${part("hour")}${part("minute")}${part("second")}`;
 }
 
 /** `curvestudio-fit-<sanitised-model-id>-<YYYYMMDD-HHmm>.pdf`. */
@@ -149,6 +210,7 @@ export function reportModel(bundle: FitBundle, meta: FitReportMeta): FitReportMo
   const result = bundle.result;
   const converged = result.status === "converged";
   const datasetName = meta.datasetName?.trim() || "Untitled dataset";
+  const generatedAt = meta.generatedAt ?? new Date();
   const reason = result.termination_reason?.trim() ?? "";
   const warnings = [
     ...new Set(
@@ -164,9 +226,11 @@ export function reportModel(bundle: FitBundle, meta: FitReportMeta): FitReportMo
     byline: meta.byline?.trim() || null,
     statusLabel: statusLabel(result.status),
     converged,
-    generatedAt: istTimestamp(meta.generatedAt ?? new Date()),
+    generatedAt: istTimestamp(generatedAt),
+    reportNo: reportNumber(generatedAt),
     version: meta.version,
     dataset: datasetRows(bundle, datasetName),
+    dataPoints: dataPointRows(bundle.data),
     model: modelRows(bundle),
     statusRows: statusRows(bundle, converged),
     failureBanner: converged

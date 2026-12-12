@@ -4039,6 +4039,13 @@ html[data-theme="dark"] .about-logo {
   min-width: 0;
 }
 
+/* The result panel's action row: the export button sits above the result's own title. */
+.stats-result-bar {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 0.35rem;
+}
+
 .stats-start {
   max-width: 36rem;
   margin: 3rem auto;
