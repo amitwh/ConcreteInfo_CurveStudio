@@ -582,6 +582,10 @@ TOOLS.register(
         name="roc",
         family="measurement",
         title="Receiver operating characteristic curve",
+        summary=(
+            "Draws the ROC curve of a score against a two-level outcome, and reports "
+            "its area and interval."
+        ),
         request=RocRequest,
         run=run_roc,
     )

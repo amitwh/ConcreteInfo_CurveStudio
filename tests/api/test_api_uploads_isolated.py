@@ -2,6 +2,7 @@
 
 import io
 import multiprocessing
+import os
 import sys
 import threading
 import time
@@ -170,3 +171,18 @@ def test_the_event_loop_stays_responsive_during_concurrent_heavy_uploads(
     assert 201 in results  # the heavy file really was parsed
     assert set(results) <= {201, 429}
     assert multiprocessing.active_children() == []
+
+
+def test_the_import_child_scrubs_the_api_secrets_from_its_environment(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A crafted spreadsheet that achieved code execution must not find a token to sign."""
+    from curvestudio_api.child_env import SECRET_ENV, scrub_secrets
+
+    for name in SECRET_ENV:
+        monkeypatch.setenv(name, "secret-value")
+    monkeypatch.setenv("CURVESTUDIO_ENV", "test")
+    removed = scrub_secrets()
+    assert sorted(removed) == sorted(SECRET_ENV)
+    assert not any(name in os.environ for name in SECRET_ENV)
+    assert os.environ["CURVESTUDIO_ENV"] == "test"

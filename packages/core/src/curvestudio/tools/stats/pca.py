@@ -593,6 +593,10 @@ TOOLS.register(
         name="pca",
         family="relationships",
         title="Principal component analysis",
+        summary=(
+            "Reduces two to thirty numeric columns to uncorrelated components, with "
+            "the loadings and scores."
+        ),
         request=PcaRequest,
         run=run_pca,
     )

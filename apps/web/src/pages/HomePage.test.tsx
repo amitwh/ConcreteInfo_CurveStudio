@@ -370,6 +370,13 @@ describe("HomePage", () => {
     expect(screen.getByRole("alert").textContent).toMatch(/session expired or was opened/i);
   });
 
+  it("shows the e-mail-in-use message for ?oauth_error=email_in_use", () => {
+    renderHome("/start?oauth_error=email_in_use");
+    expect(screen.getByRole("alert").textContent).toMatch(
+      /an account with this e-mail already exists/i,
+    );
+  });
+
   it("falls back to a generic message for an unknown oauth_error", () => {
     renderHome("/start?oauth_error=something-new");
     expect(screen.getByRole("alert").textContent).toMatch(
@@ -627,7 +634,7 @@ describe("HomePage", () => {
     expect(record.getAttribute("rel")).toBe("noopener noreferrer");
   });
 
-  it("lists the twenty-nine statistical tools by family in the Statistics section", () => {
+  it("lists the thirty-one statistical tools by family in the Statistics section", () => {
     renderHome();
     const section = document.getElementById("statistics");
     expect(section).not.toBeNull();
@@ -655,6 +662,7 @@ describe("HomePage", () => {
           "Two-way analysis of variance",
           "Repeated-measures analysis of variance",
           "t tests",
+          "Equivalence test (TOST)",
         ],
       ],
       [
@@ -677,7 +685,7 @@ describe("HomePage", () => {
           "Linear regression",
         ],
       ],
-      ["Counts", ["Contingency table", "McNemar's test"]],
+      ["Counts", ["Contingency table", "McNemar's test", "Proportion tests"]],
       [
         "Method comparison",
         ["Bland–Altman agreement", "Deming regression", "Passing–Bablok regression"],
@@ -706,7 +714,7 @@ describe("HomePage", () => {
       (tool) => tool.textContent,
     );
     expect(toolTitles).toEqual(families.flatMap(([, tools]) => tools));
-    expect(toolTitles).toHaveLength(29);
+    expect(toolTitles).toHaveLength(31);
   });
 
   it("says three more tools start from a fit, outside the catalogue", () => {
@@ -716,7 +724,7 @@ describe("HomePage", () => {
     const scoped = within(section as HTMLElement);
 
     // The three fit-centric tools are described beside the catalogue sentence, not listed
-    // as picker tools: the count above stays the catalogue's exact twenty-nine.
+    // as picker tools: the count above stays the catalogue's exact thirty-one.
     const sentence = scoped.getByText(
       "Three more tools start from a fit: a model discernibility report, an experiment " +
         "feasibility simulator and a next-measurement advisor — in the web app, the desktop " +
@@ -751,7 +759,7 @@ describe("HomePage", () => {
     expect(stats).toEqual([
       ["174", "candidates ranked in one run"],
       ["~200", "models in the library"],
-      ["29", "statistical tools"],
+      ["31", "statistical tools"],
       ["6", "export formats"],
     ]);
   });

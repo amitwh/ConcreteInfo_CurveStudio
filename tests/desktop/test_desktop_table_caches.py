@@ -115,14 +115,10 @@ def test_the_cached_widths_equal_a_direct_measurement(qtbot) -> None:
         widths[-1] += viewport - sum(widths)
     else:
         widths = expected
-    assert [
-        table.horizontalHeader().sectionSize(c) for c in range(table.columnCount())
-    ] == widths
+    assert [table.horizontalHeader().sectionSize(c) for c in range(table.columnCount())] == widths
 
     table.resize(200, 240)  # narrower than the content: every column keeps its minimum
-    assert [
-        table.horizontalHeader().sectionSize(c) for c in range(table.columnCount())
-    ] == expected
+    assert [table.horizontalHeader().sectionSize(c) for c in range(table.columnCount())] == expected
 
 
 def test_the_measure_helper_measures_every_column(qtbot) -> None:
@@ -205,9 +201,7 @@ def test_the_cached_formatting_matches_the_direct_implementation() -> None:
 def test_the_cached_formatting_matches_when_the_weight_column_is_missing() -> None:
     """A dash and — as before — no highlight in the weight column when none is chosen."""
     frame = pd.DataFrame({"x": [1.0, 2.0, 3.0], "y": [4.0, 5.0, 6.0]})
-    issues = (
-        ImportIssue(code="MISSING_VALUE", severity="error", message="Blanks", rows=(1,)),
-    )
+    issues = (ImportIssue(code="MISSING_VALUE", severity="error", message="Blanks", rows=(1,)),)
     model = DatasetTableModel(_dataset(frame), "x", "y", None, issues)
     assert model.data(model.index(1, 2)) == "—"
     assert model.data(model.index(1, 2), _ROLE.BackgroundRole) is None  # the dash column
@@ -216,9 +210,7 @@ def test_the_cached_formatting_matches_when_the_weight_column_is_missing() -> No
 
 
 def test_the_included_column_flags_excluded_rows_with_the_shared_brush() -> None:
-    dataset = _dataset(pd.DataFrame({"x": [1.0, 2.0], "y": [3.0, 4.0]})).with_op(
-        ExcludeRows((0,))
-    )
+    dataset = _dataset(pd.DataFrame({"x": [1.0, 2.0], "y": [3.0, 4.0]})).with_op(ExcludeRows((0,)))
     model = DatasetTableModel(dataset, "x", "y", None)
     assert model.data(model.index(0, 3)) == "—"
     assert model.data(model.index(0, 3), _ROLE.TextAlignmentRole) == int(

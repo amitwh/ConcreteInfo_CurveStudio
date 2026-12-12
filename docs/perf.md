@@ -854,3 +854,45 @@ medians, benchmarks in the task worktrees) unless marked otherwise.
   pass in isolation — both confirmed on the clean base.
 - `tests/integration/test_cli.py` has registry-lifecycle order sensitivity: it fails only
   when run after the real-plugins pool test in the same process.
+
+
+## 2026-12-12 — Windows launch: the pool, the first catalogue build, and the recents
+
+Owner report: the Windows build is slow to load and the app feels busy. The desktop audit
+(2026-12-12) found three launch-time costs and the fixes below.
+
+**Measured, frozen Linux bundle 1.13.0 (`--startup-timing`, offscreen, one persistent
+`HOME` so run 2 is a warm cache):**
+
+| Phase (seconds from t0) | Run 1 (cold) | Run 2 (warm) |
+| --- | ---: | ---: |
+| `window_shown` | 0.697 | 0.499 |
+| `model_list` | 9.491 | 1.698 |
+| `pool_warm` | 11.579 | 3.267 |
+
+So the per-user catalogue cache works (9.5 s → 1.7 s), and the residual 1.7 s is the
+fitting-stack import; the pool warm adds 1.6 s. Every frozen figure in the P6 section above
+was cold-cache (a throwaway `HOME` per run) — this is the first warm frozen measurement.
+
+**Changes:**
+- The launch prewarm is one worker off Windows and none on Windows (`prewarm_workers`),
+  because a spawned worker re-executes the frozen binary and loads the whole fitting stack;
+  the first Auto-fit starts the pool behind its progress panel instead.
+- The desktop Auto-fit pool is capped at four workers (`desktop_workers`), not one per
+  core: on a 16-core laptop the engine default made fifteen ~200 MB processes.
+- Pool workers on Windows run at below-normal priority (best effort), so a wide run cannot
+  starve the window.
+- The desktop catalogue is built without the per-model SymPy LaTeX (`render_latex=False`,
+  its own cache record): the pickers never show LaTeX. The LaTeX compile was ~1.9 s of the
+  cold build.
+- The statistics catalogue loads when the Statistics page is first opened, not at launch.
+- The loader no longer leaves the window "loading" forever on failure: the attempt always
+  completes, `failure()` reports why, and the status bar shows it.
+- The recent-projects list is built from stored paths at once and pruned by a worker; the
+  GUI thread no longer stats every path before the first paint.
+- `--startup-timing` also appends to `CURVESTUDIO_STARTUP_TIMING_OUT`, the only channel a
+  windowed Windows build has.
+- The frozen selftest fails below 190 catalogue models, catching a broken plugin scan that
+  the old exponential-only check could not.
+- The install record is sent five seconds after a window appears instead of on the next
+  event-loop turn.

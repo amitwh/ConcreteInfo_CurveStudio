@@ -198,6 +198,9 @@ def _job_child(
     ``INTERNAL_ERROR`` (the traceback goes to stderr); a hard crash shows up to the
     manager as the worker's ``EXITED`` report with no result before it.
     """
+    from curvestudio_api.child_env import scrub_secrets
+
+    scrub_secrets()  # a job child never needs the API's signing keys or database URL
     leads_group = _lead_own_process_group()
     _die_with_the_worker(os.getppid())
     _exit_with_parent(leads_group)

@@ -282,6 +282,7 @@ def test_the_log_rank_statistic_matches_statsmodels_with_ties() -> None:
     time, status, groups = _three(3)
     codes = np.array([{"a": 0, "b": 1, "c": 2}[label] for label in groups], dtype=np.intp)
     found = logrank(time, status, codes, 3)
+    assert found is not None
     reference_statistic, reference_p = survdiff(time, status.astype(int), codes)
     assert found.statistic == pytest.approx(float(reference_statistic), rel=STAT_RTOL)
     assert found.p_value == pytest.approx(float(reference_p), abs=P_ATOL)
@@ -289,10 +290,20 @@ def test_the_log_rank_statistic_matches_statsmodels_with_ties() -> None:
 
     pair = codes < 2
     again = logrank(time[pair], status[pair], codes[pair], 2)
+    assert again is not None
     reference_statistic, reference_p = survdiff(time[pair], status[pair].astype(int), codes[pair])
     assert again.statistic == pytest.approx(float(reference_statistic), rel=STAT_RTOL)
     assert again.p_value == pytest.approx(float(reference_p), abs=P_ATOL)
     assert again.df == 1.0
+
+
+def test_the_log_rank_test_is_not_identified_when_a_group_carries_no_information() -> None:
+    # Group 0's only subject is censored before the first event, so it is never at risk:
+    # its covariance is zero and no pseudo-inverse may be passed off as a p-value.
+    time = np.array([0.5, 1.0, 2.0], dtype=np.float64)
+    status = np.array([False, True, True], dtype=bool)
+    codes = np.array([0, 1, 1], dtype=np.intp)
+    assert logrank(time, status, codes, 2) is None
 
 
 def test_the_pairwise_log_rank_comparisons_carry_holms_adjustment() -> None:

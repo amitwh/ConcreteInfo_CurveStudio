@@ -166,6 +166,9 @@ def run_import(
 def import_process_main(connection: Connection, memory_mb: int, arguments: dict[str, Any]) -> None:
     """Entry point of the import process: hello, cap memory, parse, send metadata, then both
     payloads in one message."""
+    from curvestudio_api.child_env import scrub_secrets
+
+    scrub_secrets()  # the parser reads untrusted files; it must not see the API's secrets
     try:
         connection.send_bytes(STARTED)
         limit_address_space(memory_mb)

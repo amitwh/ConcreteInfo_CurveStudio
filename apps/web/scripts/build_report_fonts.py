@@ -85,14 +85,14 @@ INTER_FACES = [
 JBMONO_FACES = [("JetBrainsMono-Regular.ttf", {"wght": 400.0})]
 
 # The codepoints that motivated the rebuild; checked in every output face.
-MUST_COVER = [0x2212, 0x03BC, 0x03C3, 0x2080]  # − μ σ ₀
+MUST_COVER = [0x2212, 0x03BC, 0x03C3, 0x2080]  # minus, mu, sigma, subscript zero
 
 
 def read_bytes(path_or_url: str) -> bytes:
     local = Path(path_or_url)
     if local.exists():
         return local.read_bytes()
-    with urllib.request.urlopen(path_or_url) as response:  # noqa: S310 - pinned URLs
+    with urllib.request.urlopen(path_or_url) as response:
         return response.read()
 
 

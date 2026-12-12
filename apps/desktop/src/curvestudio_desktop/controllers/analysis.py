@@ -11,7 +11,7 @@ delivered on the GUI thread. Every finished run and every fit is stored in the p
 project tree restores a stored result without refitting. The controller uses QtCore only.
 """
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, Literal, cast
 
@@ -38,6 +38,27 @@ if TYPE_CHECKING:
     )
 
 MODE_AUTOFIT = "autofit"
+
+MAX_AUTOFIT_WORKERS = 4
+"""The most Auto-fit workers the desktop starts, however many cores the machine has.
+
+Every worker is a process holding its imported fitting stack (about 200 MB) and, on Windows,
+re-executing the frozen binary. The engine's own default is one per core but one, which on a
+16-core laptop means fifteen processes and three gigabytes — the app spends the run paging.
+Four candidates in parallel already finish the catalogue well inside the run's time limit;
+the rest of the work is fitting, not scheduling.
+"""
+
+
+def desktop_workers(cores: int | None = None) -> int:
+    """The worker count a desktop Auto-fit uses: one per core but one, capped at four."""
+    import os
+
+    if cores is None:
+        cores = os.process_cpu_count() or 2
+    return max(1, min(cores - 1, MAX_AUTOFIT_WORKERS))
+
+
 MODE_MANUAL = "manual"
 MODE_STATS = "stats"
 _MODE_KEY = "analysis/mode"
@@ -217,7 +238,7 @@ class AnalysisController(QObject):
         from curvestudio.discovery import AutoFitConfig
 
         if self._options is None:
-            self._options = AutoFitConfig()
+            self._options = AutoFitConfig(workers=desktop_workers())
         return self._options
 
     def selection_active_id(self) -> str | None:
@@ -266,6 +287,30 @@ class AnalysisController(QObject):
             return None  # a hand-edited archive: not fatal, there is just nothing stored
         self._autofit_cache[dataset_id] = result
         return result
+
+    def store_stat_result(
+        self,
+        dataset_id: str,
+        tool: str,
+        choices: Mapping[str, Any],
+        result: object,
+    ) -> None:
+        """Keep one statistics run in the project, replacing an earlier run of that tool.
+
+        The desktop keeps a tool's result (and the choices that produced it) as a ``stat``
+        analysis, so Save/Open returns it without running the tool again. A result for a
+        tool that takes no dataset has no dataset to hang from and is not stored here.
+        """
+        if not dataset_id:
+            self.status_message.emit("The result is shown but not stored: no dataset is open")
+            return
+        try:
+            analysis = _store().stat_analysis(dataset_id, tool, choices, result)
+        except ValueError as exc:
+            self.status_message.emit(f"the statistics result cannot be stored: {exc}")
+            return
+        self._project.add_or_replace_analysis(analysis)
+        self.status_message.emit("Stored the statistics result in the project")
 
     def autofit_for_display(self, dataset_id: str) -> AutoFitResult | None:
         """The result the Auto-fit view is showing for ``dataset_id``.

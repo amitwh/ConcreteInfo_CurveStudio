@@ -499,6 +499,10 @@ TOOLS.register(
         name="reliability",
         family="measurement",
         title="Reliability (Cronbach's alpha)",
+        summary=(
+            "Measures the internal consistency of a set of items, and what each item "
+            "contributes to it."
+        ),
         request=ReliabilityRequest,
         run=run_reliability,
     )

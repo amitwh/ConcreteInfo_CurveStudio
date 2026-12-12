@@ -44,7 +44,7 @@ the showcase chips were changed for this reason.
 |---|---|
 | 174 — "candidates ranked in one run" | As the trust strip's "174 candidates ranked in one run" above |
 | ~200 — "models in the library" | As the trust strip's "~200 models"; the count is pinned by `tests/api/test_api_platform.py::test_catalogue_size_backs_the_home_page_claim` (200 models) |
-| 29 — "statistical tools" | As the Statistics section's twenty-nine tool count: `packages/core/src/curvestudio/tools/stats/registry.py` |
+| 31 — "statistical tools" | As the Statistics section's thirty-one tool count: `packages/core/src/curvestudio/tools/stats/registry.py` |
 | 6 — "export formats" | As the trust strip's "6 export formats" above |
 
 The numerals count up as the page is read (`CountUp` in `HomePage.tsx`) and land on those
@@ -156,9 +156,9 @@ research ones" test; each maps to families that exist in the catalogue today.
 
 ## Statistics
 
-The section `#statistics` (the fit audit, the methods text and the list of the twenty-nine
+The section `#statistics` (the fit audit, the methods text and the list of the thirty-one
 statistical tools) is pinned by the "renders the Statistics section with its three sentences
-and the record of the check" and "lists the twenty-nine statistical tools by family" tests in
+and the record of the check" and "lists the thirty-one statistical tools by family" tests in
 `HomePage.test.tsx`. The test "claims no absence in the Statistics section" asserts that the
 section, and the page's source, say none of "nowhere else", "unique" or "only tool".
 
@@ -169,8 +169,8 @@ section, and the page's source, say none of "nowhere else", "unique" or "only to
 | "We looked for these two in the public documentation of CurveExpert and CurveExpert Pro, Origin, GraphPad Prism, LabPlot, SciDAVis, QtiPlot, jamovi and JASP in November 2026, and did not find either offered in its own right; those tools offer residual plots and tests, rankings, pairwise comparisons and equation export." | `docs/prior-art.md`, checked on 2026-11-24. No cell of its summary reads "Has" for fit audit or methods text in any of the nine products, and its "What this check supports" section names the nearest neighbours the last clause lists |
 | "How we checked" (the link) | `docs/prior-art.md` on the repository's `main` branch, under the repository address the footer's "CurveStudio source" link uses |
 | "Twenty-nine statistical tools, from summarising the columns of a dataset to planning the sample a study needs, compare means and ranks, trace relationships, count associations, compare two methods, check a score's discrimination, a scale's consistency and a process's stability, combine the effects of several studies, weigh a hypothesis against its alternative under a stated prior, and model grouped or time-to-event data — in the web app, the desktop app and the command line." | `packages/core/src/curvestudio/tools/stats/registry.py` (`FAMILIES` names the eleven families in the order the page lists them; each registered tool carries its title, and every tool but sample size and power declares `needs_data=True`). The web runs them in `apps/web/src/workspace/stats/StatsPanel.tsx` and keeps every result in `StatsHistory.tsx`; the desktop has a Statistics page in `apps/desktop/src/curvestudio_desktop/views/stats_view.py`; the command line is `packages/core/src/curvestudio/cli.py` (`curvestudio stats <tool>`, one subcommand per catalogue tool) |
-| The eleven family titles and twenty-nine tool titles, in the catalogue's order | `packages/core/src/curvestudio/tools/stats/registry.py` (`FAMILIES`, and each tool spec's `title`); pinned against the page by the "lists the twenty-nine statistical tools by family" test in `HomePage.test.tsx` |
-| "Three more tools start from a fit: a model discernibility report, an experiment feasibility simulator and a next-measurement advisor — in the web app, the desktop app and the command line." | The three core tools live in `packages/core/src/curvestudio/tools/{discernibility,feasibility,advisor}.py`, start from a fit's More tools tab in both apps, and run as `curvestudio discern`, `curvestudio simulate` and `curvestudio advise`; the help's section 12 explains them. They are deliberately not added to the catalogue list, whose count stays at the catalogue's exact twenty-nine. Pinned by the "says three more tools start from a fit, outside the catalogue" test in `HomePage.test.tsx`. No absence claim is made: `docs/prior-art.md` now records the state of the check for the three capabilities and publishes no "available nowhere else" claim |
+| The eleven family titles and thirty-one tool titles, in the catalogue's order | `packages/core/src/curvestudio/tools/stats/registry.py` (`FAMILIES`, and each tool spec's `title`); pinned against the page by the "lists the thirty-one statistical tools by family" test in `HomePage.test.tsx` |
+| "Three more tools start from a fit: a model discernibility report, an experiment feasibility simulator and a next-measurement advisor — in the web app, the desktop app and the command line." | The three core tools live in `packages/core/src/curvestudio/tools/{discernibility,feasibility,advisor}.py`, start from a fit's More tools tab in both apps, and run as `curvestudio discern`, `curvestudio simulate` and `curvestudio advise`; the help's section 12 explains them. They are deliberately not added to the catalogue list, whose count stays at the catalogue's exact thirty-one. Pinned by the "says three more tools start from a fit, outside the catalogue" test in `HomePage.test.tsx`. No absence claim is made: `docs/prior-art.md` now records the state of the check for the three capabilities and publishes no "available nowhere else" claim |
 
 The tools list names the standard set, not a differentiating capability, so it carries no
 prior-art claim: `docs/prior-art.md` covers only the five differentiating capabilities. The

@@ -32,6 +32,8 @@ from curvestudio_api.settings import Settings
 
 HTTP_TIMEOUT_S = 10.0
 CALLBACK_PATH = "/api/v1/auth/oauth/{provider}/callback"
+# Both Entra issuer forms name the tenant as the URL's first path segment.
+_MICROSOFT_ISSUER_HOSTS = frozenset({"login.microsoftonline.com", "sts.windows.net"})
 
 
 class OAuthError(Exception):
@@ -187,31 +189,77 @@ def exchange_code(
     return payload
 
 
-def fetch_identity(provider: str, access_token: str) -> dict[str, Any]:
-    """``{subject, email, email_verified, name}`` from the provider's userinfo endpoint.
+def fetch_identity(
+    provider: str,
+    access_token: str,
+    *,
+    expected_tenant: str | None = None,
+) -> dict[str, Any]:
+    """``{subject, email, email_verified, name, issuer}`` from the provider's userinfo endpoint.
 
-    Google and LinkedIn must report ``email_verified: true``. Microsoft accepts an address it
-    returns without that claim (it verifies addresses by policy), but still rejects an explicit
-    ``false``.
+    The identity is keyed by the provider's immutable ``subject``; the e-mail is a claim that
+    may be attacker-controlled (Microsoft especially) and must never identify an account.
+    ``sub`` is required. Google and LinkedIn must report ``email_verified: true``. Microsoft
+    rejects an explicit ``false``; when a tenant is pinned (``expected_tenant`` set and not
+    ``"common"``) the token's ``tid`` or the issuer's tenant segment must match it.
+
+    ``email_verified`` is the provider's actual claim, never invented: ``True`` only when the
+    provider said so, or for Microsoft when the claim is absent under a pinned tenant (whose
+    policy vouches for the address).
 
     Raises:
-        OAuthIdentityError: when no verified address can be read.
+        OAuthIdentityError: when no usable identity can be read.
     """
     config = _provider(provider)
     try:
         data = _http_json(config.userinfo_url, headers={"Authorization": f"Bearer {access_token}"})
     except OAuthError as exc:
         raise OAuthIdentityError(f"could not read the provider profile: {exc}") from exc
-    return _identity(provider, data)
+    tenant_pinned = provider == "microsoft" and _tenant_is_pinned(expected_tenant)
+    if tenant_pinned:
+        _require_microsoft_tenant(data, expected_tenant)
+    return _identity(provider, data, tenant_pinned=tenant_pinned)
 
 
-def _identity(provider: str, data: dict[str, Any]) -> dict[str, Any]:
+def _tenant_is_pinned(expected_tenant: str | None) -> bool:
+    return expected_tenant is not None and expected_tenant.strip().lower() != "common"
+
+
+def _require_microsoft_tenant(data: dict[str, Any], expected_tenant: str | None) -> None:
+    """Refuse a Microsoft token issued by a tenant other than the configured one."""
+    actual = _microsoft_tenant(data)
+    expected = (expected_tenant or "").strip().lower()
+    if actual is None or actual.lower() != expected:
+        raise OAuthIdentityError("the token was issued by a tenant other than the configured one")
+
+
+def _microsoft_tenant(data: dict[str, Any]) -> str | None:
+    """The issuing tenant: the token's ``tid``, else the ``iss`` URL's tenant segment."""
+    tenant = data.get("tid")
+    if isinstance(tenant, str) and tenant.strip():
+        return tenant.strip()
+    issuer = data.get("iss")
+    if isinstance(issuer, str):
+        parsed = urllib.parse.urlparse(issuer)
+        if parsed.netloc.lower() in _MICROSOFT_ISSUER_HOSTS:
+            segments = [part for part in parsed.path.split("/") if part]
+            if segments:
+                return segments[0]
+    return None
+
+
+def _identity(
+    provider: str, data: dict[str, Any], *, tenant_pinned: bool = False
+) -> dict[str, Any]:
     verified = data.get("email_verified")
-    if provider == "microsoft":
-        if verified is False:
-            raise OAuthIdentityError("the provider has not verified this e-mail address")
-    elif verified is not True:
+    if verified is False:
         raise OAuthIdentityError("the provider has not verified this e-mail address")
+    if provider == "microsoft":
+        email_verified = verified is True or (verified is None and tenant_pinned)
+    else:
+        if verified is not True:
+            raise OAuthIdentityError("the provider has not verified this e-mail address")
+        email_verified = True
     email = data.get("email")
     if provider == "microsoft" and (not isinstance(email, str) or not email.strip()):
         # Personal Microsoft accounts often omit ``email`` from the OIDC userinfo and carry
@@ -224,11 +272,15 @@ def _identity(provider: str, data: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(email, str) or not email.strip():
         raise OAuthIdentityError("the provider returned no e-mail address")
     subject = data.get("sub")
+    if not isinstance(subject, str) or not subject.strip():
+        raise OAuthIdentityError("the provider returned no subject identifier")
+    issuer = data.get("iss")
     return {
-        "subject": subject if isinstance(subject, str) else "",
+        "subject": subject.strip(),
         "email": email.strip().lower(),
-        "email_verified": True,
+        "email_verified": email_verified,
         "name": _name(data),
+        "issuer": issuer.strip() if isinstance(issuer, str) and issuer.strip() else None,
     }
 
 

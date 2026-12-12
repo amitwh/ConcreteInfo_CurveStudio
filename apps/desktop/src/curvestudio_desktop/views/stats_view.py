@@ -222,7 +222,14 @@ class StatsView(QWidget):
     """The Statistics page: a tool's form above, its result below, and its plots a chooser."""
 
     result_ready = Signal(object)
-    """A tool returned: its :class:`~curvestudio.tools.stats.ToolResult`."""
+    """A tool returned (or a stored result was shown): its
+    :class:`~curvestudio.tools.stats.ToolResult`."""
+
+    run_finished = Signal(str, str, object, object)
+    """A tool the page ran just returned: ``(dataset_id, tool, choices, result)``.
+
+    Emitted only for a fresh run — not when a stored result is shown again — so the window
+    can keep it in the project exactly once."""
 
     plot_selected = Signal(object, int)
     """A plot of the shown result was chosen: ``(plots, index)``."""
@@ -243,10 +250,15 @@ class StatsView(QWidget):
         self._plots: tuple[Plot, ...] = ()
         self._running = False
         self._run_dataset: str | None = None
+        self._run_tool: str | None = None
+        self._run_choices: dict[str, Any] = {}
         self._message: str | None = None
 
         self.tool_picker = SearchableComboBox()
         self.tool_picker.setObjectName("statsToolPicker")
+        self.tool_summary = QLabel("")
+        self.tool_summary.setObjectName("statsToolSummary")
+        self.tool_summary.setWordWrap(True)
         self.run_button = QPushButton(RUN_TEXT)
         self.run_button.setObjectName("statsRunButton")
         self.status_label = QLabel("")
@@ -262,6 +274,7 @@ class StatsView(QWidget):
         form_layout.setSpacing(6)
         form_layout.addWidget(QLabel("Tool"))
         form_layout.addWidget(self.tool_picker)
+        form_layout.addWidget(self.tool_summary)
         form_layout.addWidget(fields_host)
         form_layout.addWidget(self.run_button)
         form_layout.addWidget(self.status_label)
@@ -294,10 +307,9 @@ class StatsView(QWidget):
         outer.setContentsMargins(0, 0, 0, 0)
         outer.addWidget(self.splitter)
 
-        from curvestudio_desktop import model_library
-
-        if model_library.is_ready():
-            self._fill_tools()
+        # The catalogue fills on the page's first visit (fill_tools), not here: importing
+        # the statistics tool modules while the window is built is exactly the launch cost
+        # this page defers.
         self.tool_picker.currentIndexChanged.connect(self._on_tool_changed)
         self.run_button.clicked.connect(self._run)
         self.plot_picker.currentIndexChanged.connect(self._on_plot_chosen)
@@ -336,14 +348,23 @@ class StatsView(QWidget):
             picker.setCurrentIndex(first)
         picker.blockSignals(False)
         picker.set_search_entries([f"{info.title} ({info.name})" for info in infos])
+        # The picker's own signal was blocked while the first tool was selected, so build
+        # that tool's form here: the page never shows a tool with no controls.
+        self._on_tool_changed()
 
     def tool_count(self) -> int:
         """How many tools the picker holds (0 while the library loads)."""
         return len(self._infos)
 
     def fill_tools(self) -> None:
-        """(Re)build the picker from the catalogue — the window calls this once the model
-        library has loaded; before that the picker waits empty."""
+        """Build the picker from the catalogue, once — when Statistics is first opened.
+
+        Deferred to that moment on purpose: importing the 22 statistics tool modules at
+        launch costs start-up time for a page a person may never open. A repeat call is a
+        no-op, so the dock can ask on every visit.
+        """
+        if self._infos:
+            return
         self._fill_tools()
 
     def selected_tool(self) -> str | None:
@@ -377,13 +398,46 @@ class StatsView(QWidget):
         info = self._info()
         dataset = self._selection.active_dataset()
         if info is not None:
-            for field in info.fields:
-                widget, read = _control_for(field, dataset)
-                widget.setToolTip(field.description or "")
-                self._connect_choice(widget)
-                self._fields.addRow(field.label, widget)
-                self._controls[field.name] = _Control(field, widget, read)
+            data_fields = [field for field in info.fields if field.kind != "option"]
+            option_fields = [field for field in info.fields if field.kind == "option"]
+            if data_fields:
+                self._add_group_heading("Data")
+            for field in data_fields:
+                self._add_field_row(field, dataset)
+            if option_fields:
+                self._add_group_heading("Options")
+            for field in option_fields:
+                self._add_field_row(field, dataset)
+        self._update_tool_summary()
         self._update_run_state()
+
+    def _add_group_heading(self, title: str) -> None:
+        """One bold row that separates the data controls from the options."""
+        heading = QLabel(title)
+        heading.setObjectName("statsFieldGroup")
+        font = heading.font()
+        font.setBold(True)
+        heading.setFont(font)
+        heading.setContentsMargins(0, 6, 0, 0)
+        self._fields.addRow(heading)
+
+    def _add_field_row(self, field: RequestField, dataset: Dataset | None) -> None:
+        widget, read = _control_for(field, dataset)
+        widget.setToolTip(field.description or "")
+        self._connect_choice(widget)
+        self._fields.addRow(field.label, widget)
+        self._controls[field.name] = _Control(field, widget, read)
+
+    def _update_tool_summary(self) -> None:
+        """Say what the chosen tool answers, under its family, above its form."""
+        info = self._info()
+        if info is None:
+            self.tool_summary.setText("Choose a tool to see what it answers and what it needs.")
+            return
+        from curvestudio.tools.stats import FAMILIES
+
+        family = dict(FAMILIES).get(info.family, info.family)
+        self.tool_summary.setText(f"{family} · {info.title}\n{info.summary}")
 
     def _connect_choice(self, widget: QWidget) -> None:
         if isinstance(widget, QComboBox):
@@ -466,6 +520,8 @@ class StatsView(QWidget):
         self._message = None
         self._running = True
         self._run_dataset = self._selection.active_id
+        self._run_tool = tool
+        self._run_choices = dict(choices)
         self._update_run_state()
         self._jobs.submit(
             _stats_jobs().run_selected,
@@ -481,6 +537,9 @@ class StatsView(QWidget):
         if not self._still_current():
             return  # the dataset moved while the tool ran: the result describes the old one
         self.show_result(result)
+        self.run_finished.emit(
+            self._run_dataset or "", self._run_tool or "", self._run_choices, result
+        )
 
     def show_result(self, result: ToolResult) -> None:
         """Show a result that is already in hand: a run's, or one restored from a project.

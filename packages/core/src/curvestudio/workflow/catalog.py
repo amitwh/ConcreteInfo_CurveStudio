@@ -76,13 +76,15 @@ def _finite_or_none(value: float) -> float | None:
     return value if math.isfinite(value) else None
 
 
-def _info(spec: ModelSpec) -> ModelInfo:
+def _info(spec: ModelSpec, *, render_latex: bool = True) -> ModelInfo:
     return ModelInfo(
         id=spec.id,
         name=spec.name,
         category=spec.category,
         equation=f"y = {spec.expression}",
-        latex=spec.latex(),
+        # The LaTeX rendering is a SymPy compile per model (~1.9 s over the catalogue).
+        # Surfaces that never show it (the desktop's pickers) ask for the plain variant.
+        latex=spec.latex() if render_latex else "",
         parameters=tuple(
             ParameterInfo(
                 name=p.name,
@@ -100,7 +102,7 @@ def _info(spec: ModelSpec) -> ModelInfo:
     )
 
 
-def list_models() -> list[ModelInfo]:
+def list_models(*, render_latex: bool = True) -> list[ModelInfo]:
     """Every registered model and the polynomial family, sorted by category then name.
 
     Built on a miss, served from the per-user disk cache when the fingerprint matches:
@@ -108,14 +110,21 @@ def list_models() -> list[ModelInfo]:
     points (see :mod:`curvestudio.workflow.catalogue_cache`), so a repeat start-up skips
     the plugin registration and the per-model LaTeX work entirely. Any mismatch,
     corruption or failure rebuilds here and rewrites the cache.
+
+    ``render_latex=False`` skips the per-model SymPy LaTeX compile and leaves ``latex``
+    empty — for surfaces that never show it (the desktop's model pickers). The two
+    variants have separate cache records and fingerprints, so a plain record can never be
+    served to a caller that asked for the rendered one.
     """
-    return catalogue_cache.catalogue(_build_catalogue)
+    return catalogue_cache.catalogue(
+        lambda: _build_catalogue(render_latex=render_latex), render_latex=render_latex
+    )
 
 
-def _build_catalogue() -> list[ModelInfo]:
+def _build_catalogue(*, render_latex: bool = True) -> list[ModelInfo]:
     """The ordinary scan: load the plugins, describe every model, add the family."""
-    infos = [_info(spec) for spec in _registered_models()]
-    infos.append(_POLYNOMIAL)
+    infos = [_info(spec, render_latex=render_latex) for spec in _registered_models()]
+    infos.append(_POLYNOMIAL if render_latex else _POLYNOMIAL.model_copy(update={"latex": ""}))
     return sorted(infos, key=lambda m: (m.category, m.name, m.id))
 
 

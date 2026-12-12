@@ -184,6 +184,20 @@ def shutdown_shared_pools() -> None:
         pool.shutdown()
 
 
+def discard_shared_pools() -> None:
+    """Terminate every shared pool's workers now, without waiting for a run to end.
+
+    The desktop calls this when the application is quitting: a run still in flight must not
+    hold the window open (``shutdown`` waits; its candidates are already abandoned by then).
+    Interpreter exit still goes through :func:`shutdown_shared_pools` for every surface.
+    """
+    with _SHARED_LOCK:
+        pools = list(_SHARED.values())
+        _SHARED.clear()
+    for pool in pools:
+        pool.discard()
+
+
 atexit.register(shutdown_shared_pools)
 
 

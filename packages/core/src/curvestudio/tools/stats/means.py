@@ -996,6 +996,10 @@ TOOLS.register(
         name="ttest",
         family="means",
         title="t tests",
+        summary=(
+            "Compares one mean against zero, two independent groups, or paired "
+            "measurements, with an interval and an effect size."
+        ),
         request=TTestRequest,
         run=run_ttest,
     )

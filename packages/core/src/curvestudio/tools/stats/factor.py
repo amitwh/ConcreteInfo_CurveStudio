@@ -194,18 +194,22 @@ def _squared_multiple_correlations(correlation: FloatArray) -> FloatArray:
     return np.asarray(1.0 - 1.0 / diagonal, dtype=np.float64)
 
 
-def _principal_axis(correlation: FloatArray, factors: int) -> _Solution:
-    """The unrotated loadings of ``factors`` principal axes and their communalities.
+def _principal_axis(correlation: FloatArray, factors: int) -> tuple[_Solution, bool]:
+    """The unrotated loadings of ``factors`` principal axes, their communalities, and
+    whether the communality iteration converged.
 
     The communalities start at the squared multiple correlations. Each iteration replaces
     the diagonal of the correlation matrix with them, takes the ``factors`` largest
     eigenvalues and vectors, and reads the new communalities off the loadings. The loop ends
     when the largest change is below :data:`PAF_TOLERANCE`, or after
-    :data:`PAF_MAX_ITERATIONS`. A factor with no positive eigenvalue is a column of zeros.
+    :data:`PAF_MAX_ITERATIONS` — the flag is ``False`` in the latter case, so the caller can
+    say the loadings may not have settled. A factor with no positive eigenvalue is a column
+    of zeros.
     """
     size = correlation.shape[0]
     communalities = _squared_multiple_correlations(correlation)
     loadings = np.zeros((size, factors), dtype=np.float64)
+    converged = False
     for _ in range(PAF_MAX_ITERATIONS):
         reduced = correlation.copy()
         np.fill_diagonal(reduced, communalities)
@@ -222,8 +226,9 @@ def _principal_axis(correlation: FloatArray, factors: int) -> _Solution:
         change = float(np.max(np.abs(updated - communalities)))
         communalities = updated
         if change < PAF_TOLERANCE:
+            converged = True
             break
-    return _Solution(loadings=loadings, communalities=communalities)
+    return _Solution(loadings=loadings, communalities=communalities), converged
 
 
 def _varimax_criterion(loadings: FloatArray) -> float:
@@ -273,13 +278,14 @@ def _rotate_pair(loadings: FloatArray, first: int, second: int) -> None:
     loadings[:, second] = best_right
 
 
-def _varimax(loadings: FloatArray) -> FloatArray:
-    """``loadings`` after Kaiser's normalised varimax rotation.
+def _varimax(loadings: FloatArray) -> tuple[FloatArray, bool]:
+    """``loadings`` after Kaiser's normalised varimax rotation, and whether it converged.
 
     Each row is scaled to unit length before the pairwise sweeps and scaled back after them,
     so a variable with a large communality does not dominate the criterion. Sweeps continue
     until the criterion changes by less than :data:`VARIMAX_TOLERANCE`, at most
-    :data:`VARIMAX_MAX_SWEEPS`.
+    :data:`VARIMAX_MAX_SWEEPS` — the flag is ``False`` when the cap stops the sweeps, so
+    the caller can say the rotation may not have settled.
     """
     factors = loadings.shape[1]
     norms = np.sqrt(np.asarray(np.sum(loadings**2, axis=1), dtype=np.float64))
@@ -287,16 +293,18 @@ def _varimax(loadings: FloatArray) -> FloatArray:
     usable = norms > 0.0
     normalised[usable] = normalised[usable] / norms[usable, None]
     previous = _varimax_criterion(normalised)
+    converged = False
     for _ in range(VARIMAX_MAX_SWEEPS):
         for first in range(factors - 1):
             for second in range(first + 1, factors):
                 _rotate_pair(normalised, first, second)
         current = _varimax_criterion(normalised)
         if abs(current - previous) < VARIMAX_TOLERANCE:
+            converged = True
             break
         previous = current
     normalised[usable] = normalised[usable] * norms[usable, None]
-    return normalised
+    return normalised, converged
 
 
 def _ordered_and_signed(loadings: FloatArray) -> FloatArray:
@@ -550,14 +558,29 @@ def _warnings(
     communalities: FloatArray,
     rotation: Literal["varimax", "none"],
     n_used: int,
+    *,
+    paf_converged: bool = True,
+    varimax_converged: bool = True,
 ) -> tuple[str, ...]:
-    """A warning for each Heywood case, few rows per column, and an unrotated solution."""
+    """A warning for each Heywood case, few rows per column, an unrotated solution, and an
+    iteration that hit its cap without settling."""
     found = [
         f"The communality of {names[index]!r} is {num(float(communalities[index]))}, at or "
         "above 1 (a Heywood case); the numbers are shown as computed."
         for index in range(communalities.size)
         if communalities[index] >= 1.0
     ]
+    if not paf_converged:
+        found.append(
+            "The principal-axis iteration reached its iteration limit before the "
+            "communalities settled, so the loadings are shown as computed and may not be the "
+            "final ones."
+        )
+    if not varimax_converged:
+        found.append(
+            "The varimax rotation reached its sweep limit before the criterion settled, so "
+            "the rotated loadings may not be the final ones."
+        )
     if n_used < ROWS_PER_COLUMN * len(names):
         found.append(
             f"{n_used} rows are used for {len(names)} columns, fewer than "
@@ -620,9 +643,13 @@ def _analyse(request: FactorRequest) -> ToolResult:
             "the correlation matrix is singular, because two columns are exactly collinear "
             "or there are fewer rows than columns, so the factors are undefined",
         )
-    solution = _principal_axis(correlation, request.factors)
-    turned = _varimax(solution.loadings) if request.rotation == "varimax" else solution.loadings
-    loadings = _ordered_and_signed(turned)
+    solution, paf_converged = _principal_axis(correlation, request.factors)
+    rotated: FloatArray
+    if request.rotation == "varimax":
+        rotated, varimax_converged = _varimax(solution.loadings)
+    else:
+        rotated, varimax_converged = solution.loadings, True
+    loadings = _ordered_and_signed(rotated)
     communalities = np.asarray(np.sum(loadings**2, axis=1), dtype=np.float64)
     uniquenesses = 1.0 - communalities
     scores = _scores(data, correlation, loadings)
@@ -657,7 +684,16 @@ def _analyse(request: FactorRequest) -> ToolResult:
         _outlier_check(index, column) for index, column in enumerate(pairing.columns)
     ]
     assumptions.append(_linearity_check())
-    warnings = list(_warnings(names, communalities, request.rotation, n_used))
+    warnings = list(
+        _warnings(
+            names,
+            communalities,
+            request.rotation,
+            n_used,
+            paf_converged=paf_converged,
+            varimax_converged=varimax_converged,
+        )
+    )
     if measure is None:
         warnings.append(
             "The Kaiser-Meyer-Olkin measure is undefined because the columns share no variance."
@@ -699,6 +735,10 @@ TOOLS.register(
         name="factor",
         family="relationships",
         title="Factor analysis",
+        summary=(
+            "Finds the latent factors behind three to thirty numeric columns and "
+            "rotates the loadings for reading."
+        ),
         request=FactorRequest,
         run=run_factor,
     )

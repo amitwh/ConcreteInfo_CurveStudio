@@ -1028,6 +1028,10 @@ SPEC = ToolSpec(
     name="bayes",
     family="bayes",
     title="Bayesian test",
+    summary=(
+        "Compares a mean, a paired difference, two groups or one proportion as a "
+        "Bayes factor and a posterior."
+    ),
     request=BayesRequest,
     run=run_bayes,
 )

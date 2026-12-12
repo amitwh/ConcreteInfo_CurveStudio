@@ -45,6 +45,10 @@ from curvestudio.statistics import (
 )
 from curvestudio.statistics.validation import Fitter
 
+_IS_WINDOWS = sys.platform.startswith("win")
+"""Computed once: Pyright cannot narrow a plain boolean, so the Windows branch stays
+reachable to the type checker on every host."""
+
 FloatArray = NDArray[np.float64]
 
 DEGENERATE_CONDITION = 1e8
@@ -116,8 +120,29 @@ def init_worker(parent_pid: int, use_death_signal: bool = False) -> None:
         _set_parent_death_signal()
     if os.getppid() != parent_pid:  # the parent died before this worker came up
         os._exit(1)
+    _lower_process_priority()
     threading.Thread(target=_watch_parent, args=(parent_pid,), daemon=True).start()
     load_plugins()
+
+
+def _lower_process_priority() -> None:
+    """Run the worker below normal priority, so a wide Auto-fit never starves the window.
+
+    Windows schedules a below-normal process after normal ones, which keeps the desktop
+    responsive while several workers import the fitting stack and fit candidates. Other
+    platforms already share the CPU fairly; this is best effort everywhere and can never
+    fail the worker. Called from :func:`init_worker`.
+    """
+    if not _IS_WINDOWS:
+        return
+    try:
+        import ctypes
+
+        below_normal_priority_class = 0x0000_4000
+        kernel32 = ctypes.windll.kernel32  # type: ignore[attr-defined]
+        kernel32.SetPriorityClass(kernel32.GetCurrentProcess(), below_normal_priority_class)
+    except AttributeError, OSError:  # best effort: the worker runs at normal priority
+        return
 
 
 def _set_parent_death_signal() -> None:

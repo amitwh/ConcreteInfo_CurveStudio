@@ -11,6 +11,7 @@ from curvestudio.discovery.engine import Plan, autofit, iter_autofit, plan_run, 
 from curvestudio.discovery.pool import (
     AutoFitPool,
     CancelToken,
+    discard_shared_pools,
     get_shared_pool,
     shutdown_shared_pools,
 )
@@ -69,6 +70,7 @@ __all__ = [
     "best_overall_order",
     "candidate_ref",
     "candidate_seed",
+    "discard_shared_pools",
     "enumerate_candidates",
     "enumerate_with_capped",
     "find_same_curves",

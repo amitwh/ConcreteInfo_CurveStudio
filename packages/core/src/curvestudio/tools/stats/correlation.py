@@ -542,6 +542,10 @@ TOOLS.register(
         name="correlation",
         family="relationships",
         title="Correlation",
+        summary=(
+            "Reports the correlation of every pair of the chosen numeric columns, "
+            "with an interval and a test."
+        ),
         request=CorrelationRequest,
         run=run_correlation,
     )

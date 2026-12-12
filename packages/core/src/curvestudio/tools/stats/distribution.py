@@ -325,6 +325,10 @@ TOOLS.register(
         name="distribution",
         family="summarise",
         title="Distribution analysis",
+        summary=(
+            "Reports the mean, spread and shape of one numeric column, and tests "
+            "whether it is normal."
+        ),
         request=DistributionRequest,
         run=run_distribution,
     )

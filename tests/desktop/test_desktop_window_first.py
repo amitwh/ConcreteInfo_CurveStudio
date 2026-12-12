@@ -70,15 +70,20 @@ def test_building_the_window_imports_none_of_the_heavy_libraries() -> None:
 
 
 def test_the_window_shows_before_the_model_library_is_ready(qtbot, monkeypatch) -> None:
+    import threading
+
     from PySide6.QtWidgets import QApplication
 
     from curvestudio_desktop import model_library
     from curvestudio_desktop.app import build_main_window
 
     assert QApplication.instance() is not None
-    # the library is held back: nothing loads until the test lets it
+    # the library is held back: nothing loads until the test lets it. _done is a fresh
+    # event too — an earlier test in this process may have finished loading already.
     monkeypatch.setattr(model_library, "_loaded", False)
+    monkeypatch.setattr(model_library, "_failure", None)
     monkeypatch.setattr(model_library, "_thread", None)
+    monkeypatch.setattr(model_library, "_done", threading.Event())
     window = build_main_window()
     assert window.isVisible() or not window.library_ready()
     assert "loading" in window.statusBar().currentMessage().lower()
@@ -128,3 +133,20 @@ def test_the_light_rank_values_mirror_the_engines_enum() -> None:
 
     assert tuple(member.value for member in RankBy) == RANK_VALUES
     assert tuple(value for value, _label in RANK_LABELS) == RANK_VALUES
+
+
+def test_a_failed_library_load_is_reported_not_left_loading(qtbot, monkeypatch) -> None:
+    from PySide6.QtWidgets import QApplication
+
+    from curvestudio_desktop import model_library
+    from curvestudio_desktop.app import build_main_window
+
+    assert QApplication.instance() is not None
+    monkeypatch.setattr(model_library, "is_ready", lambda: False)
+    monkeypatch.setattr(model_library, "failure", lambda: RuntimeError("no catalogue"))
+    window = build_main_window()
+    qtbot.addWidget(window)
+    message = window.statusBar().currentMessage()
+    assert "could not be loaded" in message
+    assert "no catalogue" in message
+    window.close()

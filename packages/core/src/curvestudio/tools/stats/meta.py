@@ -961,6 +961,10 @@ TOOLS.register(
         name="meta",
         family="evidence",
         title="Meta-analysis",
+        summary=(
+            "Pools several studies' effects by inverse variance, and reports "
+            "heterogeneity and a random-effects estimate."
+        ),
         request=MetaRequest,
         run=run_meta,
     )

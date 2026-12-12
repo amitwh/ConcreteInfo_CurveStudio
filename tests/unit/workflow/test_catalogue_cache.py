@@ -170,9 +170,9 @@ def test_a_changed_entry_point_set_is_not_served_from_the_previous_build(
     builds: list[int] = []
     real_build = catalog._build_catalogue
 
-    def counting_build() -> list[object]:
+    def counting_build(*, render_latex: bool = True) -> list[object]:
         builds.append(1)
-        return real_build()
+        return real_build(render_latex=render_latex)
 
     monkeypatch.setattr(catalog, "_build_catalogue", counting_build)
     _patch_entry_points(monkeypatch, [_FakeEntryPoint("synthetic", _registering("synthetic_a"))])
@@ -427,3 +427,42 @@ def test_a_cache_hit_does_not_strand_the_plugins_a_model_request_needs(
 
     assert get_model("logistic4").id == "logistic4"  # the deferred registration happens now
     assert registry_module.plugins_loaded()
+
+
+# -- the plain variant: no LaTeX, its own record ------------------------------------------
+
+
+def test_the_plain_variant_skips_every_latex_render() -> None:
+    from curvestudio.models import ModelSpec
+
+    def refuse(self: ModelSpec) -> str:
+        raise AssertionError("the plain catalogue must not render LaTeX")
+
+    original = ModelSpec.latex
+    ModelSpec.latex = refuse  # type: ignore[method-assign]
+    try:
+        plain = list_models(render_latex=False)
+    finally:
+        ModelSpec.latex = original  # type: ignore[method-assign]
+    assert plain
+    assert all(model.latex == "" for model in plain)
+
+
+def test_the_two_variants_have_separate_records() -> None:
+    full = list_models()
+    assert any(model.latex for model in full)  # the rendered variant carries the LaTeX
+    plain = list_models(render_latex=False)
+    assert _ids(plain) == _ids(full)  # same models, same order
+    assert all(model.latex == "" for model in plain)
+    assert catalogue_cache.record_path().exists()
+    assert catalogue_cache.record_path(render_latex=False).exists()
+    assert catalogue_cache.record_path() != catalogue_cache.record_path(render_latex=False)
+    # each record serves only its own variant, also after a fresh start
+    _fresh_start()
+    served_full = list_models()
+    assert _ids(served_full) == _ids(full)
+    assert any(model.latex for model in served_full)
+    _fresh_start()
+    served_plain = list_models(render_latex=False)
+    assert _ids(served_plain) == _ids(plain)
+    assert all(model.latex == "" for model in served_plain)

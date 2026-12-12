@@ -34,6 +34,10 @@ if TYPE_CHECKING:
 
 Shower = Callable[[str], None]
 
+MINIMUM_SELFTEST_MODELS = 190
+"""Fewer models than this in the frozen catalogue means plugin discovery broke, not that
+the library shrank: the shipped catalogue holds about two hundred."""
+
 SELFTEST_TIMEOUT_SECONDS = 60.0
 """Bound on the selftest's Auto-fit wait: a tiny run finishes in seconds, so a hang
 (a run that never started, or never delivered) fails fast with a clear reason."""
@@ -250,7 +254,7 @@ def build_main_window(
 
 def run_app(argv: list[str] | None = None) -> int:
     """Start the application: theme, crash guard, main window, event loop."""
-    from curvestudio_desktop import model_library, startup_timing
+    from curvestudio_desktop import startup_timing
     from curvestudio_desktop.theme import apply_theme
     from curvestudio_desktop.windows import WindowRegistry
 
@@ -270,24 +274,70 @@ def run_app(argv: list[str] | None = None) -> int:
     )
     registry.spawn()
     # The window is up: load the model library behind it (it refreshes the window when
-    # it lands) and pre-start a few Auto-fit pool workers, so early runs pay none of
-    # their start-up.
-    model_library.begin_loading()
-    threading.Thread(target=_warm_pools, name="curvestudio-pool-prewarm", daemon=True).start()
+    # it lands) and warm one Auto-fit worker, so an early run pays less of its start-up.
+    # Deferred one turn of the event loop: the window's first paint must not compete with
+    # the loader for the interpreter.
+    from PySide6.QtCore import QTimer
+
+    QTimer.singleShot(0, _start_background_loading)
+    app.aboutToQuit.connect(_release_autofit_pool)
     return int(app.exec())
 
 
+def _release_autofit_pool() -> None:
+    """Terminate the Auto-fit workers at quit, so a run in flight cannot hold the window open.
+
+    The interpreter-exit path still calls the graceful shutdown; this is the quit path, where
+    a cancelled run's candidates are already abandoned.
+    """
+    try:
+        from curvestudio.discovery import discard_shared_pools
+    except Exception:  # the stack was never imported: there are no workers
+        return
+    discard_shared_pools()
+
+
+def _start_background_loading() -> None:
+    """Start the library load and the pool warm-up once the first frame is on screen."""
+    from curvestudio_desktop import model_library
+
+    model_library.begin_loading()
+    threading.Thread(target=_warm_pools, name="curvestudio-pool-prewarm", daemon=True).start()
+
+
+def prewarm_workers(platform: str, cores: int) -> int:
+    """How many Auto-fit workers the app starts at launch; zero means none.
+
+    One worker off Windows: it saves most of the first run's pool start-up for about one
+    worker's import. None on Windows, where every worker re-executes the frozen binary,
+    loses a process to Windows Defender's first scan, and loads the whole fitting stack
+    again — three of those at launch are what makes the app feel busy on a laptop. The
+    first Auto-fit starts the pool instead, behind its progress panel.
+    """
+    if platform.startswith("win"):
+        return 0
+    return 1 if cores >= 2 else 0
+
+
 def _warm_pools() -> None:
-    """The background half of start-up: pre-start the Auto-fit pool's workers.
+    """The background half of start-up: pre-start the Auto-fit pool's worker(s).
 
     It waits for the model library first: both import the same stack, and letting them
     race doubles the disk and CPU cost of each (measured — the library load alone went
     from ~1.5 s to ~4 s with eleven workers spawning beside it).
     """
+    import os
+
     from curvestudio_desktop import model_library, startup_timing
+    from curvestudio_desktop.controllers.analysis import desktop_workers
 
     model_library.wait_until_ready()
-    model_library.prewarm_autofit_pool()
+    count = prewarm_workers(sys.platform, os.process_cpu_count() or 1)
+    if count:
+        try:
+            model_library.prewarm_autofit_pool(count=count, workers=desktop_workers())
+        except Exception as exc:  # an optimisation must never raise a crash dialog
+            print(f"the Auto-fit pool could not be prewarmed: {exc}", file=sys.stderr, flush=True)
     startup_timing.mark("pool_warm")
 
 
@@ -358,6 +408,22 @@ def _run_selftest(argv: list[str] | None = None) -> int:
     from curvestudio_desktop import model_library
 
     model_library.load_now()  # the smoke test asserts on a fully populated window
+    # The catalogue's plugins are found by scanning package directories (pkgutil). In a
+    # frozen build that scan depends on PyInstaller's runtime hooks; if it silently came
+    # back nearly empty the app would ship a handful of models and the smoke test would
+    # not notice. The shipped catalogue holds ~200, so a floor well below it catches the
+    # regression while tolerating a few models being added or retired.
+    from curvestudio.workflow import list_models as list_catalogue
+
+    catalogue_size = len(list_catalogue(render_latex=False))
+    if catalogue_size < MINIMUM_SELFTEST_MODELS:
+        print(
+            f"SELFTEST FAIL: the catalogue holds {catalogue_size} models, "
+            f"fewer than the {MINIMUM_SELFTEST_MODELS} this build must ship",
+            file=sys.stderr,
+        )
+        return 1
+    print(f"SELFTEST catalogue: {catalogue_size} models")
 
     from curvestudio.discovery import AutoFitConfig
     from curvestudio.workflow import FitSpec, fit_dataset

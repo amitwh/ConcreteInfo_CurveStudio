@@ -54,7 +54,8 @@ _FAMILY_NAMES = frozenset(key for key, _ in FAMILIES)
 class ToolSpec(BaseModel):
     """One tool: what it is called, what it takes and the function that runs it.
 
-    ``max_rows`` is the most rows it is built for; the tool itself refuses more
+    ``summary`` is one plain sentence shown to a person: what the tool answers and what it
+    needs. ``max_rows`` is the most rows it is built for; the tool itself refuses more
     (``TOO_MANY_ROWS``). ``None`` when it has no such bound.
     """
 
@@ -63,6 +64,7 @@ class ToolSpec(BaseModel):
     name: str
     family: str
     title: str
+    summary: str
     request: type[BaseModel]
     run: Callable[[BaseModel], ToolResult]
     max_rows: int | None = None
@@ -103,6 +105,7 @@ class ToolInfo(BaseModel):
     name: str
     family: str
     title: str
+    summary: str
     needs_data: bool
     max_rows: int | None
     fields: tuple[RequestField, ...]
@@ -428,6 +431,7 @@ class Registry(Mapping[str, ToolSpec]):
             name=entry.spec.name,
             family=entry.spec.family,
             title=entry.spec.title,
+            summary=entry.spec.summary,
             needs_data=any(field.kind != "option" for field in entry.fields),
             max_rows=entry.spec.max_rows,
             fields=tuple(field.describe() for field in entry.fields),
@@ -448,6 +452,7 @@ TOOL_MODULES: tuple[str, ...] = (
     "curvestudio.tools.stats.correlation",
     "curvestudio.tools.stats.descriptives",
     "curvestudio.tools.stats.distribution",
+    "curvestudio.tools.stats.equivalence",
     "curvestudio.tools.stats.factor",
     "curvestudio.tools.stats.logistic",
     "curvestudio.tools.stats.means",
@@ -455,6 +460,7 @@ TOOL_MODULES: tuple[str, ...] = (
     "curvestudio.tools.stats.mixed",
     "curvestudio.tools.stats.pca",
     "curvestudio.tools.stats.power",
+    "curvestudio.tools.stats.proportions",
     "curvestudio.tools.stats.quality",
     "curvestudio.tools.stats.ranks",
     "curvestudio.tools.stats.regression",

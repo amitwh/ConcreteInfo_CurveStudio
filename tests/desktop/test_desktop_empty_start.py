@@ -85,7 +85,8 @@ def test_the_recent_projects_are_the_settings_list(
     settings.sync()
     window = make_window()
     qtbot.addWidget(window)
-    assert window.empty_state.recent_projects() == [first, second]
+    # The stored list shows at once; a worker prunes the project that no longer exists.
+    qtbot.waitUntil(lambda: window.empty_state.recent_projects() == [first, second], timeout=5000)
 
 
 def test_choosing_a_recent_project_opens_it(

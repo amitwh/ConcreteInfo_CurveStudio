@@ -161,8 +161,13 @@ class MainWindow(QMainWindow):
         self.persist_layout = persist_layout
         self.selection = SelectionController(self)
         self.jobs = jobs if jobs is not None else JobRunner(self)
+        # Its own runner, so checking the recent projects never raises the window's busy
+        # cursor at launch (the checks touch the filesystem, which can be slow).
+        self._recent_runner = JobRunner(self)
         self._settings = settings if settings is not None else QSettings()
         self._running_job: JobHandle | None = None
+        self._recent_job: JobHandle | None = None
+        self._recent_shown: list[Path] = []
         self._shown_once = False
         self._library_relay: _LibraryRelay | None = None
         self._busy_cursor = False
@@ -233,8 +238,10 @@ class MainWindow(QMainWindow):
             # catalogue, the pools) loads behind it and this refresh runs when it lands.
             self._library_relay = _LibraryRelay(self)
             self._library_relay.loaded.connect(self._on_library_ready)
-            model_library.when_ready(self._library_relay.loaded.emit)
+            # The message first: when the attempt already ended (a failed load), when_ready
+            # runs the refresh inline, and it replaces this message with the reason.
             self.statusBar().showMessage(model_library.LOADING_MESSAGE)
+            model_library.when_ready(self._library_relay.loaded.emit)
         startup_timing.mark("window_built")
 
     def showEvent(self, event: QShowEvent) -> None:
@@ -253,14 +260,23 @@ class MainWindow(QMainWindow):
         return model_library.is_ready()
 
     def _on_library_ready(self) -> None:
-        """The library landed: the pickers fill, the empty state renders, the banner goes."""
+        """The load attempt ended: fill the pickers, or say why the library could not load.
+
+        The Statistics picker fills itself when that page is first opened, not here:
+        importing its tool modules at launch delays a page nobody may open.
+        """
         from curvestudio_desktop import model_library, startup_timing
 
         bar = self.statusBar()
+        failed = model_library.failure()
+        if failed is not None:
+            if bar.currentMessage() == model_library.LOADING_MESSAGE:
+                bar.showMessage(f"The model library could not be loaded: {failed}")
+            startup_timing.mark("model_list")
+            return
         if bar.currentMessage() == model_library.LOADING_MESSAGE:
             bar.showMessage(model_library.READY, 5000)
         self.analysis_panel.manual_view.fill_models()
-        self.analysis_panel.stats_view.fill_tools()
         self.refresh_all()
         startup_timing.mark("model_list")
 
@@ -385,6 +401,17 @@ class MainWindow(QMainWindow):
         )
         self.action_export_publication.triggered.connect(self.export_publication_plot)
 
+        self.action_statistics_page = self._action(
+            "&Statistics page",
+            None,
+            "Open the statistics tools (one case stands for one page)",
+        )
+        self.action_statistics_page.triggered.connect(self.open_statistics_page)
+        self.action_statistics_help = self._action(
+            "Statistics &help", None, "Open the help at the statistics tools"
+        )
+        self.action_statistics_help.triggered.connect(lambda: self.open_help("Statistics tools"))
+
         self.action_help_contents = self._action(
             "&Help contents", QKeySequence("F1"), "Open the help browser"
         )
@@ -508,6 +535,10 @@ class MainWindow(QMainWindow):
         theme_menu = view_menu.addMenu("&Theme")
         for preference, _label in THEME_CHOICES:
             theme_menu.addAction(self._theme_actions[preference])
+
+        statistics_menu = bar.addMenu("&Statistics")
+        statistics_menu.addAction(self.action_statistics_page)
+        statistics_menu.addAction(self.action_statistics_help)
 
         self.help_menu = bar.addMenu("&Help")
         self.help_menu.addAction(self.action_help_contents)
@@ -789,6 +820,7 @@ class MainWindow(QMainWindow):
         panel.autofit_view.discernRequested.connect(self._open_discernibility)
         panel.autofit_view.top3Changed.connect(self._on_show_top3_changed)
         panel.stats_view.plot_selected.connect(self._on_stats_plot_selected)
+        panel.stats_view.run_finished.connect(self._on_stat_run_finished)
         panel.summary.openDetailsRequested.connect(self.open_details)
         panel.summary.exportRequested.connect(self.export_results)
         self.details_dialog.exportRequested.connect(self.export_results)
@@ -1031,6 +1063,14 @@ class MainWindow(QMainWindow):
             return
         if 0 <= index < len(plots):
             self.plot_view.show_stats_plot(plots[index])
+
+    def _on_stat_run_finished(
+        self, dataset_id: str, tool: str, choices: object, result: object
+    ) -> None:
+        """A statistics run landed: keep it in the project (re-running a tool replaces it)."""
+        self.analysis.store_stat_result(
+            dataset_id, tool, choices if isinstance(choices, dict) else {}, result
+        )
 
     def _ranking_of(self, fit_meta: dict[str, Any]) -> AutoFitResult | None:
         """The Auto-fit run a fit opened from one of its rows came from; ``None`` for any other fit.
@@ -1360,14 +1400,44 @@ class MainWindow(QMainWindow):
         self.setWindowTitle(f"{APP_NAME} — {name}{dirty}")
 
     def _refresh_recent_menu(self) -> None:
+        """List the stored recents at once; prune the missing ones off the GUI thread.
+
+        The window is built before the first paint, and a stored project on a disconnected
+        network share or a sleeping drive makes ``is_file`` block for seconds. The stored
+        paths are shown immediately (opening a missing one reports normally) and a worker
+        replaces the list with the validated one when it lands.
+        """
+        self._show_recent(self.controller.stored_recent_files())
+        if self._recent_job is not None and not self._recent_job.done:
+            return
+        self._recent_job = self._recent_runner.submit(
+            self.controller.recent_files,
+            on_result=self._on_recent_validated,
+            on_error=self._on_recent_error,
+            on_settled=self._on_recent_settled,
+        )
+
+    def _show_recent(self, paths: list[Path]) -> None:
+        recents = paths[:_RECENT_LIMIT]
+        self._recent_shown = recents
         self._recent_menu.clear()
-        recents = self.controller.recent_files()
         self._recent_menu.setEnabled(bool(recents))
-        self.empty_state.set_recent_projects(recents[:_RECENT_LIMIT])
-        for path in recents[:_RECENT_LIMIT]:
+        self.empty_state.set_recent_projects(recents)
+        for path in recents:
             action = self._recent_menu.addAction(path.name)
             action.setToolTip(str(path))
             action.triggered.connect(lambda *_, target=path: self._open_recent(target))
+
+    def _on_recent_validated(self, paths: object) -> None:
+        validated = list(paths) if isinstance(paths, list) else []
+        if validated != self._recent_shown:
+            self._show_recent(validated)
+
+    def _on_recent_error(self, _error: BaseException) -> None:
+        """A failed check keeps the stored list: it is already on screen."""
+
+    def _on_recent_settled(self) -> None:
+        self._recent_job = None
 
     def _refresh_axis_actions(self) -> None:
         self.action_log_x.setEnabled(self.plot_view.can_log_x)
@@ -1708,6 +1778,15 @@ class MainWindow(QMainWindow):
         """
         if PreferencesDialog(self, settings=self._settings).exec():
             self.apply_theme_preference(theme_preference(self._settings), persist=False)
+
+    def open_statistics_page(self) -> None:
+        """Open the statistics page: the mode, the dock, and the tool picker's focus."""
+        self.analysis.set_mode(MODE_STATS)
+        panel = self.analysis_panel
+        panel.show()
+        panel.raise_()
+        panel.set_mode(MODE_STATS)  # fills the catalogue even when the mode was already set
+        panel.stats_view.tool_picker.setFocus()
 
     def open_help(self, section: str | None = None) -> None:
         """Open (or reuse) the non-modal help browser, optionally at a named section."""

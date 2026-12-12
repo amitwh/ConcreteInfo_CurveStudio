@@ -175,6 +175,7 @@ def run_tool_for(
         user_id=user.id,
         dataset_id=None if dataset is None else dataset.id,
         tool=tool,
+        title=result.title,
         request=dict(choices),
         result=dumped,
         size_bytes=size,
@@ -199,8 +200,15 @@ def result_out(row: StatResult) -> ToolResult:
 
 
 def summary_title(row: StatResult) -> str:
-    """The stored result's title, for a listing that sends no result body."""
-    title = row.result.get("title") if isinstance(row.result, Mapping) else None
+    """The stored result's title, for a listing that sends no result body.
+
+    Written on insert; a row from before the title column falls back to reading its body
+    once (the deferred load).
+    """
+    if row.title is not None:
+        return row.title
+    body = row.result if isinstance(row.result, Mapping) else None
+    title = body.get("title") if body is not None else None
     return str(title) if title is not None else ""
 
 

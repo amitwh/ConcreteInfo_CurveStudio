@@ -266,17 +266,21 @@ def _constant_group(groups: Sequence[_Group]) -> _Group | None:
 
 
 def _refuse_constant(groups: Sequence[_Group]) -> None:
-    """Refuse a group whose values do not vary, so Welch's weights would be infinite.
+    """Refuse only when every group's values are constant.
+
+    One constant group makes Welch's weights infinite, but the classical F test is still
+    defined while any group varies (the within-groups mean square is positive). The caller
+    runs the classical test, skips Welch's, and says why in a warning.
 
     Raises:
-        ToolError: ``CONSTANT_COLUMN`` naming the group.
+        ToolError: ``CONSTANT_COLUMN`` when every group holds one value repeated.
     """
     constant = _constant_group(groups)
-    if constant is not None:
+    if constant is not None and all(group.sd == 0.0 for group in groups):
         raise ToolError(
             "CONSTANT_COLUMN",
-            f"the group {constant.label!r} holds one value repeated, so the analysis of "
-            "variance and Welch's weights are undefined",
+            "every group holds one value repeated, so the within-groups variance is zero "
+            "and the analysis of variance is undefined",
         )
 
 
@@ -608,7 +612,7 @@ def _comparison_words(request: AnovaRequest, comparisons: Sequence[HypothesisTes
 def _anova_words(
     request: AnovaRequest,
     sums: _AnovaSums,
-    welch: _FStatistic,
+    welch: _FStatistic | None,
     eta: Estimate,
     omega: Estimate,
     comparisons: Sequence[HypothesisTest],
@@ -624,6 +628,8 @@ def _anova_words(
         f"Welch's analysis of variance gives F = {num(welch.statistic)} on "
         f"{num(welch.df)} and {num(welch.df_denominator)} degrees of freedom, "
         f"{p_text(welch.p_value)}."
+        if welch is not None
+        else "Welch's analysis of variance could not be computed from these groups."
     )
     third = _comparison_words(request, comparisons) if comparisons else _evidence(sums.p_value)
     return f"{first} {second} {third}"
@@ -670,7 +676,18 @@ def _analyse_anova(request: AnovaRequest) -> ToolResult:
     _require_groups(groups)
     _refuse_constant(groups)
     sums = _anova_sums(groups)
-    welch = _welch_f(groups)
+    # One constant group leaves the classical F defined but Welch's weights infinite.
+    constant = _constant_group(groups)
+    welch = None if constant is not None else _welch_f(groups)
+    warnings = (
+        (
+            f"the group {constant.label!r} holds one value repeated, so Welch's analysis of "
+            "variance cannot be computed (its weight is infinite); the classical F test is "
+            "shown",
+        )
+        if constant is not None
+        else ()
+    )
     eta = Estimate(label="Eta squared", value=sums.between / sums.total)
     omega = Estimate(
         label="Omega squared",
@@ -683,7 +700,7 @@ def _analyse_anova(request: AnovaRequest) -> ToolResult:
             comparisons = _dunnett(groups, request.control, sums.df_within, request.level)
         else:
             comparisons = _tukey(groups, sums.ms_within, sums.df_within, request.level)
-    tests = (
+    tests = [
         HypothesisTest(
             name="One-way analysis of variance",
             method="One-way analysis of variance, F test",
@@ -694,20 +711,23 @@ def _analyse_anova(request: AnovaRequest) -> ToolResult:
             p_value=sums.p_value,
             p_value_text=p_text(sums.p_value),
             effect=eta,
-        ),
-        HypothesisTest(
-            name="Welch's analysis of variance",
-            method="Welch's analysis of variance, F test",
-            null_hypothesis="The means of every group are equal.",
-            statistic=welch.statistic,
-            df=welch.df,
-            df_denominator=welch.df_denominator,
-            p_value=welch.p_value,
-            p_value_text=p_text(welch.p_value),
-            effect=omega,
-        ),
-        *comparisons,
-    )
+        )
+    ]
+    if welch is not None:
+        tests.append(
+            HypothesisTest(
+                name="Welch's analysis of variance",
+                method="Welch's analysis of variance, F test",
+                null_hypothesis="The means of every group are equal.",
+                statistic=welch.statistic,
+                df=welch.df,
+                df_denominator=welch.df_denominator,
+                p_value=welch.p_value,
+                p_value_text=p_text(welch.p_value),
+                effect=omega,
+            )
+        )
+    tests.extend(comparisons)
     assumptions = (
         *(
             _normality(f"normality_{index + 1}", group.label, group.values)
@@ -723,8 +743,9 @@ def _analyse_anova(request: AnovaRequest) -> ToolResult:
         title=f"One-way analysis of variance of {request.values.name} by {request.groups.name}",
         level=request.level,
         estimates=(eta, omega),
-        tests=tests,
+        tests=tuple(tests),
         assumptions=assumptions,
+        warnings=warnings,
         interpretation=_anova_words(request, sums, welch, eta, omega, comparisons),
         methods_fragment=_anova_methods(),
         counts=_row_count(used, len(pairing.excluded)),
@@ -972,6 +993,10 @@ TOOLS.register(
         name="anova",
         family="means",
         title="Analysis of variance",
+        summary=(
+            "Compares the means of two or more groups and names which pairs differ, "
+            "with effect sizes and assumption checks."
+        ),
         request=AnovaRequest,
         run=run_anova,
     )
@@ -982,6 +1007,10 @@ TOOLS.register(
         name="kruskal",
         family="ranks",
         title="Kruskal–Wallis test",  # noqa: RUF001
+        summary=(
+            "Compares the mean ranks of two or more groups without assuming a "
+            "distribution, and names which pairs differ."
+        ),
         request=KruskalRequest,
         run=run_kruskal,
     )

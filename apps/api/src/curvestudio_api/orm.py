@@ -133,6 +133,30 @@ class OAuthCode(_Timestamps, Base):
     used_at: Mapped[datetime | None] = mapped_column(UtcDateTime, default=None)
 
 
+class OAuthIdentity(_Timestamps, Base):
+    """A social sign-in bound to a provider's immutable subject, never to its e-mail claim.
+
+    ``(provider, subject)`` is unique — the subject identifies the account at the provider.
+    ``user_id`` is unique too: one social identity per account while account linking is not
+    built. ``issuer`` records the token issuer when the provider names one.
+    """
+
+    __tablename__ = "oauth_identities"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=_uuid)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    provider: Mapped[str] = mapped_column(String(20))
+    subject: Mapped[str] = mapped_column(String(255))
+    issuer: Mapped[str | None] = mapped_column(String(255), default=None)
+
+    __table_args__ = (
+        UniqueConstraint("provider", "subject", name="uq_oauth_identities_provider_subject"),
+        UniqueConstraint("user_id", name="uq_oauth_identities_user_id"),
+    )
+
+
 class UserDailyActivity(Base):
     """One row per account and IST day with authenticated requests. The ``(user_id, day)``
     pair is the primary key, which is also the uniqueness the schema needs."""
@@ -189,6 +213,8 @@ class Fit(_Timestamps, Base):
     # held-out error per point, up to two thousand.
     cv: Mapped[dict[str, Any] | None] = mapped_column(JSON, deferred=True, default=None)
     status: Mapped[str] = mapped_column(String(20))
+    # The bundle's serialised size, so the bytes quota counts what is actually stored.
+    size_bytes: Mapped[int] = mapped_column(Integer, server_default="0")
     autofit_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("autofits.id", ondelete="SET NULL"), index=True, default=None
     )
@@ -216,6 +242,8 @@ class Autofit(_Timestamps, Base):
     result: Mapped[dict[str, Any]] = mapped_column(JSON, deferred=True)
     n_candidates: Mapped[int] = mapped_column(Integer)
     best_model_id: Mapped[str | None] = mapped_column(String(100), default=None)
+    # The result's serialised size, so the bytes quota counts what is actually stored.
+    size_bytes: Mapped[int] = mapped_column(Integer, server_default="0")
 
 
 class StatResult(_Timestamps, Base):
@@ -236,8 +264,10 @@ class StatResult(_Timestamps, Base):
         ForeignKey("datasets.id", ondelete="CASCADE"), index=True, default=None
     )
     tool: Mapped[str] = mapped_column(String(40))
+    title: Mapped[str | None] = mapped_column(String(200), default=None)
     request: Mapped[dict[str, Any]] = mapped_column(JSON)
-    result: Mapped[dict[str, Any]] = mapped_column(JSON)
+    # The history listing reads only the title; the body loads on a single-result read.
+    result: Mapped[dict[str, Any]] = mapped_column(JSON, deferred=True)
     size_bytes: Mapped[int] = mapped_column(Integer)
 
 

@@ -5,16 +5,20 @@ import hashlib
 import logging
 from collections.abc import Callable
 from datetime import timedelta
+from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
 import pytest
-from api_test_helpers import PASSWORD, new_email
+from alembic import command
+from api_test_helpers import PASSWORD, make_settings, new_email
 from fastapi.testclient import TestClient
-from sqlalchemy import func, select, update
+from sqlalchemy import Engine, func, inspect, select, update
 
 from curvestudio_api import oauth
-from curvestudio_api.orm import OAuthCode, User
+from curvestudio_api.app import create_app
+from curvestudio_api.migrations import _config, current_revision, upgrade_to_head
+from curvestudio_api.orm import AuditLog, OAuthCode, OAuthIdentity, User
 from curvestudio_api.settings import Settings
 from curvestudio_api.timeutil import utcnow
 
@@ -84,6 +88,32 @@ def callback(
 
 def exchange_code_from(location: str) -> str:
     return parse_qs(urlparse(location).query)["code"][0]
+
+
+def stored_identities(
+    client: TestClient, provider: str, subject: str | None = None
+) -> list[tuple[str, Any, str | None]]:
+    """``(subject, user_id, issuer)`` for the provider's stored identities."""
+    with client.app.state.ctx.session_factory() as db:  # type: ignore[attr-defined]
+        query = select(OAuthIdentity).where(OAuthIdentity.provider == provider)
+        if subject is not None:
+            query = query.where(OAuthIdentity.subject == subject)
+        return [(row.subject, row.user_id, row.issuer) for row in db.scalars(query)]
+
+
+def stored_user(client: TestClient, email: str) -> dict[str, Any] | None:
+    """A snapshot of the account at ``email``, read after the request finished."""
+    with client.app.state.ctx.session_factory() as db:  # type: ignore[attr-defined]
+        user = db.scalar(select(User).where(func.lower(User.email) == email))
+        if user is None:
+            return None
+        return {
+            "id": user.id,
+            "email": user.email,
+            "password_hash": user.password_hash,
+            "email_verified_at": user.email_verified_at,
+            "is_active": user.is_active,
+        }
 
 
 def test_providers_lists_only_configured_providers(
@@ -188,40 +218,292 @@ def test_google_callback_exchanges_a_single_use_code_for_tokens(
     assert refused.status_code == 401
 
 
-def test_callback_verifies_an_existing_unverified_user_without_duplicating_it(
+def test_an_existing_accounts_email_is_refused_under_the_common_microsoft_tenant(
     client_factory: Callable[..., TestClient],
     settings_factory: Callable[..., Settings],
     provider_calls: dict[str, dict[str, Any]],
 ) -> None:
+    """The nOAuth hole: Microsoft's address claim is attacker-controlled under "common".
+
+    A token naming a registered account's address is refused with ``email_in_use``; the
+    account, its password and its tokens are untouched, and no identity is stored.
+    """
+    client = client_factory(oauth_settings(settings_factory))  # tenant: common
+    email = new_email()
+    assert (
+        client.post(f"{API}/auth/register", json={"email": email, "password": PASSWORD}).status_code
+        == 201
+    )
+    login = client.post(f"{API}/auth/login", json={"email": email, "password": PASSWORD})
+    assert login.status_code == 200
+    headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+    before = stored_user(client, email)
+    assert before is not None
+
+    provider_calls["identity"] = {
+        "sub": "microsoft-impostor",
+        "email": email.upper(),
+        "email_verified": True,
+        "tid": "attacker-tenant",
+        "name": "Impostor",
+    }
+    _, state = start(client, "microsoft")
+    redirect = callback(client, "microsoft", state=state)
+    assert redirect.status_code == 302
+    assert redirect.headers["location"] == f"{APP_URL}/login?oauth_error=email_in_use"
+    assert stored_identities(client, "microsoft") == []
+    assert stored_user(client, email) == before
+    assert client.get(f"{API}/me", headers=headers).status_code == 200
+
+
+def test_a_verified_google_address_links_an_existing_account_once(
+    client_factory: Callable[..., TestClient],
+    settings_factory: Callable[..., Settings],
+    provider_calls: dict[str, dict[str, Any]],
+) -> None:
+    """Google verifies the address and only its owner controls it, so it may link once."""
     client = client_factory(oauth_settings(settings_factory))
     email = new_email()
     assert (
         client.post(f"{API}/auth/register", json={"email": email, "password": PASSWORD}).status_code
         == 201
     )
-    with client.app.state.ctx.session_factory() as db:  # type: ignore[attr-defined]
-        user = db.scalar(select(User).where(func.lower(User.email) == email))
-        assert user is not None
-        user.email_verified_at = None
-        db.commit()
-        original_id = user.id
+    before = stored_user(client, email)
+    assert before is not None
 
     provider_calls["identity"] = {
-        "sub": "google-sub",
-        "email": email.upper(),
+        "sub": "google-owner",
+        "email": email,
         "email_verified": True,
-        "name": "",
+        "name": "Owner",
+    }
+    _, state = start(client, "google")
+    redirect = callback(client, "google", state=state)
+    assert redirect.status_code == 302
+    assert redirect.headers["location"].startswith(f"{APP_URL}/oauth/callback?code=")
+    identities = stored_identities(client, "google")
+    assert len(identities) == 1
+    subject, user_id, _issuer = identities[0]
+    assert subject == "google-owner" and user_id == before["id"]
+    assert stored_user(client, email) == before  # the address and password are untouched
+    with client.app.state.ctx.session_factory() as db:  # type: ignore[attr-defined]
+        actions = [row.action for row in db.scalars(select(AuditLog))]
+        assert "auth.oauth_link" in actions
+    # From now on the subject signs in, also when the provider's address changed.
+    provider_calls["identity"] = {
+        "sub": "google-owner",
+        "email": new_email(),
+        "email_verified": True,
+        "name": "Owner",
+    }
+    _, state = start(client, "google")
+    again = callback(client, "google", state=state)
+    assert again.headers["location"].startswith(f"{APP_URL}/oauth/callback?code=")
+
+
+def test_the_same_subject_signs_in_again_even_when_the_provider_email_changes(
+    client_factory: Callable[..., TestClient],
+    settings_factory: Callable[..., Settings],
+    provider_calls: dict[str, dict[str, Any]],
+) -> None:
+    """A new subject and address create an account plus its identity row; the identity — never
+    the address — is what a later sign-in matches, so a changed provider e-mail still lands on
+    the same account."""
+    client = client_factory(oauth_settings(settings_factory))
+    first_email = new_email()
+    provider_calls["identity"] = {
+        "sub": "google-stable-subject",
+        "email": first_email,
+        "email_verified": True,
+        "name": "Grace Hopper",
+        "iss": "https://accounts.google.com",
     }
     _, state = start(client)
     redirect = callback(client, "google", state=state)
-    raw = exchange_code_from(redirect.headers["location"])
-    assert client.post(f"{API}/auth/oauth/exchange", json={"code": raw}).status_code == 200
+    first = client.post(
+        f"{API}/auth/oauth/exchange",
+        json={"code": exchange_code_from(redirect.headers["location"])},
+    )
+    assert first.status_code == 200
+    first_me = client.get(
+        f"{API}/me", headers={"Authorization": f"Bearer {first.json()['access_token']}"}
+    ).json()
+    user_id = first_me["id"]
+    assert first_me["email"] == first_email
 
-    with client.app.state.ctx.session_factory() as db:  # type: ignore[attr-defined]
-        users = list(db.scalars(select(User).where(func.lower(User.email) == email)))
-        assert len(users) == 1
-        assert users[0].id == original_id
-        assert users[0].email_verified_at is not None
+    stored = stored_identities(client, "google", "google-stable-subject")
+    assert len(stored) == 1
+    assert str(stored[0][1]) == user_id
+    assert stored[0][2] == "https://accounts.google.com"
+
+    # The provider now reports a different address for the same subject.
+    provider_calls["identity"] = {
+        "sub": "google-stable-subject",
+        "email": new_email(),
+        "email_verified": True,
+        "name": "Grace Hopper",
+    }
+    _, state = start(client)
+    redirect = callback(client, "google", state=state)
+    second = client.post(
+        f"{API}/auth/oauth/exchange",
+        json={"code": exchange_code_from(redirect.headers["location"])},
+    )
+    assert second.status_code == 200
+    second_me = client.get(
+        f"{API}/me", headers={"Authorization": f"Bearer {second.json()['access_token']}"}
+    ).json()
+    assert second_me["id"] == user_id
+    # The account's address does not follow the provider's claim.
+    assert second_me["email"] == first_email
+    assert len(stored_identities(client, "google", "google-stable-subject")) == 1
+
+
+def test_a_new_subject_and_email_creates_an_account_and_an_identity(
+    client_factory: Callable[..., TestClient],
+    settings_factory: Callable[..., Settings],
+    provider_calls: dict[str, dict[str, Any]],
+) -> None:
+    client = client_factory(oauth_settings(settings_factory))
+    email = new_email()
+    provider_calls["identity"] = {
+        "sub": "microsoft-new-subject",
+        "email": email,
+        "email_verified": True,
+        "name": "New Person",
+    }
+    _, state = start(client, "microsoft")
+    redirect = callback(client, "microsoft", state=state)
+    assert redirect.headers["location"].startswith(f"{APP_URL}/oauth/callback?code=")
+
+    user = stored_user(client, email)
+    assert user is not None
+    stored = stored_identities(client, "microsoft", "microsoft-new-subject")
+    assert len(stored) == 1
+    assert str(stored[0][1]) == str(user["id"])
+    assert stored[0][2] is None
+
+
+def test_an_unverified_microsoft_claim_creates_an_unverified_account(
+    client_factory: Callable[..., TestClient],
+    settings_factory: Callable[..., Settings],
+    provider_calls: dict[str, dict[str, Any]],
+) -> None:
+    """Under the ``common`` tenant an absent ``email_verified`` is not a verification."""
+    client = client_factory(oauth_settings(settings_factory))
+    email = new_email()
+    provider_calls["identity"] = {"sub": "ms-unverified", "email": email, "name": "Unverified"}
+    _, state = start(client, "microsoft")
+    redirect = callback(client, "microsoft", state=state)
+    assert redirect.headers["location"].startswith(f"{APP_URL}/oauth/callback?code=")
+
+    user = stored_user(client, email)
+    assert user is not None
+    assert user["email_verified_at"] is None
+
+
+def test_a_verified_microsoft_claim_marks_the_account_verified(
+    client_factory: Callable[..., TestClient],
+    settings_factory: Callable[..., Settings],
+    provider_calls: dict[str, dict[str, Any]],
+) -> None:
+    client = client_factory(oauth_settings(settings_factory))
+    email = new_email()
+    provider_calls["identity"] = {
+        "sub": "ms-verified",
+        "email": email,
+        "email_verified": True,
+        "name": "Verified",
+    }
+    _, state = start(client, "microsoft")
+    redirect = callback(client, "microsoft", state=state)
+    assert redirect.headers["location"].startswith(f"{APP_URL}/oauth/callback?code=")
+
+    user = stored_user(client, email)
+    assert user is not None
+    assert user["email_verified_at"] is not None
+
+
+def test_microsoft_token_from_another_tenant_is_refused(
+    client_factory: Callable[..., TestClient],
+    settings_factory: Callable[..., Settings],
+    provider_calls: dict[str, dict[str, Any]],
+) -> None:
+    client = client_factory(
+        oauth_settings(settings_factory, oauth_microsoft_tenant="pinned-tenant")
+    )
+    email = new_email()
+    provider_calls["identity"] = {
+        "sub": "ms-other-tenant",
+        "email": email,
+        "tid": "other-tenant",
+        "email_verified": True,
+    }
+    _, state = start(client, "microsoft")
+    redirect = callback(client, "microsoft", state=state)
+    assert redirect.status_code == 302
+    assert redirect.headers["location"] == f"{APP_URL}/login?oauth_error=provider"
+    assert stored_identities(client, "microsoft") == []
+    assert stored_user(client, email) is None
+
+
+def test_microsoft_token_from_the_pinned_tenant_is_accepted(
+    client_factory: Callable[..., TestClient],
+    settings_factory: Callable[..., Settings],
+    provider_calls: dict[str, dict[str, Any]],
+) -> None:
+    """With no ``tid`` the issuer's tenant segment decides; the pinned tenant vouches for an
+    absent ``email_verified`` claim."""
+    client = client_factory(
+        oauth_settings(settings_factory, oauth_microsoft_tenant="pinned-tenant")
+    )
+    email = new_email()
+    provider_calls["identity"] = {
+        "sub": "ms-pinned",
+        "email": email,
+        "iss": "https://login.microsoftonline.com/pinned-tenant/v2.0",
+    }
+    _, state = start(client, "microsoft")
+    redirect = callback(client, "microsoft", state=state)
+    assert redirect.headers["location"].startswith(f"{APP_URL}/oauth/callback?code=")
+
+    user = stored_user(client, email)
+    assert user is not None
+    assert user["email_verified_at"] is not None
+    assert len(stored_identities(client, "microsoft", "ms-pinned")) == 1
+
+
+def test_migration_0018_round_trip(tmp_path: Path) -> None:
+    engine: Engine = create_app(make_settings(tmp_path)).state.ctx.engine
+    upgrade_to_head(engine)
+    assert current_revision(engine) == "0019"
+    assert "oauth_identities" in inspect(engine).get_table_names()
+    columns = {column["name"] for column in inspect(engine).get_columns("oauth_identities")}
+    assert columns == {
+        "id",
+        "user_id",
+        "provider",
+        "subject",
+        "issuer",
+        "created_at",
+        "updated_at",
+    }
+    unique = {
+        tuple(constraint["column_names"])
+        for constraint in inspect(engine).get_unique_constraints("oauth_identities")
+    }
+    assert ("provider", "subject") in unique
+    assert ("user_id",) in unique
+    indexes = {index["name"] for index in inspect(engine).get_indexes("oauth_identities")}
+    assert "ix_oauth_identities_user_id" in indexes
+
+    command.downgrade(_config(engine), "0017")
+    assert current_revision(engine) == "0017"
+    assert "oauth_identities" not in inspect(engine).get_table_names()
+
+    upgrade_to_head(engine)
+    assert current_revision(engine) == "0019"
+    assert "oauth_identities" in inspect(engine).get_table_names()
 
 
 def test_state_mismatch_redirects_to_login_and_clears_the_cookie(

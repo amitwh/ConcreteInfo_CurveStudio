@@ -418,3 +418,14 @@ describe("useAutofit — the auto-fit state machine", () => {
     expect(posts).toHaveLength(0);
   });
 });
+
+describe("the defaults match the engine", () => {
+  it("omits every option left at the engine's own default", async () => {
+    const { buildAutofitRequest, DEFAULT_AUTOFIT_OPTIONS } = await import("./useAutofit");
+    // AutoFitConfig()'s defaults: n_starts 8, cv_folds 5, everything else unset.
+    expect(DEFAULT_AUTOFIT_OPTIONS.nStarts).toBe(8);
+    expect(buildAutofitRequest(DEFAULT_AUTOFIT_OPTIONS, "best_overall")).toEqual({
+      rank_by: "best_overall",
+    });
+  });
+});

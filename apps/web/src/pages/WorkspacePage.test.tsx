@@ -224,6 +224,7 @@ const STAT_TOOLS: StatsToolsOut = {
       name: "descriptives",
       family: "summarise",
       title: "Descriptive statistics",
+      summary: "Summarises one numeric column: centre, spread and shape.",
       needs_data: true,
       max_rows: null,
       fields: [
@@ -257,6 +258,7 @@ const STAT_TOOLS: StatsToolsOut = {
       name: "power",
       family: "power",
       title: "Sample size and power",
+      summary: "Finds the sample size a target power needs, or the power a given size reaches.",
       needs_data: false,
       max_rows: null,
       fields: [],

@@ -510,7 +510,7 @@ class AutoFitRequest(_Body):
     )
     exhaustive: bool = False
     max_parameters: int | None = Field(default=None, ge=1, le=10)
-    n_starts: int = Field(default=3, ge=1, le=8)
+    n_starts: int = Field(default=8, ge=1, le=8)
     cv_folds: int = Field(default=5, ge=2, le=10)
     seed: int = Field(default=0, ge=0, le=MAX_SEED)
     curve_top_n: int = Field(default=5, ge=1, le=10)

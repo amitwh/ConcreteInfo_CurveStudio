@@ -598,6 +598,38 @@ html[data-theme="dark"] .app-header {
 
 /* ---- Forms ---- */
 
+.tool-summary {
+  margin: 0.55rem 0 0.2rem;
+  padding: 0.55rem 0.7rem;
+  border-left: 3px solid var(--accent);
+  background: var(--surface-2, rgba(0, 0, 0, 0.03));
+  border-radius: var(--radius);
+}
+
+.tool-summary__family {
+  margin: 0;
+  font-size: 0.78rem;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.tool-summary__text {
+  margin: 0.2rem 0 0;
+  font-size: 0.9rem;
+}
+
+.field-group-title {
+  margin: 0.9rem 0 0.1rem;
+  font-size: 0.78rem;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+
 .field {
   margin-bottom: 0.7rem;
   min-width: 0;

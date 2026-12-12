@@ -39,6 +39,7 @@ def selection(controller, write_file) -> SelectionController:
 @pytest.fixture()
 def view(qtbot, selection) -> StatsView:
     widget = StatsView(selection, jobs=JobRunner(sync=True))
+    widget.fill_tools()  # the dock fills the picker on the page's first visit
     qtbot.addWidget(widget)
     return widget
 
@@ -163,6 +164,7 @@ def test_run_is_disabled_with_a_reason_for_a_missing_required_choice(view) -> No
 def test_run_is_disabled_without_a_dataset_except_for_a_tool_that_needs_none(qtbot) -> None:
     selection = SelectionController()  # no project at all: nothing to run a column tool on
     view = StatsView(selection, jobs=JobRunner(sync=True))
+    view.fill_tools()
     qtbot.addWidget(view)
     assert view.select_tool("descriptives")
     assert not view.run_button.isEnabled()
@@ -174,6 +176,7 @@ def test_run_is_disabled_without_a_dataset_except_for_a_tool_that_needs_none(qtb
 def test_run_is_disabled_while_a_job_runs(qtbot, selection) -> None:
     runner = PausedRunner()
     view = StatsView(selection, jobs=runner)  # type: ignore[arg-type]
+    view.fill_tools()
     qtbot.addWidget(view)
     assert view.select_tool("descriptives")
     view.run_button.click()
@@ -233,6 +236,7 @@ def test_a_result_for_a_dataset_that_moved_away_is_not_shown(
 ) -> None:
     runner = PausedRunner()
     view = StatsView(selection, jobs=runner)  # type: ignore[arg-type]
+    view.fill_tools()
     qtbot.addWidget(view)
     assert view.select_tool("descriptives")
     view.run_button.click()
@@ -281,3 +285,14 @@ def test_a_result_without_plots_hides_the_chooser(view, monkeypatch) -> None:
     assert view.select_tool("descriptives")
     view.run_button.click()
     assert view.plot_picker.isHidden()
+
+
+def test_the_form_says_what_the_tool_answers(view) -> None:
+    from PySide6.QtWidgets import QLabel
+
+    assert view.select_tool("descriptives")
+    text = view.tool_summary.text()
+    assert "Summarise · Descriptive statistics" in text
+    assert "Summarises one numeric column" in text
+    groups = [label.text() for label in view.findChildren(QLabel, "statsFieldGroup")]
+    assert groups[:2] == ["Data", "Options"]

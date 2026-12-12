@@ -329,7 +329,9 @@ class AutoFitView(QWidget):
         self.max_params_spin.setSpecialValueText("auto")
         self.max_params_spin.valueChanged.connect(self._apply_options)
         self.n_starts_spin = QSpinBox()
-        self.n_starts_spin.setRange(1, 64)
+        # The API accepts at most eight starts, and the engine's own default is eight:
+        # a desktop run of twenty starts could never be reproduced on the web.
+        self.n_starts_spin.setRange(1, 8)
         self.n_starts_spin.setValue(8)
         self.n_starts_spin.valueChanged.connect(self._apply_options)
         self.cv_folds_spin = QSpinBox()

@@ -2,6 +2,8 @@
 
 import re
 import uuid
+from collections import OrderedDict
+from threading import Lock
 from typing import Annotated
 
 import numpy as np
@@ -37,6 +39,32 @@ DEFAULT_POINTS = 2000
 # stride-sampled down to it server-side.
 MAX_POINTS = 1_000_000
 _NAME_UNSAFE = re.compile(r"[^\w .()+-]+")
+
+_SAMPLE_LOCK = Lock()
+_SAMPLE_CACHE: OrderedDict[tuple[str, int], PointsOut] = OrderedDict()
+_SAMPLE_CACHE_MAX = 64
+"""Recent answers to the detail route, keyed by the payload's fingerprint and the point count.
+
+Decoding a stored payload reads the whole array whatever the sample size, so the workspace's
+detail fetch (and the chart's poll of it) must not pay that on every request. The fingerprint
+changes with the data, so a cached sample can never describe another dataset's rows.
+"""
+
+
+def _cached_sample(fingerprint: str, points: int) -> PointsOut | None:
+    with _SAMPLE_LOCK:
+        found = _SAMPLE_CACHE.get((fingerprint, points))
+        if found is not None:
+            _SAMPLE_CACHE.move_to_end((fingerprint, points))
+        return found
+
+
+def _remember_sample(fingerprint: str, points: int, sampled: PointsOut) -> None:
+    with _SAMPLE_LOCK:
+        _SAMPLE_CACHE[(fingerprint, points)] = sampled
+        _SAMPLE_CACHE.move_to_end((fingerprint, points))
+        while len(_SAMPLE_CACHE) > _SAMPLE_CACHE_MAX:
+            _SAMPLE_CACHE.popitem(last=False)
 
 
 def sanitise_name(raw: str | None) -> str:
@@ -209,6 +237,8 @@ def get_dataset(
     dataset = own_dataset(db, user, dataset_id)
     sampled: PointsOut | None = None
     if points > 0:
+        sampled = _cached_sample(dataset.fingerprint, points)
+    if points > 0 and sampled is None:
         xy = decode_payload(
             dataset.payload,
             x_name=dataset.x_column,
@@ -227,6 +257,7 @@ def get_dataset(
             y=_sample(xy.y, keep),
             w=None if xy.weights is None else _sample(xy.weights, keep),
         )
+        _remember_sample(dataset.fingerprint, points, sampled)
     table_stored, table_columns = _table_columns(dataset)
     return DatasetDetailOut.model_validate(
         {

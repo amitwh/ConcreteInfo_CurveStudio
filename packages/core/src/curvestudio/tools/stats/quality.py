@@ -542,6 +542,24 @@ def _stability(findings: tuple[_Finding, ...], plotted: int, unit: str) -> Audit
     )
 
 
+def _stability_for_capability(findings: tuple[_Finding, ...]) -> AuditCheck:
+    """The check that stands beside the capability indices: a stable process is required.
+
+    The indices themselves stay in the result (a reader may want the numbers), but this
+    failed check and the warning beside them say plainly that they cannot be interpreted
+    until the special causes are removed.
+    """
+    patterns = "; ".join(f"{finding.rule} at {_positions(finding.points)}" for finding in findings)
+    return assumption(
+        "capability_stability",
+        "The process is not stable, so the capability indices are not interpretable",
+        Verdict.FAIL,
+        f"{len(findings)} special-cause pattern(s) were found ({patterns}); a capability "
+        "index describes a stable process and mixes the common-cause spread with the "
+        "assignable ones while the chart is out of control.",
+    )
+
+
 def _stability_sentence(findings: tuple[_Finding, ...], plotted: int, unit: str) -> str:
     """What the stability check reads, in one sentence for the interpretation."""
     if not findings:
@@ -870,9 +888,19 @@ def _analyse(request: ControlChartRequest) -> ToolResult:
         checks.append(_normality(diagnostic))
         if diagnostic.p_value is not None and diagnostic.p_value < CAUTION_P:
             warnings.append(
-                f"Shapiro-Wilk's W test gives {p_text(diagnostic.p_value)}, so the values are "
-                "not consistent with a normal distribution; the capability indices assume one "
-                "and may mislead."
+                f"Shapiro-Wilk's W test gives {p_text(diagnostic.p_value)}, so the values "
+                "are not consistent with a normal distribution; the capability indices "
+                "assume one and may mislead."
+            )
+        if findings:
+            # The indices are shown (a reader may still want the numbers) but never as
+            # ordinary estimates: a failed stability check sits beside them and the warning
+            # says they are not interpretable until the special causes are removed.
+            checks.append(_stability_for_capability(findings))
+            warnings.append(
+                f"{len(findings)} point(s) beyond the control limits mark special causes, so "
+                "the process is not stable and the capability indices are not interpretable; "
+                "remove the assignable causes and re-run."
             )
     elif (lower_spec is None) != (upper_spec is None):
         missing = "upper" if upper_spec is None else "lower"
@@ -914,8 +942,9 @@ def _analyse(request: ControlChartRequest) -> ToolResult:
         interpretation = " ".join(
             (
                 interpretation,
-                "A capability index describes a process, not a population, and it needs both "
-                "specification limits, a stable process and values close enough to normal.",
+                "A capability index describes a process, not a population, and it is shown "
+                "only when the process is stable, both specification limits are given and the "
+                "values are close enough to normal.",
             )
         )
 
@@ -947,6 +976,10 @@ TOOLS.register(
         name="controlchart",
         family="measurement",
         title="Control chart and process capability",
+        summary=(
+            "Draws a control chart of one numeric column and reports the process "
+            "capability against its limits."
+        ),
         request=ControlChartRequest,
         run=run_controlchart,
     )

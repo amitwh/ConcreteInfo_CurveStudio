@@ -92,11 +92,13 @@ def _spec(
     request: type[BaseModel] = ToyRequest,
     family: str = "means",
     run: object | None = None,
+    summary: str = "A toy tool for the tests.",
 ) -> ToolSpec:
     return ToolSpec(
         name=name,
         family=family,
         title="A toy comparison",
+        summary=summary,
         request=request,
         run=run if run is not None else (lambda _request: RESULT),  # type: ignore[arg-type]
     )
@@ -410,6 +412,26 @@ def test_catalogue_lists_the_tools_in_the_order_they_were_registered() -> None:
         registry["none"]
 
 
+def test_info_carries_the_spec_s_summary() -> None:
+    registry, _ = _registry()
+    assert registry.info("toy").summary == "A toy tool for the tests."
+    assert registry.info("toy").summary == registry["toy"].summary
+
+
+def test_every_tool_has_a_one_sentence_summary() -> None:
+    infos = catalogue()
+    assert infos
+    for info in infos:
+        assert info.summary, f"{info.name} has no summary"
+        assert "\n" not in info.summary, f"{info.name}'s summary runs over more than one line"
+        assert info.summary.endswith("."), f"{info.name}'s summary does not end with a full stop"
+
+
+def test_two_tools_do_not_share_a_summary() -> None:
+    summaries = [info.summary for info in catalogue()]
+    assert len(summaries) == len(set(summaries))
+
+
 def test_max_rows_is_published() -> None:
     registry = Registry()
     registry.register(
@@ -417,6 +439,7 @@ def test_max_rows_is_published() -> None:
             name="capped",
             family="means",
             title="Capped",
+            summary="A capped toy tool for the tests.",
             request=ToyRequest,
             run=lambda r: RESULT,
             max_rows=10_000,

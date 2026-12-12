@@ -339,7 +339,7 @@ class ManualFitView(QWidget):
         combo = self.model_combo
         combo.blockSignals(True)
         combo.clear()
-        self._models = list(list_models())
+        self._models = list(list_models(render_latex=False))
         category = None
         for info in self._models:
             if info.category != category:

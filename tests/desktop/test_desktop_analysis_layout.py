@@ -653,3 +653,24 @@ def test_selecting_a_ranking_row_captions_the_plot_with_its_equation(autofit_win
     assert text is not None, "selecting a row drew no equation caption"
     assert text.startswith(f"{row.name}\n")
     assert "^" in text and "**" not in text
+
+
+def test_the_statistics_tools_load_when_the_page_is_first_opened(make_window) -> None:
+    """The statistics catalogue is deferred: importing its tool modules at launch would
+    delay a page a person may never open."""
+    window = make_window()
+    view = window.analysis_panel.stats_view
+    assert view.tool_picker.count() == 0
+    window.analysis.set_mode("stats")
+    assert view.tool_picker.count() > 0
+    assert view.select_tool("descriptives")
+
+
+def test_the_statistics_menu_opens_the_page(make_window) -> None:
+    window = make_window()
+    assert window.analysis.mode != "stats"
+    window.action_statistics_page.trigger()
+    assert window.analysis.mode == "stats"
+    assert window.analysis_panel.mode() == "stats"
+    assert window.analysis_panel.stats_view.tool_picker.count() > 0
+    assert window.action_statistics_help.isEnabled()

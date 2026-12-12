@@ -523,6 +523,10 @@ SPEC = ToolSpec(
     name="power",
     family="power",
     title="Sample size and power",
+    summary=(
+        "Finds the sample size a target power needs, or the power a given size "
+        "reaches, for common designs and with no data."
+    ),
     request=PowerRequest,
     run=run_power,
 )

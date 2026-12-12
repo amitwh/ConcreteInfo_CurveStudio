@@ -43,6 +43,7 @@ const CATALOGUE: StatsTools = {
       name: "descriptives",
       family: "summarise",
       title: "Descriptive statistics",
+      summary: "Summarises one numeric column: centre, spread and shape.",
       needs_data: true,
       max_rows: null,
       fields: [
@@ -76,6 +77,7 @@ const CATALOGUE: StatsTools = {
       name: "showcase",
       family: "showcase",
       title: "Every option kind",
+      summary: "A test double that carries every option kind a form can show.",
       needs_data: true,
       max_rows: null,
       fields: [
@@ -141,9 +143,59 @@ const CATALOGUE: StatsTools = {
       ],
     },
     {
+      name: "arrays",
+      family: "showcase",
+      title: "Array options",
+      summary: "A test double that carries array and nullable options.",
+      needs_data: false,
+      max_rows: null,
+      fields: [
+        {
+          name: "names",
+          label: "Names",
+          kind: "option",
+          required: false,
+          description: "What the columns are called.",
+          option_schema: {
+            anyOf: [{ type: "array", items: { type: "string" } }, { type: "null" }],
+            default: null,
+          },
+        },
+        {
+          name: "rope",
+          label: "Null region",
+          kind: "option",
+          required: false,
+          description: "Low then high.",
+          option_schema: {
+            type: "array",
+            minItems: 2,
+            maxItems: 2,
+            prefixItems: [{ type: "number" }, { type: "number" }],
+            default: [-0.1, 0.1],
+          },
+        },
+        {
+          name: "rows",
+          label: "Predict at",
+          kind: "option",
+          required: false,
+          description: "One row per line.",
+          option_schema: {
+            anyOf: [
+              { type: "array", items: { type: "array", items: { type: "number" } } },
+              { type: "null" },
+            ],
+            default: null,
+          },
+        },
+      ],
+    },
+    {
       name: "power",
       family: "power",
       title: "Sample size and power",
+      summary: "Finds the sample size a target power needs, or the power a given size reaches.",
       needs_data: false,
       max_rows: null,
       fields: [
@@ -296,5 +348,70 @@ describe("StatsPanel — running", () => {
     expect(screen.getByText(/uploaded before its whole table was kept/)).toBeTruthy();
     const values = screen.getByLabelText("Values") as HTMLSelectElement;
     expect(Array.from(values.options).map((option) => option.value)).toEqual(["age", "bmi"]);
+  });
+});
+
+describe("StatsPanel — array options", () => {
+  it("starts an array option at its schema default, as text", () => {
+    renderPanel();
+    choose("arrays");
+    const rope = screen.getByLabelText("Null region") as HTMLInputElement;
+    expect(rope.value).toBe("-0.1, 0.1");
+    expect((screen.getByLabelText("Names") as HTMLInputElement).value).toBe("");
+  });
+
+  it("sends list, tuple and row arrays as arrays, never as text", () => {
+    const props = renderPanel({ dataset: null });
+    choose("arrays");
+    fireEvent.change(screen.getByLabelText("Names"), { target: { value: "first, second" } });
+    fireEvent.change(screen.getByLabelText("Null region"), {
+      target: { value: "-0.5, 0.5" },
+    });
+    fireEvent.change(screen.getByLabelText("Predict at"), {
+      target: { value: "1, 2\n3.5, 4.5" },
+    });
+    fireEvent.click(runButton());
+    expect(props.onRun).toHaveBeenCalledWith("arrays", {
+      names: ["first", "second"],
+      rope: [-0.5, 0.5],
+      rows: [
+        [1, 2],
+        [3.5, 4.5],
+      ],
+    });
+  });
+
+  it("refuses a non-numeric array with a reason that says how to write it", () => {
+    const props = renderPanel({ dataset: null });
+    choose("arrays");
+    fireEvent.change(screen.getByLabelText("Null region"), { target: { value: "low, high" } });
+    expect(runButton().disabled).toBe(true);
+    expect(screen.getByText("Use numbers separated by commas in Null region.")).toBeTruthy();
+    expect(props.onRun).not.toHaveBeenCalled();
+  });
+});
+
+describe("StatsPanel — the tool explains itself", () => {
+  it("says what the chosen tool answers, under its family", () => {
+    renderPanel();
+    choose("descriptives");
+    expect(screen.getByText("Summarise · Descriptive statistics")).toBeTruthy();
+    expect(
+      screen.getByText("Summarises one numeric column: centre, spread and shape."),
+    ).toBeTruthy();
+  });
+
+  it("groups the fields under Data and Options", () => {
+    renderPanel();
+    choose("showcase");
+    expect(screen.getByText("Data")).toBeTruthy();
+    expect(screen.getByText("Options")).toBeTruthy();
+  });
+
+  it("shows only the Options heading for a tool that takes no data", () => {
+    renderPanel();
+    choose("power");
+    expect(screen.queryByText("Data")).toBeNull();
+    expect(screen.getByText("Options")).toBeTruthy();
   });
 });

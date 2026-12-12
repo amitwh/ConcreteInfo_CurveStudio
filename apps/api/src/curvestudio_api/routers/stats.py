@@ -5,7 +5,7 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Query, Response
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, load_only
 
 from curvestudio.tools import ToolError
 from curvestudio.tools.stats import FAMILIES, catalogue
@@ -117,13 +117,33 @@ def list_results(
     user: CurrentUser,
     db: Db,
     dataset_id: Annotated[uuid.UUID | None, Query()] = None,
+    limit: Annotated[int, Query(ge=1, le=500)] = 200,
+    offset: Annotated[int, Query(ge=0)] = 0,
 ) -> list[StatResultSummaryOut]:
-    """The user's stored results, newest first; only one dataset's when ``dataset_id`` is given."""
-    query = select(StatResult).where(StatResult.user_id == user.id)
+    """The user's stored results, newest first; only one dataset's when ``dataset_id`` is given.
+
+    The listing reads the summary columns only — never the deferred result body — and is
+    bounded, so a user with hundreds of stored results cannot make one request load them all.
+    """
+    query = (
+        select(StatResult)
+        .options(
+            load_only(
+                StatResult.id,
+                StatResult.tool,
+                StatResult.title,
+                StatResult.dataset_id,
+                StatResult.created_at,
+            )
+        )
+        .where(StatResult.user_id == user.id)
+    )
     if dataset_id is not None:
         own_dataset(db, user, dataset_id)
         query = query.where(StatResult.dataset_id == dataset_id)
-    rows = db.scalars(query.order_by(StatResult.created_at.desc(), StatResult.id))
+    rows = db.scalars(
+        query.order_by(StatResult.created_at.desc(), StatResult.id).limit(limit).offset(offset)
+    )
     return [_summary(row) for row in rows]
 
 

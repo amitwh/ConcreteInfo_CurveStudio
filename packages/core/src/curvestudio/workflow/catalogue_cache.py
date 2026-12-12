@@ -65,6 +65,8 @@ CORE_DISTRIBUTION = "curvestudio-core"
 expression grammar and the catalogue shape live in it)."""
 
 _FILE_NAME = "model-catalogue.json"
+_PLAIN_FILE_NAME = "model-catalogue-plain.json"
+"""The record without the rendered LaTeX (the desktop's pickers never show it)."""
 
 _LOCK = threading.Lock()
 _MEMORY: tuple[tuple[tuple[str, ...], str], list[Any]] | None = None
@@ -73,19 +75,23 @@ the content fingerprint. The state alone cannot tell two environments apart — 
 in-process switch of the visible entry points (tests) leaves the registry as it was."""
 
 
-def catalogue(build: Callable[[], list[Any]]) -> list[Any]:
+def catalogue(build: Callable[[], list[Any]], *, render_latex: bool = True) -> list[Any]:
     """The built catalogue: from cache when valid, via ``build`` when it is not.
 
     ``build`` is :func:`curvestudio.workflow.catalog._build_catalogue` — the ordinary
     scan, which loads and registers the plugins. It runs only on a miss; a hit serves
     the cached list and the registration stays deferred until a model is asked for.
+
+    ``render_latex`` selects which variant is served or stored: the two have separate
+    fingerprints and separate records, so a plain one is never served where the rendered
+    one was asked for.
     """
     global _MEMORY
     state = _registry_state()
-    key = (state, fingerprint())
+    key = (state, fingerprint(render_latex=render_latex))
     served = _from_memory(key)
     if served is None:
-        served = _from_disk(state)
+        served = _from_disk(state, render_latex=render_latex)
     if served is not None:
         with _LOCK:
             _MEMORY = (key, served)
@@ -93,26 +99,33 @@ def catalogue(build: Callable[[], list[Any]]) -> list[Any]:
     plugins_were_loaded = _registry.plugins_loaded()
     models = build()
     with _LOCK:
-        _MEMORY = ((_registry_state(), fingerprint()), models)
-    _store(models, miss_state=state, plugins_were_loaded=plugins_were_loaded)
+        _MEMORY = ((_registry_state(), fingerprint(render_latex=render_latex)), models)
+    _store(
+        models,
+        miss_state=state,
+        plugins_were_loaded=plugins_were_loaded,
+        render_latex=render_latex,
+    )
     return list(models)
 
 
 # -- what decides the content ------------------------------------------------------------
 
 
-def fingerprint() -> str:
+def fingerprint(*, render_latex: bool = True) -> str:
     """A hex sha256 of everything the catalogue's content depends on.
 
     The cache-format version, the core distribution's version, every contributing
     distribution's name and version, the sorted set of entry-point groups and names,
-    and the contributing packages' Python sources.
+    the contributing packages' Python sources, and which variant was asked for (the
+    rendered LaTeX or the plain list).
     """
     parts = [
         CACHE_FORMAT_VERSION,
         sorted(_contributing_distributions()),
         sorted((entry.group, entry.name) for entry in _entry_points()),
         _source_digest(),
+        "latex" if render_latex else "plain",
     ]
     payload = json.dumps(parts, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
@@ -206,13 +219,13 @@ def _from_memory(key: tuple[tuple[str, ...], str]) -> list[Any] | None:
     return None
 
 
-def _from_disk(state: tuple[str, ...]) -> list[Any] | None:
-    record = _read_record()
+def _from_disk(state: tuple[str, ...], *, render_latex: bool = True) -> list[Any] | None:
+    record = _read_record(render_latex)
     if record is None:
         return None
     if record.get("format") != CACHE_FORMAT_VERSION:
         return None
-    if record.get("fingerprint") != fingerprint():
+    if record.get("fingerprint") != fingerprint(render_latex=render_latex):
         return None
     served_states = (record.get("baseline_ids"), record.get("registered_ids"))
     if not all(isinstance(ids, list) for ids in served_states):
@@ -232,9 +245,9 @@ def _from_disk(state: tuple[str, ...]) -> list[Any] | None:
     return built
 
 
-def _read_record() -> dict[str, Any] | None:
+def _read_record(render_latex: bool = True) -> dict[str, Any] | None:
     try:
-        raw = record_path().read_text(encoding="utf-8")
+        raw = record_path(render_latex).read_text(encoding="utf-8")
     except OSError:
         return None
     try:
@@ -247,7 +260,13 @@ def _read_record() -> dict[str, Any] | None:
 # -- writing -----------------------------------------------------------------------------
 
 
-def _store(models: list[Any], *, miss_state: tuple[str, ...], plugins_were_loaded: bool) -> None:
+def _store(
+    models: list[Any],
+    *,
+    miss_state: tuple[str, ...],
+    plugins_were_loaded: bool,
+    render_latex: bool = True,
+) -> None:
     """Write the record a future process may be served, when this scan was the clean one.
 
     A scan that loaded the plugins itself, started from the starter baseline and finished
@@ -264,16 +283,16 @@ def _store(models: list[Any], *, miss_state: tuple[str, ...], plugins_were_loade
         return
     record = {
         "format": CACHE_FORMAT_VERSION,
-        "fingerprint": fingerprint(),
+        "fingerprint": fingerprint(render_latex=render_latex),
         "baseline_ids": list(miss_state),
         "registered_ids": list(_registry_state()),
         "models": [model.model_dump(mode="json") for model in models],
     }
-    _write_record(record)
+    _write_record(record, render_latex=render_latex)
 
 
-def _write_record(record: dict[str, Any]) -> None:
-    path = record_path()
+def _write_record(record: dict[str, Any], *, render_latex: bool = True) -> None:
+    path = record_path(render_latex)
     tmp = path.with_name(f"{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -295,9 +314,9 @@ def cache_directory() -> Path:
     return _user_cache_dir() / "ConcreteInfo" / "CurveStudio"
 
 
-def record_path() -> Path:
-    """Where the cache record file lives."""
-    return cache_directory() / _FILE_NAME
+def record_path(render_latex: bool = True) -> Path:
+    """Where the cache record file lives; the plain variant has its own file."""
+    return cache_directory() / (_FILE_NAME if render_latex else _PLAIN_FILE_NAME)
 
 
 def _user_cache_dir() -> Path:

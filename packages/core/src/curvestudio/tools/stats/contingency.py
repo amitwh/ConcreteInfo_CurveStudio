@@ -337,24 +337,28 @@ def _two_by_two_estimates(
 
 
 def _independence_test(grid: NDArray[np.int64]) -> HypothesisTest:
-    """The chi-square test of independence, or Fisher's exact test for a 2 x 2 table with an
-    expected count below 5, with Cramér's V as its effect."""
+    """The chi-square test of independence, or Fisher's exact test when an expected count is
+    below 5 (any table shape SciPy can read exactly), with Cramér's V as its effect."""
     two_by_two = grid.shape == (2, 2)
     smallest = float(_expected(grid).min())
     null = "the row classification and the column classification are independent"
     effect = Estimate(label="Cramér's V", value=_cramers_v(grid))
-    if two_by_two and smallest < MIN_EXPECTED:
-        found = scipy_stats.fisher_exact(grid)
-        p_value = float(found.pvalue)
-        return HypothesisTest(
-            name="Fisher's exact test",
-            method="Fisher's exact test, two-sided",
-            null_hypothesis=null,
-            statistic=_sample_odds_ratio(grid),
-            p_value=p_value,
-            p_value_text=p_text(p_value),
-            effect=effect,
-        )
+    if smallest < MIN_EXPECTED:
+        try:
+            found = scipy_stats.fisher_exact(grid)
+        except ValueError:
+            found = None  # a table too large for an exact reading: the chi-square stands
+        if found is not None:
+            p_value = float(found.pvalue)
+            return HypothesisTest(
+                name="Fisher's exact test",
+                method="Fisher's exact test, two-sided",
+                null_hypothesis=null,
+                statistic=_sample_odds_ratio(grid) if two_by_two else None,
+                p_value=p_value,
+                p_value_text=p_text(p_value),
+                effect=effect,
+            )
     found = scipy_stats.chi2_contingency(grid, correction=two_by_two)
     p_value = float(found.pvalue)
     method = "Pearson chi-square test of independence"
@@ -479,8 +483,8 @@ def _contingency_methods(two_by_two: bool, fisher: bool, level: float) -> str:
     ]
     if fisher:
         parts.append(
-            "The 2 x 2 table has an expected count below 5, so Fisher's exact test, two-sided, "
-            "is used instead of the chi-square approximation."
+            "A table with an expected count below 5 is read by Fisher's exact test, two-sided, "
+            "instead of the chi-square approximation."
         )
     parts.append(
         "Cramér's V is the square root of the uncorrected Pearson chi-square divided by the "
@@ -549,6 +553,7 @@ def _contingency(request: ContingencyRequest) -> ToolResult:
     two_by_two = grid.shape == (2, 2)
     smallest = float(_expected(grid).min())
     test = _independence_test(grid)
+    fisher = test.name == "Fisher's exact test"
     estimates: list[Estimate] = [Estimate(label="Cramér's V", value=_cramers_v(grid))]
     if two_by_two:
         extra, extra_warnings = _two_by_two_estimates(
@@ -557,7 +562,7 @@ def _contingency(request: ContingencyRequest) -> ToolResult:
         estimates.extend(extra)
         warnings.extend(extra_warnings)
     if smallest < MIN_EXPECTED:
-        if two_by_two:
+        if fisher:
             warnings.append(
                 f"The smallest expected count is {num(smallest)}, below {num(MIN_EXPECTED)}, so "
                 "Fisher's exact test is given instead of the chi-square test."
@@ -577,14 +582,12 @@ def _contingency(request: ContingencyRequest) -> ToolResult:
         level=request.level,
         estimates=tuple(estimates),
         tests=(test,),
-        assumptions=_independence_assumptions(smallest, fisher=test.name == "Fisher's exact test"),
+        assumptions=_independence_assumptions(smallest, fisher=fisher),
         warnings=tuple(warnings),
         interpretation=_contingency_words(
             test, tuple(estimates), request.level, len(paired.excluded)
         ),
-        methods_fragment=_contingency_methods(
-            two_by_two, test.name == "Fisher's exact test", request.level
-        ),
+        methods_fragment=_contingency_methods(two_by_two, fisher, request.level),
         counts=Counts(n_offered=used + excluded_count, n_used=used, n_excluded=excluded_count),
         excluded=excluded,
         excluded_unlisted=unlisted,
@@ -833,6 +836,10 @@ TOOLS.register(
         name="contingency",
         family="counts",
         title="Contingency table",
+        summary=(
+            "Tabulates two label columns and tests whether they are independent, "
+            "with odds and risk ratios for a 2 x 2 table."
+        ),
         request=ContingencyRequest,
         run=run_contingency,
     )
@@ -842,6 +849,10 @@ TOOLS.register(
         name="mcnemar",
         family="counts",
         title="McNemar's test",
+        summary=(
+            "Tests whether two paired label columns of two levels classify the same "
+            "rows the same way."
+        ),
         request=McNemarRequest,
         run=run_mcnemar,
     )

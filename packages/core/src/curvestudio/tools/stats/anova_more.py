@@ -1330,6 +1330,10 @@ TOOLS.register(
         name="twoway",
         family="means",
         title="Two-way analysis of variance",
+        summary=(
+            "Splits a value's variation into the main effects of two factors and "
+            "their interaction, and tests each with effect sizes."
+        ),
         request=TwoWayRequest,
         run=run_twoway,
     )
@@ -1340,6 +1344,10 @@ TOOLS.register(
         name="repeated",
         family="means",
         title="Repeated-measures analysis of variance",
+        summary=(
+            "Compares conditions measured on the same subjects, and corrects the "
+            "test when sphericity fails."
+        ),
         request=RepeatedMeasuresRequest,
         run=run_repeated,
     )
@@ -1350,6 +1358,10 @@ TOOLS.register(
         name="friedman",
         family="ranks",
         title="Friedman test",
+        summary=(
+            "Compares three or more repeated conditions by their ranks, without "
+            "assuming a distribution."
+        ),
         request=FriedmanRequest,
         run=run_friedman,
     )

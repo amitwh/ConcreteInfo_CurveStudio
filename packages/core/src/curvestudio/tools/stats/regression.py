@@ -890,6 +890,10 @@ TOOLS.register(
         name="regression",
         family="relationships",
         title="Linear regression",
+        summary=(
+            "Fits one numeric outcome on numeric predictors, and reports the "
+            "coefficients, fit and diagnostics."
+        ),
         request=RegressionRequest,
         run=run_regression,
     )

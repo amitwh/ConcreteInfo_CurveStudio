@@ -109,7 +109,12 @@ def test_registration_can_be_disabled(
     assert response.json()["detail"]["code"] == "REGISTRATION_DISABLED"  # type: ignore[attr-defined]
 
 
-def test_refresh_rotates_and_reuse_revokes_the_chain(shared_client: TestClient) -> None:
+def test_refresh_rotates_and_reuse_revokes_the_chain(
+    shared_client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from curvestudio_api.routers import auth as auth_router
+
+    monkeypatch.setattr(auth_router, "REFRESH_REUSE_GRACE_S", 0)
     email = new_email()
     register(shared_client, email)
     first = login(shared_client, email).json()  # type: ignore[attr-defined]
@@ -142,6 +147,26 @@ def test_refresh_rotates_and_reuse_revokes_the_chain(shared_client: TestClient) 
             a.action for a in db.scalars(select(AuditLog).where(AuditLog.user_id == user.id))
         ]
         assert "auth.refresh_reuse" in actions
+
+
+def test_a_brief_replay_is_the_multi_tab_race_not_a_leak(shared_client: TestClient) -> None:
+    """Two restored tabs present the same token; the loser's 401 must not kill the winner."""
+    email = new_email()
+    register(shared_client, email)
+    first = login(shared_client, email).json()  # type: ignore[attr-defined]
+    second = shared_client.post(
+        f"{API}/auth/refresh", json={"refresh_token": first["refresh_token"]}
+    )
+    assert second.status_code == 200
+    loser = shared_client.post(
+        f"{API}/auth/refresh", json={"refresh_token": first["refresh_token"]}
+    )
+    assert loser.status_code == 401
+    # The winner's successor still rotates: the chain was not revoked.
+    winner = shared_client.post(
+        f"{API}/auth/refresh", json={"refresh_token": second.json()["refresh_token"]}
+    )
+    assert winner.status_code == 200
 
 
 def test_other_sessions_survive_reuse_detection(shared_client: TestClient) -> None:

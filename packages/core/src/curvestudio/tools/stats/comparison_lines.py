@@ -664,6 +664,10 @@ TOOLS.register(
         name="deming",
         family="comparison",
         title=f"{DEMING} regression",
+        summary=(
+            "Fits the straight line between two methods that measure one quantity, "
+            "allowing for error in both."
+        ),
         request=DemingRequest,
         run=run_deming,
         max_rows=DEMING_MAX_PAIRS,
@@ -675,6 +679,10 @@ TOOLS.register(
         name="passingbablok",
         family="comparison",
         title=f"{PASSING_BABLOK} regression",
+        summary=(
+            "Fits the straight line between two methods without assuming the errors "
+            "are normally distributed."
+        ),
         request=PassingBablokRequest,
         run=run_passingbablok,
         max_rows=MAX_PAIRS,

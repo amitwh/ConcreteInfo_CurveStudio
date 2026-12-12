@@ -812,9 +812,17 @@ def test_a_group_with_no_usable_value_is_refused() -> None:
     assert "c" in refused.value.message
 
 
-def test_a_constant_group_is_refused() -> None:
+def test_one_constant_group_runs_the_classical_test_and_names_what_it_skips() -> None:
+    result = _anova(([1.0, 2.0, 3.0], [4.0, 4.0, 4.0]))
+    assert [test.name for test in result.tests] == ["One-way analysis of variance"]
+    assert "group2" in result.warnings[0]
+    assert "Welch's" in result.warnings[0]
+    assert "could not be computed" in result.interpretation
+
+
+def test_every_group_constant_is_refused() -> None:
     with pytest.raises(ToolError) as refused:
-        _anova(([1.0, 2.0, 3.0], [4.0, 4.0, 4.0]))
+        _anova(([1.0, 1.0, 1.0], [4.0, 4.0, 4.0]))
     assert refused.value.code == "CONSTANT_COLUMN"
 
 

@@ -243,9 +243,10 @@ def test_the_varimax_rotation_matches_statsmodels_with_kaiser_normalisation() ->
 def test_the_rotation_matches_an_independent_varimax_oracle() -> None:
     data = _sample(seed=3)
     correlation = np.corrcoef(data, rowvar=False)
-    solution = _principal_axis(correlation, 2)
+    solution, _ = _principal_axis(correlation, 2)
 
-    ours = _ordered_and_signed(_varimax(solution.loadings))
+    turned, _ = _varimax(solution.loadings)
+    ours = _ordered_and_signed(turned)
     expected = _ordered_and_signed(_varimax_svd(solution.loadings))
 
     assert ours == pytest.approx(expected, abs=STAT_RTOL)
@@ -269,7 +270,8 @@ def test_the_published_single_factor_example() -> None:
 def test_the_published_varimax_rotation() -> None:
     unrotated = np.array(_PUBLISHED_LOADINGS)
 
-    found = _ordered_and_signed(_varimax(unrotated))
+    turned, _ = _varimax(unrotated)
+    found = _ordered_and_signed(turned)
 
     assert found == pytest.approx(np.array(_PUBLISHED_ROTATED), abs=PUBLISHED_ROTATION_RTOL)
 
@@ -280,10 +282,11 @@ def test_the_published_varimax_rotation() -> None:
 def test_rotation_leaves_the_communalities_unchanged() -> None:
     data = _sample(seed=5)
     correlation = np.corrcoef(data, rowvar=False)
-    solution = _principal_axis(correlation, 2)
+    solution, _ = _principal_axis(correlation, 2)
 
     before = (solution.loadings**2).sum(axis=1)
-    after = (_varimax(solution.loadings) ** 2).sum(axis=1)
+    rotated, _ = _varimax(solution.loadings)
+    after = (rotated**2).sum(axis=1)
 
     assert after == pytest.approx(before, abs=1e-12)
 
@@ -291,11 +294,11 @@ def test_rotation_leaves_the_communalities_unchanged() -> None:
 def test_varimax_never_lowers_its_criterion() -> None:
     data = _sample(seed=6)
     correlation = np.corrcoef(data, rowvar=False)
-    solution = _principal_axis(correlation, 2)
+    solution, _ = _principal_axis(correlation, 2)
     norms = np.sqrt((solution.loadings**2).sum(axis=1))
     normalised = solution.loadings / norms[:, None]
 
-    turned = _varimax(solution.loadings)
+    turned, _ = _varimax(solution.loadings)
     turned_norms = np.sqrt((turned**2).sum(axis=1))
     turned_normalised = turned / turned_norms[:, None]
 
@@ -692,3 +695,28 @@ def test_the_registry_builds_and_runs_the_tool_from_column_names() -> None:
     assert result.level == 0.9
     assert result.plots == ()
     assert "curvestudio.tools.stats.factor" in TOOL_MODULES
+
+
+# --------------------------------------------------------------------------- convergence
+
+
+def test_an_iteration_that_hits_its_cap_is_reported(monkeypatch) -> None:
+    """A loadings iteration that never settles must say so, not pass its result as final."""
+    import curvestudio.tools.stats.factor as factor_module
+
+    data = _sample(seed=7)
+    monkeypatch.setattr(factor_module, "PAF_MAX_ITERATIONS", 1)
+    result = _run(columns=_columns(data), factors=2, rotation="none")
+    assert any(
+        "principal-axis iteration reached its iteration limit" in warning
+        for warning in result.warnings
+    )
+
+
+def test_a_rotation_that_hits_its_cap_is_reported(monkeypatch) -> None:
+    import curvestudio.tools.stats.factor as factor_module
+
+    data = _sample(seed=8)
+    monkeypatch.setattr(factor_module, "VARIMAX_MAX_SWEEPS", 1)
+    result = _run(columns=_columns(data), factors=2, rotation="varimax")
+    assert any("varimax rotation reached its sweep limit" in warning for warning in result.warnings)

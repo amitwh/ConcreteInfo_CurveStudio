@@ -87,6 +87,7 @@ def create_app(
     install_error_log_handler(logging.getLogger(LOGGER_NAME))
     jobs = JobManager(
         session_factory,
+        settings=settings,
         workers=settings.job_workers,
         timeout_s=settings.job_timeout_s,
         grace_s=settings.job_grace_s,

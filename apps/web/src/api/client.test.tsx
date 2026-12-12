@@ -1017,3 +1017,26 @@ describe("the fit audit endpoints (the audit, and the cross-validation job)", ()
     expect(sentTo("/fits/fit-1/audit/cross-validation").body).toEqual({ folds: "loo" });
   });
 });
+
+describe("a refresh is serialised across tabs", () => {
+  it("takes the cross-tab lock and sends the token stored under it", async () => {
+    const request = vi.fn(async (_name: string, callback: () => Promise<unknown>) =>
+      callback(),
+    );
+    Object.defineProperty(navigator, "locks", { value: { request }, configurable: true });
+    try {
+      api.setTokens("a1", "r1");
+      fetchMock.mockResolvedValue(
+        jsonResponse(200, { access_token: "a2", refresh_token: "r2", expires_in: 900 }),
+      );
+      await expect(api.refreshNow()).resolves.toBe(true);
+      expect(request).toHaveBeenCalledTimes(1);
+      expect(request.mock.calls[0]?.[0]).toBe("curvestudio-token-refresh");
+      expect(JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body))).toEqual({
+        refresh_token: "r1",
+      });
+    } finally {
+      Reflect.deleteProperty(navigator, "locks");
+    }
+  });
+});

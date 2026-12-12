@@ -77,7 +77,7 @@ export const DEFAULT_AUTOFIT_OPTIONS: AutoFitOptions = {
   families: [],
   exhaustive: false,
   maxParameters: "",
-  nStarts: 3,
+  nStarts: 8,
   cvFolds: 5,
   seed: "",
 };
@@ -94,7 +94,7 @@ export function buildAutofitRequest(
   if (Number.isSafeInteger(maxParameters) && maxParameters >= 1 && maxParameters <= 10) {
     body.max_parameters = maxParameters;
   }
-  if (options.nStarts !== 3) body.n_starts = options.nStarts;
+  if (options.nStarts !== 8) body.n_starts = options.nStarts;
   if (options.cvFolds !== 5) body.cv_folds = options.cvFolds;
   const seed = Number.parseInt(options.seed, 10);
   if (options.seed.trim() !== "" && Number.isSafeInteger(seed) && seed >= 0) body.seed = seed;

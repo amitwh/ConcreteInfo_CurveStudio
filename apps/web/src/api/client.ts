@@ -270,14 +270,10 @@ class ApiClient {
     if (status >= 500) this.onServerError?.({ status, url, requestId }, path);
   }
 
-  /** Exchange the stored refresh token for a fresh pair; single-flight. */
+  /** Exchange the stored refresh token for a fresh pair; single-flight, and across tabs. */
   async refreshNow(): Promise<boolean> {
     if (this.refreshInFlight !== null) return this.refreshInFlight;
-    // Asked before any flight is opened, so it leaves nothing behind: nothing to refresh
-    // with is not a logout, and the 401 is the caller's to surface.
-    const refreshToken = localStorage.getItem(REFRESH_KEY);
-    if (refreshToken === null) return false;
-    const flight = this.exchangeRefreshToken(refreshToken);
+    const flight = this.refreshSerialised();
     this.refreshInFlight = flight;
     try {
       return await flight;
@@ -285,6 +281,28 @@ class ApiClient {
       // Only its own: resetForTests may have forgotten it, or a later flight replaced it.
       if (this.refreshInFlight === flight) this.refreshInFlight = null;
     }
+  }
+
+  /**
+   * One refresh at a time across every tab of the app. Two restored tabs otherwise present
+   * the same stored token at once; the loser looks like a reuse and the session dies. The
+   * Web Locks API serialises them where the browser has it (every current browser); the
+   * token is re-read under the lock, so the second tab rotates the fresh one.
+   */
+  private async refreshSerialised(): Promise<boolean> {
+    const locks = typeof navigator === "undefined" ? undefined : navigator.locks;
+    if (locks === undefined) return this.refreshFromStoredToken();
+    return locks.request("curvestudio-token-refresh", () =>
+      this.refreshFromStoredToken(),
+    );
+  }
+
+  private async refreshFromStoredToken(): Promise<boolean> {
+    // Asked under the lock and before the flight: nothing to refresh with is not a logout,
+    // and the 401 is the caller's to surface.
+    const refreshToken = localStorage.getItem(REFRESH_KEY);
+    if (refreshToken === null) return false;
+    return this.exchangeRefreshToken(refreshToken);
   }
 
   /**

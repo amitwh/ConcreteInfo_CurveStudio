@@ -33,7 +33,7 @@ const MAX_LISTED_COLUMNS = 20;
 /** A field's value in the form: column names, a list of them, an option's text or a flag. */
 type FieldValue = string | boolean | string[];
 
-type OptionKind = "boolean" | "integer" | "number" | "select" | "text";
+type OptionKind = "array" | "boolean" | "integer" | "number" | "select" | "text";
 
 function schemaBranches(schema: Record<string, unknown>): Record<string, unknown>[] {
   const anyOf = schema.anyOf;
@@ -42,6 +42,34 @@ function schemaBranches(schema: Record<string, unknown>): Record<string, unknown
     (branch): branch is Record<string, unknown> =>
       typeof branch === "object" && branch !== null && !Array.isArray(branch),
   );
+}
+
+/** How an option's array items read: a nested row of numbers, one number, or text. */
+type ArrayItemKind = "number" | "rows" | "text";
+
+function arrayBranch(schema: Record<string, unknown>): Record<string, unknown> | null {
+  for (const branch of schemaBranches(schema)) {
+    if (branch.type === "array") return branch;
+  }
+  return null;
+}
+
+function arrayItemKind(schema: Record<string, unknown>): ArrayItemKind {
+  const branch = arrayBranch(schema);
+  if (branch === null) return "text";
+  const items = branch.items;
+  let item: Record<string, unknown> | null = null;
+  if (typeof items === "object" && items !== null && !Array.isArray(items)) {
+    item = items as Record<string, unknown>;
+  } else if (Array.isArray(branch.prefixItems) && branch.prefixItems.length > 0) {
+    // A fixed-length tuple (a low and a high, say) declares its shape in prefixItems.
+    const first = branch.prefixItems[0];
+    if (typeof first === "object" && first !== null) item = first as Record<string, unknown>;
+  }
+  if (item === null) return "text";
+  if (item.type === "array") return "rows";
+  if (item.type === "number" || item.type === "integer") return "number";
+  return "text";
 }
 
 /** How an option reads, from the JSON schema its field declares. */
@@ -53,6 +81,7 @@ function optionKind(schema: Record<string, unknown>): OptionKind {
       .filter((type): type is string => typeof type === "string"),
   );
   const hasChoices = branches.some((branch) => Array.isArray(branch.enum));
+  if (types.has("array")) return "array";
   if (types.has("boolean")) return "boolean";
   if (types.has("integer")) return "integer";
   if (types.has("number")) return "number";
@@ -68,6 +97,15 @@ function optionChoices(schema: Record<string, unknown>): string[] {
   return [];
 }
 
+/** An array default as the form's text: one row per line, its items comma-separated. */
+function arrayDefaultText(value: unknown): string {
+  if (!Array.isArray(value)) return "";
+  if (value.some((entry) => Array.isArray(entry))) {
+    return value.map((row) => (Array.isArray(row) ? row.join(", ") : String(row))).join("\n");
+  }
+  return value.map((entry) => String(entry)).join(", ");
+}
+
 /** The value a field starts at: an option's schema default, or empty. */
 function defaultValue(field: RequestField): FieldValue {
   if (field.kind === "columns") return [];
@@ -76,10 +114,43 @@ function defaultValue(field: RequestField): FieldValue {
   const kind = optionKind(schema);
   const fallback = schema.default;
   if (kind === "boolean") return fallback === true;
+  if (kind === "array") return arrayDefaultText(fallback);
   if (kind === "number" || kind === "integer") {
     return typeof fallback === "number" ? String(fallback) : "";
   }
   return typeof fallback === "string" ? fallback : "";
+}
+
+/**
+ * An array option's text as the value to send, or `null` when it does not parse.
+ *
+ * The list kinds take comma-separated items; a rows kind takes one row per line with its
+ * items comma-separated (the shape predictions take). An empty text sends nothing, so the
+ * tool's own default applies.
+ */
+function parseArrayOption(schema: Record<string, unknown>, text: string): unknown[] | null {
+  const trimmed = text.trim();
+  if (trimmed === "") return null;
+  const itemKind = arrayItemKind(schema);
+  if (itemKind === "rows") {
+    const rows = trimmed
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter((line) => line !== "");
+    const parsed = rows.map((line) => line.split(",").map((token) => Number(token.trim())));
+    if (parsed.some((row) => row.some((value) => !Number.isFinite(value)))) return null;
+    return parsed;
+  }
+  const tokens = trimmed
+    .split(",")
+    .map((token) => token.trim())
+    .filter((token) => token !== "");
+  if (itemKind === "number") {
+    const numbers = tokens.map((token) => Number(token));
+    if (numbers.some((value) => !Number.isFinite(value))) return null;
+    return numbers;
+  }
+  return tokens;
 }
 
 function defaultsFor(tool: ToolInfo): Record<string, FieldValue> {
@@ -126,6 +197,14 @@ function valueOf(
   return shownValue(field, raw, optionsFor(field, dataset));
 }
 
+/** How an array option's text is written, in words, for the refusal and the hint. */
+function arrayHint(schema: Record<string, unknown>): string {
+  const itemKind = arrayItemKind(schema);
+  if (itemKind === "rows") return "one row per line, its numbers separated by commas";
+  if (itemKind === "number") return "numbers separated by commas";
+  return "items separated by commas";
+}
+
 /** Why Run is refused, or null when it may run. */
 function blockReason(
   tool: ToolInfo,
@@ -134,9 +213,23 @@ function blockReason(
 ): string | null {
   if (tool.needs_data && dataset === null) return "Choose a dataset first.";
   for (const field of tool.fields) {
+    if (field.kind !== "option") continue;
+    const schema = field.option_schema ?? {};
+    const text = String(valueOf(field, values, dataset));
+    if (optionKind(schema) !== "array") continue;
+    if (text.trim() !== "" && parseArrayOption(schema, text) === null) {
+      return `Use ${arrayHint(schema)} in ${field.label}.`;
+    }
+  }
+  for (const field of tool.fields) {
     if (!field.required) continue;
     const value = valueOf(field, values, dataset);
-    const empty = field.kind === "columns" ? (value as string[]).length === 0 : value === "";
+    const empty =
+      field.kind === "columns"
+        ? (value as string[]).length === 0
+        : field.kind === "option" && optionKind(field.option_schema ?? {}) === "array"
+          ? String(value).trim() === ""
+          : value === "";
     if (empty) return `Fill in ${field.label}.`;
   }
   return null;
@@ -161,6 +254,11 @@ function buildChoices(
       continue;
     }
     const kind = optionKind(field.option_schema ?? {});
+    if (kind === "array") {
+      const parsed = parseArrayOption(field.option_schema ?? {}, String(value));
+      if (parsed !== null && parsed.length > 0) choices[field.name] = parsed;
+      continue;
+    }
     if (kind === "boolean") {
       choices[field.name] = value === true;
       continue;
@@ -229,6 +327,68 @@ export function StatsPanel({
   };
 
   const reason = tool === null ? null : blockReason(tool, values, dataset);
+  const renderField = (field: RequestField): ReactElement => {
+    const options = optionsFor(field, dataset);
+    const value = valueOf(field, values, dataset);
+    const fieldId = `${baseId}-${field.name}`;
+    const descId = `${fieldId}-desc`;
+    const describedBy = field.description == null ? undefined : descId;
+    return (
+      <div key={field.name} className="field">
+        <label htmlFor={fieldId}>{field.label}</label>
+        {field.kind === "column" || field.kind === "group" ? (
+          <select
+            id={fieldId}
+            aria-describedby={describedBy}
+            value={String(value)}
+            onChange={(event) => setField(field.name, event.target.value)}
+          >
+            {field.kind === "group" && !field.required && (
+              <option value="">Not grouped</option>
+            )}
+            {options.map((name) => (
+              <option key={name} value={name}>
+                {name}
+              </option>
+            ))}
+          </select>
+        ) : field.kind === "columns" ? (
+          <select
+            id={fieldId}
+            multiple
+            aria-describedby={describedBy}
+            value={value as string[]}
+            onChange={(event) =>
+              setField(
+                field.name,
+                Array.from(event.target.selectedOptions, (option) => option.value),
+              )
+            }
+          >
+            {options.map((name) => (
+              <option key={name} value={name}>
+                {name}
+              </option>
+            ))}
+          </select>
+        ) : (
+          renderOption(field, value, fieldId, describedBy, setField)
+        )}
+        {field.description != null && (
+          <p className="hint" id={descId}>
+            {field.description}
+          </p>
+        )}
+      </div>
+    );
+  };
+  const dataFields = tool?.fields.filter((field) => field.kind !== "option") ?? [];
+  const optionFields = tool?.fields.filter((field) => field.kind === "option") ?? [];
+  const familyTitle =
+    tool === null
+      ? null
+      : (tools?.families.find(([key]) => key === tool.family)?.[1] ?? null);
+
   const blocked = tool === null || busy || reason !== null;
   const disabledReason =
     tool === null
@@ -273,62 +433,19 @@ export function StatsPanel({
             </select>
           </div>
 
-          {tool !== null &&
-            tool.fields.map((field) => {
-              const options = optionsFor(field, dataset);
-              const value = valueOf(field, values, dataset);
-              const fieldId = `${baseId}-${field.name}`;
-              const descId = `${fieldId}-desc`;
-              const describedBy = field.description == null ? undefined : descId;
-              return (
-                <div key={field.name} className="field">
-                  <label htmlFor={fieldId}>{field.label}</label>
-                  {field.kind === "column" || field.kind === "group" ? (
-                    <select
-                      id={fieldId}
-                      aria-describedby={describedBy}
-                      value={String(value)}
-                      onChange={(event) => setField(field.name, event.target.value)}
-                    >
-                      {field.kind === "group" && !field.required && (
-                        <option value="">Not grouped</option>
-                      )}
-                      {options.map((name) => (
-                        <option key={name} value={name}>
-                          {name}
-                        </option>
-                      ))}
-                    </select>
-                  ) : field.kind === "columns" ? (
-                    <select
-                      id={fieldId}
-                      multiple
-                      aria-describedby={describedBy}
-                      value={value as string[]}
-                      onChange={(event) =>
-                        setField(
-                          field.name,
-                          Array.from(event.target.selectedOptions, (option) => option.value),
-                        )
-                      }
-                    >
-                      {options.map((name) => (
-                        <option key={name} value={name}>
-                          {name}
-                        </option>
-                      ))}
-                    </select>
-                  ) : (
-                    renderOption(field, value, fieldId, describedBy, setField)
-                  )}
-                  {field.description != null && (
-                    <p className="hint" id={descId}>
-                      {field.description}
-                    </p>
-                  )}
-                </div>
-              );
-            })}
+          {tool !== null && (
+            <div className="tool-summary" role="note">
+              <p className="tool-summary__family">
+                {familyTitle === null ? "Statistical tool" : familyTitle} · {tool.title}
+              </p>
+              <p className="tool-summary__text">{tool.summary}</p>
+            </div>
+          )}
+
+          {dataFields.length > 0 && <p className="field-group-title">Data</p>}
+          {dataFields.map(renderField)}
+          {optionFields.length > 0 && <p className="field-group-title">Options</p>}
+          {optionFields.map(renderField)}
 
           {tool !== null && dataset !== null && !dataset.table_stored && (
             <p className="hint">
@@ -387,6 +504,30 @@ function renderOption(
         type="number"
         step={kind === "integer" ? "1" : "any"}
         aria-describedby={describedBy}
+        value={String(value)}
+        onChange={(event) => setField(field.name, event.target.value)}
+      />
+    );
+  }
+  if (kind === "array") {
+    if (arrayItemKind(schema) === "rows") {
+      return (
+        <textarea
+          id={id}
+          rows={3}
+          aria-describedby={describedBy}
+          placeholder={arrayHint(schema)}
+          value={String(value)}
+          onChange={(event) => setField(field.name, event.target.value)}
+        />
+      );
+    }
+    return (
+      <input
+        id={id}
+        type="text"
+        aria-describedby={describedBy}
+        placeholder={arrayHint(schema)}
         value={String(value)}
         onChange={(event) => setField(field.name, event.target.value)}
       />

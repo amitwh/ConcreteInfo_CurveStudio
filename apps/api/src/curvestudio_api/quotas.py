@@ -10,7 +10,16 @@ from sqlalchemy.orm import Session
 
 from curvestudio_api import audit
 from curvestudio_api.errors import ApiError
-from curvestudio_api.orm import AuditLog, Dataset, Fit, Job, Plan, StatResult, User
+from curvestudio_api.orm import (
+    AuditLog,
+    Autofit,
+    Dataset,
+    Fit,
+    Job,
+    Plan,
+    StatResult,
+    User,
+)
 from curvestudio_api.settings import Settings
 from curvestudio_api.timeutil import IST, utcnow
 
@@ -97,10 +106,20 @@ def usage(db: Session, user_id: uuid.UUID) -> Usage:
         )
         or 0
     )
+    fit_bytes = (
+        db.scalar(select(func.coalesce(func.sum(Fit.size_bytes), 0)).where(Fit.user_id == user_id))
+        or 0
+    )
+    autofit_bytes = (
+        db.scalar(
+            select(func.coalesce(func.sum(Autofit.size_bytes), 0)).where(Autofit.user_id == user_id)
+        )
+        or 0
+    )
     fits = db.scalar(select(func.count(Fit.id)).where(Fit.user_id == user_id)) or 0
     return Usage(
         datasets=int(datasets),
-        dataset_bytes=int(nbytes) + int(result_bytes),
+        dataset_bytes=int(nbytes) + int(result_bytes) + int(fit_bytes) + int(autofit_bytes),
         fits=int(fits),
     )
 

@@ -228,7 +228,7 @@ export interface HeroStat {
 export const HERO_STATS: ReadonlyArray<HeroStat> = [
   { target: 174, prefix: "", caption: "candidates ranked in one run" },
   { target: 200, prefix: "~", caption: "models in the library" },
-  { target: 29, prefix: "", caption: "statistical tools" },
+  { target: 31, prefix: "", caption: "statistical tools" },
   { target: 6, prefix: "", caption: "export formats" },
 ];
 
@@ -424,10 +424,10 @@ export const MODEL_LIBRARY_SENTENCE =
 
 /* ---- the statistical tools ------------------------------------------------------------ */
 
-/** The twenty-nine statistical tools that have shipped, by family, in the catalogue's order.
+/** The thirty-one statistical tools that have shipped, by family, in the catalogue's order.
  *  Titles are the catalogue's own (`packages/core/src/curvestudio/tools/stats/registry.py`,
  *  `FAMILIES` and each registered tool's `title`); the count and titles are pinned by the
- *  "lists the twenty-nine statistical tools by family" test in `HomePage.test.tsx`. */
+ *  "lists the thirty-one statistical tools by family" test in `HomePage.test.tsx`. */
 export const STATISTICS_FAMILIES: ReadonlyArray<{ title: string; tools: readonly string[] }> = [
   { title: "Summarise", tools: ["Descriptive statistics", "Distribution analysis"] },
   {
@@ -437,6 +437,7 @@ export const STATISTICS_FAMILIES: ReadonlyArray<{ title: string; tools: readonly
       "Two-way analysis of variance",
       "Repeated-measures analysis of variance",
       "t tests",
+      "Equivalence test (TOST)",
     ],
   },
   {
@@ -459,7 +460,7 @@ export const STATISTICS_FAMILIES: ReadonlyArray<{ title: string; tools: readonly
       "Linear regression",
     ],
   },
-  { title: "Counts", tools: ["Contingency table", "McNemar's test"] },
+  { title: "Counts", tools: ["Contingency table", "McNemar's test", "Proportion tests"] },
   {
     title: "Method comparison",
     tools: ["Bland–Altman agreement", "Deming regression", "Passing–Bablok regression"],

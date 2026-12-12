@@ -4,6 +4,67 @@ All notable changes are listed here. Dates are IST. Format: [Keep a Changelog](h
 
 ## [Unreleased]
 
+### Security
+- **Social sign-in binds to the provider's immutable subject, never the e-mail.** A
+  Microsoft token from any tenant could previously carry a victim's address and be signed
+  in as that account (the nOAuth takeover class); an existing account's address is now
+  refused with `email_in_use` for any new identity, the identity table records
+  `(provider, subject)`, a pinned Microsoft tenant is enforced, and an unverified claim no
+  longer marks the account verified.
+- **A job's stored result now honours the same limits as the synchronous route**: a
+  fit-tool result over the 2 MB cap is refused, and every stored fit, Auto-fit run and
+  statistical result counts against the bytes quota.
+- **The statistics history listing reads summary columns only** (the result body is
+  deferred) and is bounded, so it cannot materialise hundreds of stored results.
+- **The Auto-fit daily limit is checked before the dataset payload is decoded**, and
+  repeated dataset-detail requests reuse the sampled points instead of re-decoding.
+- **Concurrent refreshes from two tabs are serialised** with the Web Locks API, and a
+  replay within ten seconds of its rotation no longer revokes the successor token.
+- **The self-hosting template and smoke test work as written**: `CURVESTUDIO_APP_URL`,
+  SMTP, admin e-mails and the Microsoft tenant are documented, and the smoke test's delete
+  sends the confirmation the route requires.
+
+### Fixed
+- **The web and the desktop run the same Auto-fit by default**: the web request's
+  `n_starts` default was 3 against the engine's and the desktop's 8, so the same data could
+  settle on different local optima — different parameters, equations and sometimes a
+  different winner. The default is now 8 everywhere, the desktop's starts control stops at
+  the API's limit, and a test pins the request defaults to the engine's.
+- **The desktop keeps a statistics result**: a tool run from the Statistics page is stored
+  in the project as a `stat` analysis and comes back on reopen without a re-run; before,
+  it was shown and lost.
+- **The web Statistics form submits array options**: ROPE bounds, prediction rows,
+  predictor/item names and reverse-keyed items were sent as one string and refused by the
+  service; they are now parsed to the arrays the tools take, with a refusal that says how.
+- **The mixed model no longer claims Satterthwaite's approximation**: its two-case degrees
+  of freedom are described as such, with their limit.
+- **The log-rank test refuses an unidentifiable covariance** instead of reporting a
+  pseudo-inverse p-value; the tests say why.
+- **One-way ANOVA accepts one constant group**: the classical F test runs, Welch's is
+  skipped with a warning, and only an all-constant input is refused.
+- **Factor analysis reports an iteration that hit its cap** (principal axis or varimax)
+  instead of presenting the loadings as settled.
+- **Control-chart capability indices carry a failed stability check** and a warning when
+  the chart flags special causes.
+
+### Added
+- **Equivalence test (TOST)**: asks whether a difference is small enough to call equivalent,
+  for one mean against zero, a paired difference, or two independent groups, with Welch's
+  standard error for the independent case.
+- **Every statistical tool now explains itself**: the catalogue carries a one-sentence
+  summary, shown above the form on the desktop and the web, and the controls are grouped
+  under Data and Options. The desktop gains a top-level Statistics menu (page and help).
+
+### Changed
+- **The Windows desktop starts lighter**: no Auto-fit worker is pre-warmed at launch on
+  Windows, one elsewhere; the desktop's pool is capped at four workers instead of one per
+  core; workers run below normal priority on Windows; the desktop catalogue skips the
+  per-model LaTeX compile; the statistics catalogue loads when its page is first opened;
+  a failed library load reports itself instead of leaving the window "loading"; the recent
+  projects are pruned off the GUI thread; `--startup-timing` writes to a file for windowed
+  builds; the frozen selftest fails below 190 catalogue models; and the install record is
+  sent five seconds after the window appears.
+
 ## [1.13.0] - 2026-11-27
 
 ### Changed

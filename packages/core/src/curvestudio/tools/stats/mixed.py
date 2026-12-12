@@ -13,11 +13,14 @@ effects are solved by their closed forms. The fixed-effect covariance is the gen
 least squares form at the optimum, ``sigma squared (X' V^-1 X)^-1`` with
 ``V = sigma squared (I + lambda Z Z')``.
 
-The denominator degrees of freedom follow the Satterthwaite approximation for a
-random-intercept model: the number of groups minus one for a term that is constant within
-groups, and the number of rows minus the fixed parameters minus one otherwise. The random
-intercept is tested against a fixed-effect ordinary-least-squares fit by a likelihood-ratio
-test, whose null distribution is the 0.5 chi-square(0) plus 0.5 chi-square(1) mixture.
+The denominator degrees of freedom follow a two-case rule, not the Satterthwaite
+approximation: the number of groups minus one for a term that is constant within groups,
+and the number of rows minus the fixed parameters minus one otherwise. The rule is
+conservative for the terms it applies to but it is not computed from the fitted variance
+components, so a slope's t and interval can differ from what a Satterthwaite or
+Kenward-Roger fit would give. The random intercept is tested against a fixed-effect
+ordinary-least-squares fit by a likelihood-ratio test, whose null distribution is the
+0.5 chi-square(0) plus 0.5 chi-square(1) mixture.
 Marginal and conditional R squared follow Nakagawa and Schielzeth (2013), with the fixed
 part's variance the variance of the fixed-effect predictions.
 
@@ -395,11 +398,12 @@ def _within_group_constant(values: FloatArray, codes: NDArray[np.intp], groups: 
 def _degrees_of_freedom(
     design: FloatArray, codes: NDArray[np.intp], groups: int, n: int
 ) -> FloatArray:
-    """The Satterthwaite-type denominator degrees of freedom of each fixed term.
+    """The two-case denominator degrees of freedom of each fixed term.
 
     A term that is constant within groups is informed by the groups' means alone, so it gets
     ``groups - 1``. Every other term gets the residual degrees of freedom of the fit,
-    ``n - p - 1``.
+    ``n - p - 1``. This is a rule of thumb, not a Satterthwaite or Kenward-Roger
+    approximation: it reads the design, never the fitted variance components.
     """
     parameters = design.shape[1]
     residual_df = float(n - parameters - 1)
@@ -715,10 +719,10 @@ def _fixed_effects_table(model: _Model, names: Sequence[str], level: float) -> T
         rows,
         note=(
             "SE is the generalized least squares standard error at the optimum, and t is the "
-            "estimate over it. The denominator degrees of freedom follow the Satterthwaite "
-            "approximation for a random-intercept model: the number of groups minus one for a "
-            "term constant within groups, and the number of rows minus the fixed parameters "
-            f"minus one otherwise. The interval is at the {level * 100:g} % level."
+            "estimate over it. The denominator degrees of freedom follow a two-case rule (not "
+            "Satterthwaite's approximation): the number of groups minus one for a term constant "
+            "within groups, and the number of rows minus the fixed parameters minus one "
+            f"otherwise. The interval is at the {level * 100:g} % level."
         ),
     )
 
@@ -983,10 +987,10 @@ def _methods() -> str:
         "(REML), profiling the REML log-likelihood over lambda = tau squared / sigma squared on "
         "the log scale; at each lambda the fixed effects and the group effects are solved by "
         "their closed forms, and the fixed-effect standard errors are the generalized least "
-        "squares standard errors at the optimum. The denominator degrees of freedom follow the "
-        "Satterthwaite approximation for a random-intercept model: the number of groups minus "
-        "one for a term constant within groups, and the number of rows minus the fixed "
-        "parameters minus one otherwise. The random intercept is tested against a fixed-effect "
+        "squares standard errors at the optimum. The denominator degrees of freedom follow a "
+        "two-case rule, not Satterthwaite's approximation: the number of groups minus one for "
+        "a term constant within groups, and the number of rows minus the fixed parameters "
+        "minus one otherwise. The random intercept is tested against a fixed-effect "
         "ordinary-least-squares fit by a likelihood-ratio test whose null distribution is the "
         "0.5 chi-square(0) plus 0.5 chi-square(1) mixture. Marginal and conditional R squared "
         "follow Nakagawa and Schielzeth: marginal is the variance of the fixed-effect "
@@ -1122,6 +1126,10 @@ TOOLS.register(
         name="mixed",
         family="advanced",
         title="Linear mixed model",
+        summary=(
+            "Fits a linear model with a random intercept for each group, for repeated "
+            "or clustered measurements."
+        ),
         request=MixedRequest,
         run=run_mixed,
     )

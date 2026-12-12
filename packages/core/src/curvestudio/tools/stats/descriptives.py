@@ -471,6 +471,10 @@ SPEC = ToolSpec(
     name="descriptives",
     family="summarise",
     title="Descriptive statistics",
+    summary=(
+        "Summarises one numeric column: centre, spread, shape, its interval and any "
+        "points outside Tukey's fences."
+    ),
     request=DescriptivesRequest,
     run=run_descriptives,
 )

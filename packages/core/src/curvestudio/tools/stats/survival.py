@@ -473,7 +473,9 @@ def _restricted_mean(
     return rmst, math.sqrt(variance)
 
 
-def logrank(times: FloatArray, event: NDArray[np.bool_], codes: IntArray, count: int) -> LogRank:
+def logrank(
+    times: FloatArray, event: NDArray[np.bool_], codes: IntArray, count: int
+) -> LogRank | None:
     """The log-rank (Mantel-Haenszel) test over ``count`` groups coded 0 to ``count - 1``.
 
     At every distinct event time the observed events of a group are compared with the number
@@ -481,6 +483,10 @@ def logrank(times: FloatArray, event: NDArray[np.bool_], codes: IntArray, count:
     ``d (n - d) / (n - 1)`` times ``r_i (delta_ij - r_j)`` with ``r = n_i / n``. The statistic
     adds the squared differences weighted by the inverse of that covariance, on count - 1
     degrees of freedom. A time with one subject at risk has no variance and is skipped.
+
+    Returns ``None`` when the covariance cannot be inverted: a group with no one ever at
+    risk contributes no information, so the test is not identifiable and a pseudo-inverse
+    would report a meaningless p-value. The caller reports the curves and says why.
     """
     t = np.asarray(times, dtype=np.float64)
     e = np.asarray(event, dtype=bool)
@@ -520,10 +526,9 @@ def logrank(times: FloatArray, event: NDArray[np.bool_], codes: IntArray, count:
         )
     difference = (observed - expected)[1:]
     block = covariance[1:, 1:]
-    try:
-        solved = np.linalg.solve(block, difference)
-    except np.linalg.LinAlgError:
-        solved = np.linalg.pinv(block) @ difference
+    if block.shape[0] == 0 or np.linalg.matrix_rank(block) < block.shape[0]:
+        return None
+    solved = np.linalg.solve(block, difference)
     statistic = float(difference @ solved)
     statistic = max(0.0, statistic)
     df = float(count - 1)
@@ -1082,20 +1087,27 @@ def _analyse(request: SurvivalRequest) -> ToolResult:
         for index, label in enumerate(labels):
             codes[np.asarray(group_labels == label, dtype=bool)] = index
         overall = logrank(complete.times, complete.event, codes, len(labels))
-        tests.append(
-            HypothesisTest(
-                name="Log-rank test",
-                method="Log-rank (Mantel-Haenszel) test",
-                null_hypothesis="The survival curves of every group are the same.",
-                statistic=overall.statistic,
-                df=overall.df,
-                p_value=overall.p_value,
-                p_value_text=p_text(overall.p_value),
+        if overall is None:
+            warnings.append(
+                "the log-rank test could not be computed: the groups' event covariances do "
+                "not identify it (a group with no one at risk carries no information); the "
+                "curves are shown without a test"
             )
-        )
+        else:
+            tests.append(
+                HypothesisTest(
+                    name="Log-rank test",
+                    method="Log-rank (Mantel-Haenszel) test",
+                    null_hypothesis="The survival curves of every group are the same.",
+                    statistic=overall.statistic,
+                    df=overall.df,
+                    p_value=overall.p_value,
+                    p_value_text=p_text(overall.p_value),
+                )
+            )
         if len(labels) > 2:
             assert group_labels is not None
-            tests.extend(_pairwise(complete.times, complete.event, group_labels, labels))
+            tests.extend(_pairwise(complete.times, complete.event, group_labels, labels, warnings))
 
     names = (
         tuple(request.names)
@@ -1267,6 +1279,7 @@ def _pairwise(
     event: NDArray[np.bool_],
     groups: StrArray,
     labels: Sequence[str],
+    warnings: list[str],
 ) -> tuple[HypothesisTest, ...]:
     """One log-rank test per pair of groups, with Holm's adjustment on the p-values."""
     tests: list[HypothesisTest] = []
@@ -1277,6 +1290,12 @@ def _pairwise(
             both = left | right
             codes = np.where(left[both], 0, 1).astype(np.intp)
             found = logrank(times[both], event[both], codes, 2)
+            if found is None:
+                warnings.append(
+                    f"the log-rank test of {labels[first]!r} against {labels[second]!r} could "
+                    "not be computed: one of the groups has no one at risk"
+                )
+                continue
             tests.append(
                 HypothesisTest(
                     name=f"Log-rank test, {labels[first]} against {labels[second]}",
@@ -1355,6 +1374,10 @@ TOOLS.register(
         name="survival",
         family="advanced",
         title="Survival analysis",
+        summary=(
+            "Draws Kaplan-Meier curves, compares them by the log-rank test and fits "
+            "a Cox model with hazard ratios."
+        ),
         request=SurvivalRequest,
         run=run_survival,
     )

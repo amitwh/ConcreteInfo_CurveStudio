@@ -34,8 +34,11 @@ fail() { printf 'smoke: FAIL: %s\n' "$*" >&2; exit 1; }
 
 cleanup() {
   if [ -n "$token" ]; then
+    # The account is deleted only with the confirmation the route requires (its address's
+    # local part); without it the answer is 422 and the throwaway account stays.
     if ! curl -sS "${insecure[@]}" -o /dev/null -X DELETE \
-      -H "Authorization: Bearer $token" "$base/api/v1/me"; then
+      -H "Authorization: Bearer $token" -H "Content-Type: application/json" \
+      -d "{\"confirm\":\"${email%%@*}\"}" "$base/api/v1/me"; then
       printf 'smoke: warning: could not delete the throwaway account\n' >&2
     fi
   fi
@@ -104,7 +107,14 @@ fi
 step "login"
 status=$(curl -sS "${insecure[@]}" -o "$tmp/body" -w '%{http_code}' -X POST -H "Content-Type: application/json" \
   -d "{\"email\":\"$email\",\"password\":\"$password\"}" "$base/api/v1/auth/login")
-[ "$status" = 200 ] || fail "login returned $status: $(cat "$tmp/body")"
+if [ "$status" != 200 ]; then
+  hint=""
+  if [ "$status" = 401 ] || [ "$status" = 403 ]; then
+    hint=" (if this server requires e-mail verification, run the smoke test with \
+CURVESTUDIO_REQUIRE_EMAIL_VERIFICATION=false on the server, or verify the account first)"
+  fi
+  fail "login returned $status: $(cat "$tmp/body")$hint"
+fi
 token=$(field access_token)
 [ -n "$token" ] || fail "login returned no access token"
 

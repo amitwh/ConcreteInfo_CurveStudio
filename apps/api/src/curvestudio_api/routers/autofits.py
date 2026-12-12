@@ -81,6 +81,9 @@ def create_autofit(
     unusable custom equation) is a 422 whose ``detail.code`` names the reason."""
     dataset = own_dataset(db, user, dataset_id)
     config = config_from_request(body, ctx.settings)
+    # The day's allowance is refused before the payload is decoded: a user at the limit must
+    # not be able to force a full decode of a million-row dataset on every request.
+    quotas.check_autofit_runs(db, ctx.settings, user.id)
     xy = decode_payload(
         dataset.payload,
         x_name=dataset.x_column,

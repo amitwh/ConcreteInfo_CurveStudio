@@ -628,3 +628,22 @@ def test_deleting_the_dataset_does_not_reset_the_daily_autofit_quota(
         client.post(f"{API}/datasets/{again}/autofit", headers=headers, json=SMALL).status_code
         == 429
     )
+
+
+def test_the_request_defaults_are_the_engine_s() -> None:
+    """The web, the desktop and the API must run the same Auto-fit for the same choices.
+
+    The request model's defaults are what the web sends when a person changes nothing, and
+    the engine's defaults are what the desktop runs with; a drift here (n_starts: 3 against
+    8, once) made the two surfaces fit different local optima on the same data.
+    """
+    from curvestudio.discovery import AutoFitConfig
+    from curvestudio_api.schemas import AutoFitRequest
+
+    request, engine = AutoFitRequest(), AutoFitConfig()
+    assert request.n_starts == engine.n_starts
+    assert request.cv_folds == engine.cv_folds
+    assert request.rank_by == engine.rank_by
+    assert request.exhaustive == engine.exhaustive
+    assert request.max_parameters == engine.max_params
+    assert request.curve_top_n == engine.curve_top_n

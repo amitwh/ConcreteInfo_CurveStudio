@@ -48,6 +48,9 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 
 _BAD_CREDENTIALS = "invalid email or password"
 _BAD_REFRESH = "invalid or expired refresh token"
+
+REFRESH_REUSE_GRACE_S = 10
+"""A replay within this many seconds of its rotation is the multi-tab race, not a leak."""
 _BAD_VERIFY = "this verification link is invalid or has expired"
 _BAD_RESET = "this password reset link is invalid or has expired"
 _VERIFY = "verify"
@@ -428,10 +431,28 @@ def refresh(body: RefreshIn, request: Request, response: Response, ctx: Ctx, db:
     ).rowcount  # type: ignore[attr-defined]
     if not claimed:
         db.refresh(token)
-        _revoke_chain(db, token)
-        audit.record(
-            db, "auth.refresh_reuse", "refresh_token", user_id=token.user_id, entity_id=token.id
+        # Two tabs restored together can present the same token at once. A replay moments
+        # after its rotation is that race, not a leak: answer 401 without revoking the
+        # successor the winner already holds. A later replay still revokes the chain.
+        revoked_at = token.revoked_at
+        recent = (
+            revoked_at is not None
+            and token.replaced_by is not None
+            and (now - revoked_at).total_seconds() <= REFRESH_REUSE_GRACE_S
         )
+        if recent:
+            audit.record(
+                db,
+                "auth.refresh_race",
+                "refresh_token",
+                user_id=token.user_id,
+                entity_id=token.id,
+            )
+        else:
+            _revoke_chain(db, token)
+            audit.record(
+                db, "auth.refresh_reuse", "refresh_token", user_id=token.user_id, entity_id=token.id
+            )
         db.commit()
         raise unauthorized(_BAD_REFRESH)
     user = db.get(User, token.user_id)

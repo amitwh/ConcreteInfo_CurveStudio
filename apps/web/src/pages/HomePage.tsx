@@ -123,6 +123,8 @@ const DOWNLOAD_LABELS: Record<string, string> = {
 const OAUTH_ERRORS: Record<string, string> = {
   state: "your sign-in session expired or was opened in another tab — please try again",
   provider: "the provider could not complete sign-in — please try again",
+  email_in_use:
+    "An account with this e-mail already exists. Sign in the way you created it, or reset its password.",
 };
 
 const OAUTH_ERROR_FALLBACK = "social sign-in could not be completed; try again";

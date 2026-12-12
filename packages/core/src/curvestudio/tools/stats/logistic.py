@@ -955,6 +955,10 @@ TOOLS.register(
         name="logistic",
         family="relationships",
         title="Logistic regression",
+        summary=(
+            "Models a two-level outcome from numeric predictors, and reports odds "
+            "ratios, fit and calibration."
+        ),
         request=LogisticRequest,
         run=run_logistic,
     )

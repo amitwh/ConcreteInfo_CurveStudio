@@ -49,10 +49,11 @@ from typing import Any
 from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 
-from curvestudio_api import audit
+from curvestudio_api import audit, quotas
 from curvestudio_api.audit_worker import run_cross_validation_job
 from curvestudio_api.autofit_worker import run_autofit_job, run_open_row_job
 from curvestudio_api.db import SessionFactory
+from curvestudio_api.errors import ApiError
 from curvestudio_api.fit_tools_worker import (
     run_advice_job,
     run_discernibility_job,
@@ -61,6 +62,7 @@ from curvestudio_api.fit_tools_worker import (
 from curvestudio_api.logging_setup import get_logger, log_fields
 from curvestudio_api.modules.errors.capture import bind_error_capture_sink
 from curvestudio_api.orm import Autofit, Dataset, Fit, Job, StatResult
+from curvestudio_api.settings import STAT_RESULT_MAX_BYTES, Settings
 from curvestudio_api.timeutil import utcnow
 from curvestudio_api.worker import PROGRESS, JobWorker, run_fit_job
 from curvestudio_api.worker_pool import (
@@ -202,6 +204,7 @@ class JobManager:
         self,
         session_factory: SessionFactory,
         *,
+        settings: Settings,
         workers: int,
         timeout_s: float,
         grace_s: float,
@@ -220,6 +223,7 @@ class JobManager:
         worker_memory_mb: int = 384,
     ) -> None:
         self._sessions = session_factory
+        self._settings = settings
         self._workers = workers
         self._timeout_s = timeout_s
         self._grace_s = grace_s
@@ -898,8 +902,29 @@ class JobManager:
             job = db.get(Job, job_id)
             return job.status if job is not None else "cancelled"
 
+    def _byte_quota_refuses(self, db: Any, task: Task, user_id: uuid.UUID, size: int) -> bool:
+        """Check the bytes quota for one stored artifact; on refusal roll back and fail the job.
+
+        A job stores what the synchronous routes also store, so it must honour the same
+        quota: without this a queued fit or Auto-fit run writes past the plan limit.
+        """
+        try:
+            quotas.check(db, self._settings, user_id, "dataset_bytes", adding_bytes=size)
+        except ApiError as exc:
+            db.rollback()
+            self._finish(
+                task.job_id,
+                "failed",
+                from_=("running",),
+                error_code=exc.code,
+                error_message=exc.message,
+            )
+            return True
+        return False
+
     def _store_fit(self, task: Task, bundle: dict[str, Any]) -> None:
         fit_id = uuid.uuid4()
+        size = _json_size(bundle)
         with self._sessions() as db:
             claimed = db.execute(
                 # Conditional, so a cancel that lands first wins and nothing is stored.
@@ -912,6 +937,8 @@ class JobManager:
                 db.rollback()
                 return
             user_id, dataset_id, spec = claimed
+            if self._byte_quota_refuses(db, task, user_id, size):
+                return
             db.add(
                 Fit(
                     id=fit_id,
@@ -920,6 +947,7 @@ class JobManager:
                     spec=spec,
                     bundle=bundle,
                     status=str(bundle["result"]["status"]),
+                    size_bytes=size,
                 )
             )
             audit.record(
@@ -937,6 +965,7 @@ class JobManager:
         autofit_id = uuid.uuid4()
         payload = result["autofit"]
         ranked = payload["ranked"]
+        size = _json_size(payload)
         with self._sessions() as db:
             claimed = db.execute(
                 update(Job)
@@ -953,6 +982,8 @@ class JobManager:
                 db.rollback()
                 return
             user_id, dataset_id = claimed
+            if self._byte_quota_refuses(db, task, user_id, size):
+                return
             db.add(
                 Autofit(
                     id=autofit_id,
@@ -962,6 +993,7 @@ class JobManager:
                     result=payload,
                     n_candidates=len(payload["outcomes"]),
                     best_model_id=ranked[0]["model_id"] if ranked else None,
+                    size_bytes=size,
                 )
             )
             audit.record(
@@ -985,6 +1017,7 @@ class JobManager:
         If the row was opened meanwhile (two requests raced), the job points at that fit.
         """
         fit_id = uuid.uuid4()
+        size = _json_size(bundle)
         with self._sessions() as db:
             claimed = db.execute(
                 update(Job)
@@ -996,6 +1029,8 @@ class JobManager:
                 db.rollback()
                 return
             user_id, dataset_id, spec = claimed
+            if self._byte_quota_refuses(db, task, user_id, size):
+                return
             autofit_id = uuid.UUID(spec["autofit_id"])
             db.add(
                 Fit(
@@ -1007,6 +1042,7 @@ class JobManager:
                     status=str(bundle["result"]["status"]),
                     autofit_id=autofit_id,
                     candidate_id=spec["candidate_id"],
+                    size_bytes=size,
                 )
             )
             audit.record(
@@ -1099,6 +1135,20 @@ class JobManager:
         result_id = uuid.uuid4()
         tool = FIT_TOOL_KINDS[task.kind]
         size = len(json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
+        if size > STAT_RESULT_MAX_BYTES:
+            # The synchronous route refuses such a result; the job path must too, or a queued
+            # run stores up to the much larger job-result cap into the database.
+            self._finish(
+                task.job_id,
+                "failed",
+                from_=("running",),
+                error_code="RESULT_TOO_LARGE",
+                error_message=(
+                    f"the result is {size:,} bytes, over the {STAT_RESULT_MAX_BYTES:,}-byte "
+                    "limit for a stored result"
+                ),
+            )
+            return
         with self._sessions() as db:
             claimed = db.execute(
                 update(Job)
@@ -1110,12 +1160,25 @@ class JobManager:
                 db.rollback()
                 return
             user_id, dataset_id, spec = claimed
+            try:
+                quotas.check(db, self._settings, user_id, "dataset_bytes", adding_bytes=size)
+            except ApiError as exc:
+                db.rollback()
+                self._finish(
+                    task.job_id,
+                    "failed",
+                    from_=("running",),
+                    error_code=exc.code,
+                    error_message=exc.message,
+                )
+                return
             db.add(
                 StatResult(
                     id=result_id,
                     user_id=user_id,
                     dataset_id=dataset_id,
                     tool=tool,
+                    title=str(payload.get("title", "")),
                     request=spec,
                     result=payload,
                     size_bytes=size,
@@ -1131,6 +1194,11 @@ class JobManager:
                 request_id=task.request_id,
             )
             db.commit()
+
+
+def _json_size(payload: dict[str, Any]) -> int:
+    """The payload's serialised size in UTF-8, the bytes the quota counts."""
+    return len(json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
 
 
 def _kill_group(process: BaseProcess) -> None:

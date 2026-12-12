@@ -884,6 +884,10 @@ TOOLS.register(
         name="mannwhitney",
         family="ranks",
         title="Mann-Whitney U test",
+        summary=(
+            "Compares two independent samples by rank, with the Hodges-Lehmann shift "
+            "and an interval."
+        ),
         request=MannWhitneyRequest,
         run=run_mannwhitney,
         max_rows=MAX_ROWS,
@@ -894,6 +898,10 @@ TOOLS.register(
         name="wilcoxon",
         family="ranks",
         title="Wilcoxon signed-rank test",
+        summary=(
+            "Compares paired differences against a null value by rank, and leaves "
+            "zero differences out."
+        ),
         request=WilcoxonRequest,
         run=run_wilcoxon,
         max_rows=MAX_ROWS,
@@ -904,6 +912,10 @@ TOOLS.register(
         name="signtest",
         family="ranks",
         title="Sign test",
+        summary=(
+            "Counts the signs of paired differences about a null value, and reports "
+            "the median with its interval."
+        ),
         request=SignTestRequest,
         run=run_signtest,
         max_rows=MAX_ROWS,

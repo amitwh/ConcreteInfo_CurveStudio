@@ -37,6 +37,9 @@ def test_a_spawned_window_sends_the_install_record_once_it_is_shown(
     """The window comes first; the app's one network call follows, off the start-up path."""
     asked: list[QSettings] = []
     monkeypatch.setattr(windows_module, "maybe_send_install_record", asked.append)
+    # The production delay is five seconds; this test only proves the call is deferred,
+    # not how long for, so it shortens the wait rather than sleeping the suite out.
+    monkeypatch.setattr(windows_module, "INSTALL_RECORD_DELAY_MS", 10)
 
     registry.spawn()
     assert asked == []  # show() has run; the deferred call has not

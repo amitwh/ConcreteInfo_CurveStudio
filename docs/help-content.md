@@ -162,7 +162,9 @@ imported data as a formula.
 | Quit | Ctrl+Q |
 
 Panels can be moved, floated, tabbed together, collapsed with the chevron in their title bar, or
-closed. *View → Reset layout* restores the default arrangement.
+closed. *View → Reset layout* restores the default arrangement. *Statistics → Statistics page*
+opens the statistical tools (the same as the dock's Statistics button), and
+*Statistics → Statistics help* opens this section.
 
 ## 10. Troubleshooting
 
@@ -355,15 +357,19 @@ extrapolation, and the predicted standard error is extrapolated with it.
 ## 13. Statistics tools
 
 The **Statistics page** on the desktop and the **Statistics mode** on the web run the same
-twenty-nine tools, in eleven families, on a dataset's columns. Pick a tool from the catalogue,
-choose the dataset it reads, fill in its fields and press **Run**; the command line runs the
-same tools with `curvestudio stats --list` and `curvestudio stats <tool> <file> …`.
+tools, in eleven families, on a dataset's columns. On the desktop open it from the
+**Statistics** menu (Statistics page) or the dock's Statistics button; on the web switch the
+workspace to Statistics. Pick a tool from the catalogue, choose the dataset it reads, fill in
+its fields and press **Run**; the command line runs the same tools with
+`curvestudio stats --list` and `curvestudio stats <tool> <file> …`.
 
-Each field is one of four kinds: a **numeric column**, **several columns** (one to twenty,
-depending on the tool), a **group column** whose levels are the groups compared, or an
-**option** (a confidence level, a post-hoc test, a number of bins, a flag). The description
-under each field says what it expects. A required field left empty stops the run with its
-reason rather than guessing a column.
+Above the form, one line says what the chosen tool answers and which family it belongs to, so
+a tool can be judged before it runs. The controls are grouped under **Data** (the columns the
+tool reads) and **Options** (a confidence level, a post-hoc test, a number of bins, a flag).
+Each field is a **numeric column**, **several columns** (one to twenty, depending on the
+tool), a **group column** whose levels are the groups compared, or an **option**. The
+description under each field says what it expects. A required field left empty stops the run
+with its reason rather than guessing a column.
 
 **What a result holds.** Every tool returns the same shape of result, and the desktop and web
 apps show it in the same order:
@@ -435,6 +441,17 @@ the paired test) with its interval. Shapiro–Wilk checks normality, Levene's me
 test checks equal variances under Student's test, and the paired test checks that every pair
 is complete.
 
+### Equivalence test (TOST)
+
+Asks whether a difference is small enough to call equivalent, not whether it is zero. Give
+**Kind** (one sample against zero, paired, or two independent groups), the columns that kind
+reads, the **Margin** — the largest difference still counted as equivalent on the difference's
+own scale — and the confidence level. Two one-sided t tests are run against the margin
+(Welch's standard error and denominator degrees of freedom for independent groups); the larger
+p-value is the TOST p-value, and equivalence is established when it is below 1 − the level.
+The result shows the difference, its interval, the one-sided tests and the interval whose
+position against the margin matches the decision. A margin at or below zero is refused.
+
 ### One-way analysis of variance
 
 Compares the mean of one column across the levels of a group column, and reports eta squared
@@ -442,7 +459,9 @@ and omega squared for how much of the variation the groups account for. With mor
 groups a post-hoc test follows: **Tukey** compares every pair, and **Dunnett** compares every
 group against the **Control** level; each p-value is already adjusted for the family. Welch's
 analysis of variance, which does not assume equal variances, is reported beside the ordinary
-one. Shapiro–Wilk checks each group's normality and Levene's test their equal variances.
+one. Shapiro–Wilk checks each group's normality and Levene's test their equal variances. A
+group that holds one value repeated makes Welch's weights infinite, so the ordinary test is
+shown alone with a warning; an input whose every group is constant is refused.
 
 ### Two-way analysis of variance
 
@@ -567,7 +586,9 @@ communality and its uniqueness, the variance table each factor's share, and the 
 summarises the regression-method scores; the first two factors are drawn as a scatter plot when
 there are two or more. Each column's outliers are checked against Tukey's fences, and linearity
 is left to the scatter plots because no single number reads it. A communality at or above one
-is a Heywood case: it is warned about and the numbers are still shown. Fewer than ten complete
+is a Heywood case: it is warned about and the numbers are still shown, and an iteration or
+rotation that reaches its limit without settling is warned about rather than passed off as
+final. Fewer than ten complete
 rows, a constant column, a singular correlation matrix or a factor count the columns cannot
 carry is refused. A factor is a direction in the data, not a latent cause.
 
@@ -590,14 +611,15 @@ a predictor causes the outcome.
 
 ## 18. Counts
 
-The **Counts** family tabulates two label columns and tests whether they are associated.
+The **Counts** family tabulates two label columns and tests whether they are associated, and
+tests one or two proportions.
 
 ### Contingency table
 
 Pairs a **Rows** label with a **Columns** label by row position and counts every combination.
 It reports the Pearson chi-square test of independence, Cramér's V as the effect size, and
 for a 2 x 2 table the odds ratio and the risk ratio with their intervals. The exact test
-replaces the chi-square test for a 2 x 2 table whose smallest expected count is below 5. Four
+replaces the chi-square test whenever a table's smallest expected count is below 5. Four
 tables show the counts, the row percentages, the column percentages and each cell's share of
 the total. A row without a label in either column is left out and listed.
 
@@ -609,6 +631,18 @@ binomial distribution when the discordant pairs number at most 25, and the chi-s
 distribution with a continuity correction otherwise. The effect is the difference in the two
 marginal proportions, with Newcombe's method 10 interval for paired proportions. A level that
 the paired rows leave empty is dropped with a warning.
+
+### Proportion tests
+
+**Kind** chooses the test. The **one-sample** test reads one column of 0/1 values and asks
+whether its proportion differs from the **Null proportion**, using the exact two-sided
+binomial test and reporting the proportion with its Clopper–Pearson interval. The
+**independent** test compares two groups' proportions, given a **Group** column with exactly
+two levels: it reports both proportions, their difference with a Newcombe interval, the
+pooled two-sided z test, and the odds and risk ratios with their intervals, warning when an
+expected count is below 5 makes the normal approximation doubtful. A cell that is neither 0
+nor 1 is refused; a blank or non-numeric cell is left out and listed. A p-value is evidence
+about the proportions, not proof of a cause.
 
 A small p-value is evidence of an association (or of a change), not proof of its cause, and a
 large one is not evidence that the columns are independent.
@@ -711,7 +745,9 @@ subgroups for the X-bar and R chart, and a constant series is refused. Both **Lo
 specification limit** and **Upper specification limit** add Cp, Cpk, Pp, Ppk and the estimated
 percentage of values outside the limits, after Shapiro-Wilk's W test checks normality. A
 capability index needs a stable, normal process: it describes the process the data came from
-only while the chart shows it in control and the values are close enough to normal.
+only while the chart shows it in control and the values are close enough to normal. When the
+chart flags a special cause the indices stay in the result but a failed stability check and a
+warning beside them say they are not interpretable until it is removed.
 
 ## 21. Sample size and power
 
@@ -747,7 +783,11 @@ Explains a numeric **Outcome** from one to twenty **Predictors** with a fixed li
 every level of the **Group** column its own random intercept — an amount drawn from one normal
 distribution with mean zero and one shared variance, added to that group's rows. The fixed
 effects are estimated by restricted maximum likelihood (REML), each coefficient with its
-standard error, t statistic, p-value and interval, on Satterthwaite's degrees of freedom. The
+standard error, t statistic, p-value and interval, on a two-case degrees-of-freedom rule: the
+number of groups minus one for a term that is constant within groups, and the number of rows
+minus the fixed parameters minus one otherwise. That rule is not Satterthwaite's
+approximation or Kenward-Roger's, and it does not read the fitted variance components, so a
+slope's t and interval can differ from what those methods give. The
 random intercept is tested against an ordinary least-squares line by a likelihood-ratio test
 whose null distribution is half chi-square with zero degrees of freedom and half with one. The
 estimates give the residual and between-group variances, the intraclass correlation, and
@@ -777,7 +817,9 @@ hazard ratio carries its Wald interval, the model a likelihood-ratio test, and H
 concordance index how well the risks order the event times. Proportional hazards is checked
 approximately by the correlation of the scaled Schoenfeld residuals with the event time, from
 ten events; a fit that does not converge is reported with its last change, never returned as if
-it had. A time must not be below zero, and at least five events and two distinct times are
+it had. If a group is never at risk the log-rank covariance cannot be inverted, so the test is
+not computed and the result says why instead of reporting a pseudo-inverse p-value. A time
+must not be below zero, and at least five events and two distinct times are
 needed.
 
 Censoring is assumed independent of the event time, and that is an assumption these data cannot

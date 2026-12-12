@@ -134,3 +134,22 @@ def test_a_fork_pool_round_trips_a_job_and_keeps_its_workers() -> None:
         assert pool.worker_pids() == pids  # the same warm workers
     finally:
         pool.shutdown()
+
+
+def test_discarding_the_shared_pools_terminates_instead_of_waiting(monkeypatch) -> None:
+    """The desktop's quit path must not wait for a run still in flight."""
+    from curvestudio.discovery import pool as pool_module
+
+    calls: list[str] = []
+
+    class _FakePool:
+        def discard(self) -> None:
+            calls.append("discard")
+
+        def shutdown(self) -> None:
+            calls.append("shutdown")  # the graceful path, not the quit path
+
+    monkeypatch.setattr(pool_module, "_SHARED", {len(calls) + 2: _FakePool()})
+    pool_module.discard_shared_pools()
+    assert calls == ["discard"]
+    assert pool_module._SHARED == {}

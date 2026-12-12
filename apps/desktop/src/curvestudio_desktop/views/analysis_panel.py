@@ -166,6 +166,10 @@ class AnalysisPanel(QDockWidget):
             MODE_STATS: self.stats_view,
         }
         page = pages.get(mode, self.autofit_view)
+        if page is self.stats_view:
+            # The statistics catalogue loads on this first visit, not at launch; the
+            # call is a no-op after the first.
+            self.stats_view.fill_tools()
         self.autofit_button.setChecked(page is self.autofit_view)
         self.manual_button.setChecked(page is self.manual_view)
         self.stats_button.setChecked(page is self.stats_view)

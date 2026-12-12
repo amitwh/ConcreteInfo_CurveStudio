@@ -31,6 +31,10 @@ if TYPE_CHECKING:
 WindowFactory = Callable[["WindowRegistry", bool], "MainWindow"]
 """``factory(registry, persist_layout)`` builds one fully wired project window."""
 
+INSTALL_RECORD_DELAY_MS = 5_000
+"""How long after a window appears the anonymous install record is sent: long enough that
+it never competes with the first paint or the model library's load."""
+
 
 class WindowRegistry(QObject):
     """The open project windows, and the way to open one more."""
@@ -61,8 +65,10 @@ class WindowRegistry(QObject):
         window.show()
         window.raise_()
         window.activateWindow()
-        # Deferred to the next turn of the event loop: by then the window is on screen.
-        QTimer.singleShot(0, self._send_install_record)
+        # Deferred past the first seconds of use: building the network manager resolves
+        # the system proxy, which can hitch behind an enterprise WPAD setup, and the
+        # record is owed eventually, never at launch. The window is well on screen by now.
+        QTimer.singleShot(INSTALL_RECORD_DELAY_MS, self._send_install_record)
         return window
 
     def _send_install_record(self) -> None:

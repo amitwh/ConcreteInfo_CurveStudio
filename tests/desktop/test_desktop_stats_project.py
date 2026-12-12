@@ -108,3 +108,31 @@ def test_tree_labels_a_statistics_result_by_the_tool_title(make_window, write_fi
         if (child := item.child(index)) is not None
     ]
     assert "Statistics — Descriptive statistics" in rows
+
+
+def test_a_run_from_the_statistics_page_is_kept_in_the_project(
+    make_window, write_file, monkeypatch, qtbot
+) -> None:
+    """The page's own run is stored: re-opening the project shows it without a re-run."""
+    from curvestudio_desktop.controllers import stats_jobs
+
+    window = make_window()
+    qtbot.addWidget(window)
+    assert window.import_file(write_file("stats.csv", GOOD_CSV))
+    dataset_id = window.controller.project.datasets[0].id
+    window.analysis.set_mode(MODE_STATS)
+    view = window.analysis_panel.stats_view
+    monkeypatch.setattr(stats_jobs, "run_selected", lambda *_args: _result())
+    monkeypatch.setattr(view, "choices", lambda: {"values": "y"})
+    assert view.select_tool("descriptives")
+    view.run_button.click()
+    qtbot.waitUntil(
+        lambda: any(analysis.kind == "stat" for analysis in window.controller.project.analyses),
+        timeout=5000,
+    )
+    stored = next(
+        analysis for analysis in window.controller.project.analyses if analysis.kind == "stat"
+    )
+    assert stored.id == analysis_store.safe_analysis_id("stat-", dataset_id, "descriptives")
+    assert stored.config == {"tool": "descriptives", "values": "y"}
+    assert analysis_store.stat_from_analysis(stored) == _result()

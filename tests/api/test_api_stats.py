@@ -39,6 +39,7 @@ STAT_CHOICES: dict[str, dict[str, object]] = {
     "wilcoxon": {"a": "a", "b": "b"},
     "signtest": {"a": "a", "b": "b"},
     "regression": {"outcome": "out", "predictors": ["p1", "p2"]},
+    "proportions": {"kind": "one_sample", "outcome": "bin"},
 }
 """One run of every tool: numeric columns for values, text and date-like columns for groups."""
 
@@ -46,7 +47,7 @@ STAT_CHOICES: dict[str, dict[str, object]] = {
 def stats_csv(n: int = 60) -> bytes:
     """A table with numeric, text and date-like columns that every tool can run on."""
     rng = np.random.default_rng(11)
-    lines = ["x,y,w,a,b,m1,m2,m3,out,p1,p2,g,fa,fb,rowg,colg,before,after,d"]
+    lines = ["x,y,w,a,b,m1,m2,m3,out,p1,p2,g,fa,fb,rowg,colg,before,after,d,bin"]
     for i in range(n):
         x = float(i + 1)
         numbers = (
@@ -71,6 +72,7 @@ def stats_csv(n: int = 60) -> bytes:
             "yes" if i % 4 in (0, 1) else "no",
             "yes" if i % 4 in (0, 1, 2) else "no",
             "2024-01-01" if i % 2 == 0 else "2024-01-02",
+            "1" if i % 2 == 0 else "0",
         )
         lines.append(",".join([repr(value) for value in numbers] + list(cells)))
     return ("\n".join(lines) + "\n").encode()
@@ -441,7 +443,7 @@ def test_group_labels_match_the_core_accessor(shared_client: TestClient, tmp_pat
 def test_migration_0015_round_trip(tmp_path: Path) -> None:
     engine: Engine = create_app(make_settings(tmp_path)).state.ctx.engine
     upgrade_to_head(engine)
-    assert current_revision(engine) == "0016"
+    assert current_revision(engine) == "0019"
     assert "stat_results" in inspect(engine).get_table_names()
 
     command.downgrade(_config(engine), "0014")
@@ -449,7 +451,7 @@ def test_migration_0015_round_trip(tmp_path: Path) -> None:
     assert "stat_results" not in inspect(engine).get_table_names()
 
     upgrade_to_head(engine)
-    assert current_revision(engine) == "0016"
+    assert current_revision(engine) == "0019"
     assert "stat_results" in inspect(engine).get_table_names()
     columns = {column["name"]: column for column in inspect(engine).get_columns("stat_results")}
     assert set(columns) == {
@@ -457,6 +459,7 @@ def test_migration_0015_round_trip(tmp_path: Path) -> None:
         "user_id",
         "dataset_id",
         "tool",
+        "title",
         "request",
         "result",
         "size_bytes",
@@ -465,3 +468,44 @@ def test_migration_0015_round_trip(tmp_path: Path) -> None:
     }
     assert columns["user_id"]["nullable"] is False
     assert columns["dataset_id"]["nullable"] is True
+
+
+def test_the_history_listing_reads_no_result_body(shared_client: TestClient) -> None:
+    """The summary list needs the title only; the result body is a deferred column, so a
+    user with hundreds of stored results cannot make one listing load them all."""
+    from curvestudio_api.orm import StatResult
+
+    assert StatResult.__mapper__.attrs["result"].deferred is True
+    headers = signup(shared_client)
+    dataset = upload(shared_client, headers, linear_csv(30)).json()
+    created = shared_client.post(
+        f"{API}/datasets/{dataset['id']}/stats/descriptives",
+        headers=headers,
+        json={"values": "y"},
+    )
+    assert created.status_code == 201, created.text
+    body = created.json()
+    with shared_client.app.state.ctx.session_factory() as db:  # type: ignore[attr-defined]
+        row = db.get(StatResult, uuid.UUID(body["id"]))
+        assert row is not None
+        assert row.title == body["result"]["title"]
+    listing = shared_client.get(
+        f"{API}/stats/results", headers=headers, params={"dataset_id": dataset["id"]}
+    )
+    assert listing.status_code == 200
+    assert listing.json()[0]["title"] == body["result"]["title"]
+
+
+def test_migration_0017_round_trip(tmp_path: Path) -> None:
+    engine: Engine = create_app(make_settings(tmp_path)).state.ctx.engine
+    upgrade_to_head(engine)
+    assert current_revision(engine) == "0019"
+    columns = {column["name"]: column for column in inspect(engine).get_columns("stat_results")}
+    assert "title" in columns and columns["title"]["nullable"] is True
+
+    command.downgrade(_config(engine), "0016")
+    columns = {column["name"] for column in inspect(engine).get_columns("stat_results")}
+    assert "title" not in columns
+
+    upgrade_to_head(engine)
+    assert current_revision(engine) == "0019"

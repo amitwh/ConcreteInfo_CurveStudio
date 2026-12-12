@@ -222,7 +222,8 @@ def test_the_chi_square_test_is_scipys_with_yates_correction_for_a_two_by_two() 
 
 
 def test_a_larger_table_uses_the_uncorrected_chi_square() -> None:
-    grid = np.array([[12, 7, 3], [5, 15, 8]])
+    # Every expected count clears 5, so the chi-square approximation stands.
+    grid = np.array([[20, 10, 5], [10, 20, 10]])
 
     result = _contingency(grid)
     test = result.tests[0]
@@ -289,14 +290,18 @@ def test_the_tea_tasting_table_reproduces_fishers_two_sided_p() -> None:
     assert any("Fisher's exact test is given" in warning for warning in result.warnings)
 
 
-def test_a_large_table_with_a_small_expected_count_warns_and_keeps_the_chi_square() -> None:
+def test_a_large_table_with_a_small_expected_count_uses_fishers_exact_test() -> None:
     grid = np.array([[10, 0, 0], [0, 10, 1]])
 
     result = _contingency(grid)
+    test = result.tests[0]
+    reference = scipy_stats.fisher_exact(grid)
 
-    assert result.tests[0].name == "Pearson chi-square"
-    assert any("in doubt" in warning for warning in result.warnings)
-    assert result.assumptions[1].verdict is Verdict.CAUTION
+    assert test.name == "Fisher's exact test"
+    assert test.statistic is None  # no single odds ratio reads a 2 x 3 table
+    assert test.p_value == pytest.approx(float(reference.pvalue), abs=1e-12)
+    assert any("Fisher's exact test is given" in warning for warning in result.warnings)
+    assert result.assumptions[1].verdict is Verdict.NOT_APPLICABLE
 
 
 def test_the_nist_wafer_defect_table_reproduces_the_tabulated_chi_square() -> None:

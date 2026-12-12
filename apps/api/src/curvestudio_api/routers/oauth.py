@@ -8,6 +8,7 @@ code for the profile and redirects with a single-use code that the web app claim
 import logging
 import secrets
 from datetime import timedelta
+from typing import Any
 
 from fastapi import APIRouter, Request, Response
 from fastapi.responses import RedirectResponse
@@ -17,7 +18,7 @@ from sqlalchemy.exc import IntegrityError
 from curvestudio_api import audit, oauth
 from curvestudio_api.deps import Ctx, Db, client_ip
 from curvestudio_api.errors import ApiError, not_found
-from curvestudio_api.orm import OAuthCode, User
+from curvestudio_api.orm import OAuthCode, OAuthIdentity, User
 from curvestudio_api.routers.auth import _issue_tokens, promote_if_listed
 from curvestudio_api.schemas import OAuthExchangeIn, OAuthProvidersOut, TokenOut
 from curvestudio_api.security import hash_password, hash_token
@@ -40,6 +41,41 @@ def _redirect(settings: Settings, path_and_query: str, *, clear_cookie: bool) ->
     if clear_cookie:
         response.delete_cookie(COOKIE_NAME, path=COOKIE_PATH)
     return response
+
+
+def _may_link_by_email(provider: str, settings: Settings, identity: dict[str, Any]) -> bool:
+    """Whether a provider's verified address may link an existing account.
+
+    Google and LinkedIn verify addresses and their attestation is not attacker-controlled;
+    Microsoft's is, unless the tenant is pinned to one organisation. An unverified claim
+    never links.
+    """
+    if not identity["email_verified"]:
+        return False
+    return not (provider == "microsoft" and settings.oauth_microsoft_tenant == "common")
+
+
+def _bind_identity(
+    db: Any, user: User, provider: str, subject: str, identity: dict[str, Any]
+) -> None:
+    """Bind this provider subject to ``user``, once, audited as a link rather than a login."""
+    db.add(
+        OAuthIdentity(
+            user_id=user.id,
+            provider=provider,
+            subject=subject,
+            issuer=identity.get("issuer"),
+        )
+    )
+    db.flush()
+    audit.record(
+        db,
+        "auth.oauth_link",
+        "user",
+        user_id=user.id,
+        entity_id=user.id,
+        detail={"provider": provider},
+    )
 
 
 def _frontend_error(settings: Settings, reason: str) -> RedirectResponse:
@@ -121,39 +157,107 @@ def callback(
         token_payload = oauth.exchange_code(
             provider, settings, code, oauth.callback_url(settings, provider), verifier
         )
-        identity = oauth.fetch_identity(provider, token_payload["access_token"])
+        identity = oauth.fetch_identity(
+            provider,
+            token_payload["access_token"],
+            expected_tenant=(settings.oauth_microsoft_tenant if provider == "microsoft" else None),
+        )
     except oauth.OAuthError as exc:
         logger.warning("oauth %s callback failed: %s", provider, exc)
         return _frontend_error(settings, "provider")
 
     email = str(identity["email"]).strip().lower()
+    subject = str(identity["subject"])
     now = utcnow()
-    user = db.scalar(select(User).where(func.lower(User.email) == email))
-    if user is None:
-        name = str(identity.get("name") or "").strip()[:100] or email.split("@", 1)[0]
-        new_user = User(
-            email=email,
-            password_hash=hash_password(secrets.token_urlsafe(32)),
-            name=name,
-            email_verified_at=now,
+    social = db.scalar(
+        select(OAuthIdentity).where(
+            OAuthIdentity.provider == provider,
+            OAuthIdentity.subject == subject,
         )
-        db.add(new_user)
-        try:
-            db.flush()
-        except IntegrityError:
-            # Another request created the same address first (the unique lower(email) index).
-            db.rollback()
-            user = db.scalar(select(User).where(func.lower(User.email) == email))
-            if user is None:
-                return _frontend_error(settings, "provider")
+    )
+    if social is not None:
+        user = db.get(User, social.user_id)
+    else:
+        # A verified address from a trusted provider identifies its owner (only they control
+        # the account it was verified on), so it may link an existing account once. Microsoft's
+        # address claim is attacker-controlled under the "common" tenant (the nOAuth hole), so
+        # that one never links. The identity is stored either way: from then on the subject,
+        # not the address, signs the person in.
+        user = db.scalar(select(User).where(func.lower(User.email) == email))
+        logger.warning(
+            "oauth debug provider=%s email=%r user=%r verified=%r tenant=%r",
+            provider,
+            email,
+            None if user is None else user.id,
+            identity["email_verified"],
+            settings.oauth_microsoft_tenant,
+        )
+        if user is not None and not _may_link_by_email(provider, settings, identity):
+            logger.warning(
+                "oauth %s callback: an account with this e-mail already exists; "
+                "refusing to link by e-mail",
+                provider,
+            )
+            return _frontend_error(settings, "email_in_use")
+        if user is not None:
+            try:
+                _bind_identity(db, user, provider, subject, identity)
+            except IntegrityError:
+                # The same subject was linked concurrently: sign in as that identity's user.
+                db.rollback()
+                social = db.scalar(
+                    select(OAuthIdentity).where(
+                        OAuthIdentity.provider == provider,
+                        OAuthIdentity.subject == subject,
+                    )
+                )
+                if social is None:
+                    return _frontend_error(settings, "provider")
+                user = db.get(User, social.user_id)
         else:
-            user = new_user
+            identity_email_verified = bool(identity["email_verified"])
+            name = str(identity.get("name") or "").strip()[:100] or email.split("@", 1)[0]
+            user = User(
+                email=email,
+                password_hash=hash_password(secrets.token_urlsafe(32)),
+                name=name,
+                # An unverified claim must not mark the account confirmed; the app's own
+                # verification flow applies.
+                email_verified_at=now if identity_email_verified else None,
+            )
+            db.add(user)
+            try:
+                db.flush()
+                db.add(
+                    OAuthIdentity(
+                        user_id=user.id,
+                        provider=provider,
+                        subject=subject,
+                        issuer=identity.get("issuer"),
+                    )
+                )
+                db.flush()
+            except IntegrityError:
+                # Another request bound the same (provider, subject) first. Re-read its
+                # identity and sign in as that user; never fall back to e-mail.
+                db.rollback()
+                social = db.scalar(
+                    select(OAuthIdentity).where(
+                        OAuthIdentity.provider == provider,
+                        OAuthIdentity.subject == subject,
+                    )
+                )
+                if social is None:
+                    remaining = db.scalar(select(User).where(func.lower(User.email) == email))
+                    return _frontend_error(
+                        settings, "email_in_use" if remaining is not None else "provider"
+                    )
+                user = db.get(User, social.user_id)
     if user is None:
         return _frontend_error(settings, "provider")
     if not user.is_active:
         return _frontend_error(settings, "provider")
-    if user.email_verified_at is None:
-        # The provider vouched for the address (verification was checked in ``fetch_identity``).
+    if identity["email_verified"] and user.email_verified_at is None:
         user.email_verified_at = now
     audit.record(
         db,

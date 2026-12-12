@@ -454,13 +454,26 @@ class ProjectController(QObject):
 
     # -- recent files -----------------------------------------------------------------------
 
-    def recent_files(self) -> list[Path]:
-        """Up to ten most-recent project paths that still exist on disk."""
+    def stored_recent_files(self) -> list[Path]:
+        """The stored recent project paths, newest first, without touching the disk.
+
+        Reading the settings is cheap; checking that each file still exists is not — a
+        project on a disconnected network share or a sleeping drive can block for seconds.
+        The window lists these at once and asks :meth:`recent_files` on a worker thread to
+        prune the list.
+        """
         stored = self._settings.value(_RECENT_KEY, "")
         if not isinstance(stored, str):
             stored = str(stored)
         paths = [Path(part) for part in stored.split(_RECENT_SEPARATOR) if part]
-        return [path for path in paths if path.is_file()][:_RECENT_LIMIT]
+        return paths[:_RECENT_LIMIT]
+
+    def recent_files(self) -> list[Path]:
+        """Up to ten most-recent project paths that still exist on disk.
+
+        Touches every path, so only a worker thread may call it while a window is up.
+        """
+        return [path for path in self.stored_recent_files() if path.is_file()]
 
     def _touch_recent(self, path: Path) -> None:
         stored = self._settings.value(_RECENT_KEY, "")

@@ -327,3 +327,31 @@ def test_user_b_cannot_touch_user_a_datasets(shared_client: TestClient) -> None:
     assert shared_client.get(f"{API}/datasets", headers=b).json() == []
     # and A still has it
     assert shared_client.get(url, headers=a).status_code == 200
+
+
+def test_repeat_detail_requests_reuse_the_sampled_points(
+    shared_client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Decoding reads the whole payload whatever the sample; the workspace asks repeatedly."""
+    from curvestudio_api.routers import datasets as datasets_router
+
+    datasets_router._SAMPLE_CACHE.clear()
+    headers = signup(shared_client)
+    dataset = upload(shared_client, headers, linear_csv(30)).json()
+    calls: list[int] = []
+    real = datasets_router.decode_payload
+
+    def counting(*args: object, **kwargs: object) -> XY:
+        calls.append(1)
+        return real(*args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(datasets_router, "decode_payload", counting)
+    first = shared_client.get(
+        f"{API}/datasets/{dataset['id']}", headers=headers, params={"points": 100}
+    )
+    second = shared_client.get(
+        f"{API}/datasets/{dataset['id']}", headers=headers, params={"points": 100}
+    )
+    assert first.status_code == second.status_code == 200
+    assert first.json()["points"] == second.json()["points"]
+    assert len(calls) == 1

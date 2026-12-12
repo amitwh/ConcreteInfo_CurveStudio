@@ -575,6 +575,10 @@ TOOLS.register(
         name="blandaltman",
         family="comparison",
         title=f"{BLAND_ALTMAN} agreement",
+        summary=(
+            "Measures how two methods that quantify the same thing agree: the bias, "
+            "its limits and whether they drift with size."
+        ),
         request=BlandAltmanRequest,
         run=run_blandaltman,
     )
