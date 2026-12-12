@@ -481,6 +481,7 @@ export function StatsPanel({
       ) : (
         <>
           <div className="field">
+            <p className="field-group-title">What do you want to do?</p>
             <div className="tool-filter" role="group" aria-label="Filter tools by family">
               <button
                 type="button"
