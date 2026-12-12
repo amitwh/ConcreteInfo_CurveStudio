@@ -26,6 +26,8 @@ result — it described the old one — and rebuilds the form's column choices.
 import json
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from functools import partial
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from PySide6.QtCore import Qt, Signal
@@ -34,8 +36,10 @@ from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
     QDoubleSpinBox,
+    QFileDialog,
     QFormLayout,
     QFrame,
+    QHBoxLayout,
     QLabel,
     QListWidget,
     QListWidgetItem,
@@ -56,6 +60,13 @@ if TYPE_CHECKING:
 from curvestudio_desktop.jobs import JobRunner
 from curvestudio_desktop.views.searchable_combo import SearchableComboBox
 from curvestudio_desktop.views.stats_result_view import StatsResultView
+
+
+def _exports() -> Any:
+    """The export bodies, imported on first use (the reporting stack is not launch cost)."""
+    from curvestudio_desktop.controllers import exports
+
+    return exports
 
 
 def _stats_jobs() -> Any:
@@ -311,6 +322,10 @@ class StatsView(QWidget):
         self._run_tool: str | None = None
         self._run_choices: dict[str, Any] = {}
         self._message: str | None = None
+        self._shown_result: ToolResult | None = None
+        self._shown_dataset: str | None = None
+        self._shown_choices: dict[str, Any] = {}
+        self._exporting = False
 
         self.tool_picker = SearchableComboBox()
         self.tool_picker.setObjectName("statsToolPicker")
@@ -350,12 +365,20 @@ class StatsView(QWidget):
         self.plot_picker = QComboBox()
         self.plot_picker.setObjectName("statsPlotPicker")
         self.plot_picker.hide()
+        self.export_button = QPushButton("Export PDF")
+        self.export_button.setObjectName("statsExportButton")
+        self.export_button.setToolTip("Save this result as the standard PDF report.")
+        self.export_button.setEnabled(False)
         self.result_view = StatsResultView()
         result_panel = QWidget()
         result_layout = QVBoxLayout(result_panel)
         result_layout.setContentsMargins(0, 0, 0, 0)
         result_layout.setSpacing(4)
         result_layout.addWidget(self.plot_picker)
+        export_row = QHBoxLayout()
+        export_row.addStretch(1)
+        export_row.addWidget(self.export_button)
+        result_layout.addLayout(export_row)
         result_layout.addWidget(self.result_view, stretch=1)
 
         self.splitter = QSplitter(Qt.Orientation.Vertical)
@@ -375,6 +398,7 @@ class StatsView(QWidget):
         self.tool_picker.currentIndexChanged.connect(self._on_tool_changed)
         self.run_button.clicked.connect(self._run)
         self.plot_picker.currentIndexChanged.connect(self._on_plot_chosen)
+        self.export_button.clicked.connect(self._export_pdf)
         selection.active_changed.connect(self._on_dataset_changed)
         self._rebuild_form()
 
@@ -602,6 +626,10 @@ class StatsView(QWidget):
         """The active dataset moved: its old result is stale, and the columns are new."""
         self._message = None
         self.result_view.clear()
+        self._shown_result = None
+        self._shown_dataset = None
+        self._shown_choices = {}
+        self.export_button.setEnabled(False)
         self._set_plots(())
         self._rebuild_form()
 
@@ -632,17 +660,24 @@ class StatsView(QWidget):
     def _on_result(self, result: ToolResult) -> None:
         if not self._still_current():
             return  # the dataset moved while the tool ran: the result describes the old one
-        self.show_result(result)
+        self.show_result(result, choices=self._run_choices)
         self.run_finished.emit(
             self._run_dataset or "", self._run_tool or "", self._run_choices, result
         )
 
-    def show_result(self, result: ToolResult) -> None:
+    def show_result(self, result: ToolResult, *, choices: dict[str, Any] | None = None) -> None:
         """Show a result that is already in hand: a run's, or one restored from a project.
 
         The caller has established that the result belongs to the dataset on screen; no tool
-        runs and nothing is checked against the selection a second time.
+        runs and nothing is checked against the selection a second time. ``choices`` are the
+        request the run was given, printed in the export's Inputs section; a restored result
+        without them exports without that section rather than with a stale one.
         """
+        dataset = self._selection.active_dataset()
+        self._shown_result = result
+        self._shown_dataset = getattr(dataset, "name", None)
+        self._shown_choices = dict(choices or {})
+        self.export_button.setEnabled(True)
         self.result_view.show_result(result)
         self._message = None
         self.result_ready.emit(result)
@@ -662,6 +697,43 @@ class StatsView(QWidget):
     def _on_settled(self) -> None:
         self._running = False
         self._update_run_state()
+
+    def _export_pdf(self) -> None:
+        """Save the shown result as the standard PDF report, off the GUI thread."""
+        result = self._shown_result
+        if result is None or self._exporting:
+            return
+        suggested = f"curvestudio-stats-{result.tool}.pdf"
+        chosen, _ = QFileDialog.getSaveFileName(
+            self, "Export statistics report", suggested, "PDF report (*.pdf)"
+        )
+        if not chosen:
+            return
+        target = Path(chosen)
+        if target.suffix.lower() != ".pdf":
+            target = target.with_suffix(".pdf")
+        self._exporting = True
+        self.export_button.setEnabled(False)
+        self.status_label.setText(f"Exporting {target.name}…")
+        self._jobs.submit(
+            partial(
+                _exports().export_stats,
+                target,
+                result,
+                dataset_name=self._shown_dataset,
+                request=self._shown_choices,
+            ),
+            on_result=lambda _done: self.status_label.setText(f"Exported {target.name}"),
+            on_error=self._on_export_error,
+            on_settled=self._on_export_settled,
+        )
+
+    def _on_export_error(self, error: BaseException) -> None:
+        self.status_label.setText(f"The report could not be written: {error}")
+
+    def _on_export_settled(self) -> None:
+        self._exporting = False
+        self.export_button.setEnabled(self._shown_result is not None)
 
     # -- the plots ------------------------------------------------------------------------------
 

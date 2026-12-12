@@ -14,6 +14,7 @@ from curvestudio_reporting.csv_report import (
 )
 from curvestudio_reporting.json_report import fit_to_json
 from curvestudio_reporting.pdf_report import fit_to_pdf
+from curvestudio_reporting.stats_pdf import stats_to_pdf
 from curvestudio_reporting.xlsx_report import fit_to_xlsx
 
 __all__ = [
@@ -24,4 +25,5 @@ __all__ = [
     "parameters_csv",
     "safe_text",
     "statistics_csv",
+    "stats_to_pdf",
 ]

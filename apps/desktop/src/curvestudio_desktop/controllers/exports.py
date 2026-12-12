@@ -10,10 +10,11 @@ a number, never something a spreadsheet would execute.
 import csv
 import io
 from pathlib import Path
-from typing import cast
+from typing import Any, cast
 
 from curvestudio.discovery import AutoFitResult, RankBy
 from curvestudio.tools import FitAudit, MethodsText, ToolError, audit_fit, methods_text
+from curvestudio.tools.stats import ToolResult
 from curvestudio.workflow import FitBundle, FitSpec, format_equation
 from curvestudio_plotting import (
     FigureFormat,
@@ -30,6 +31,7 @@ from curvestudio_reporting import (
     parameters_csv,
     safe_text,
     statistics_csv,
+    stats_to_pdf,
 )
 
 RANKING_HEADER = (
@@ -128,6 +130,30 @@ def export_fit(
         )
     else:
         raise ValueError(f"unsupported export format {suffix!r}; use .json .xlsx .pdf or .csv")
+
+
+def export_stats(
+    target: Path,
+    result: ToolResult,
+    *,
+    dataset_name: str | None = None,
+    request: dict[str, Any] | None = None,
+    byline: str | None = None,
+) -> None:
+    """Write one statistics result as the standard PDF report.
+
+    ``dataset_name`` and ``request`` are the data and the answered fields the run was
+    given, printed as the report's provenance; ``byline`` becomes "Prepared by".
+    """
+    if target.suffix.lower() != ".pdf":
+        raise ValueError(f"unsupported export format {target.suffix!r}; use .pdf")
+    stats_to_pdf(
+        result,
+        target,
+        dataset_name=dataset_name,
+        request=request,
+        byline=byline,
+    )
 
 
 def _audit_and_methods(

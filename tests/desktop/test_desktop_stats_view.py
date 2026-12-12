@@ -406,3 +406,38 @@ def test_the_preview_names_several_chosen_columns_once_each(view) -> None:
     predictors.item(1).setCheckState(Qt.CheckState.Checked)
     # the outcome defaults to x, so x appears from both fields and is named once
     assert view.tool_preview.text() == "Using x and y."
+
+
+# -- the PDF export ----------------------------------------------------------------------------
+
+
+def test_export_pdf_is_enabled_only_once_a_result_is_shown(view) -> None:
+    assert not view.export_button.isEnabled()
+    view.show_result(make_result())
+    assert view.export_button.isEnabled()
+
+
+def test_export_pdf_writes_the_standard_report_for_the_shown_result(
+    view, selection, tmp_path, monkeypatch
+) -> None:
+    from PySide6.QtWidgets import QFileDialog
+
+    target = tmp_path / "report.pdf"
+    monkeypatch.setattr(
+        QFileDialog, "getSaveFileName", lambda *args, **kwargs: (str(target), "PDF report (*.pdf)")
+    )
+    view.show_result(make_result(), choices={"values": "y"})
+    view.export_button.click()
+
+    assert target.is_file()
+    assert target.read_bytes().startswith(b"%PDF")
+    assert view.status_label.text().startswith("Exported report.pdf")
+
+
+def test_export_pdf_does_nothing_when_the_dialog_is_cancelled(view, monkeypatch) -> None:
+    from PySide6.QtWidgets import QFileDialog
+
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *args, **kwargs: ("", ""))
+    view.show_result(make_result())
+    view.export_button.click()
+    assert view.export_button.isEnabled(), "a cancelled dialog leaves the button ready"
