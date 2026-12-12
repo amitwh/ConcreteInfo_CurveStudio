@@ -923,12 +923,14 @@ this date (vite 8.4.2, rolldown), raw / gzip:
 
 | Asset | Before | After |
 | --- | ---: | ---: |
-| `assets/index-*.js` (entry) | 397,364 / 128,197 | 113,213 / 34,956 |
-| `assets/vendor-*.js` | — | 324,416 / 100,494 |
-| first visit, total JS | 128,197 | 135,450 (+7.3 KB, +5.7 %) |
-| a returning visit after a deploy (entry only) | 128,197 | 34,956 (−72.7 %) |
+| `assets/index-*.js` (entry) | 397,364 / 128,197 | 113,095 / 34,893 |
+| `assets/vendor-*.js` | — | 261,238 / 82,395 |
+| first visit, total JS | 128,197 | 117,288 (−10.9 KB, −8.5 %) |
+| a returning visit after a deploy (entry only) | 128,197 | 34,893 (−72.8 %) |
+| `assets/AdminConsole-*.js` | 45,518 / 12,239 | 85,811 / 23,895 (admins only) |
 
-The first visit pays the chunk-boundary overhead; every visit after a deployment saves
-the vendor bytes. The public-page JS budget (≤100 KB gzip) is unchanged in kind: it was
-already over before this change (route split, 25/11/2026) and the vendor chunk makes the
-overrun explicit at 135 KB.
+TanStack Query moved with it: only the admin console uses it, so its provider is now in
+that lazy chunk and the public page and workspace no longer download the library at all —
+which is what turns the first visit into a saving rather than the chunk-boundary
+surcharge a naive split would have paid. The public-page JS budget (≤100 KB gzip) was
+already over before this change (route split, 25/11/2026); it now reads 117 KB.
