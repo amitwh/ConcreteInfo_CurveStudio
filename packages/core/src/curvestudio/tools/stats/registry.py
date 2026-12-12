@@ -128,6 +128,8 @@ FIELD_LABELS: dict[str, str] = {
     "after": "After",
     "method_a": "Method A",
     "method_b": "Method B",
+    "rater_a": "Rater A",
+    "rater_b": "Rater B",
 }
 """The labels of the field names that more than one tool shares."""
 
@@ -454,10 +456,14 @@ TOOL_MODULES: tuple[str, ...] = (
     "curvestudio.tools.stats.distribution",
     "curvestudio.tools.stats.equivalence",
     "curvestudio.tools.stats.factor",
+    "curvestudio.tools.stats.icc",
+    "curvestudio.tools.stats.kappa",
     "curvestudio.tools.stats.logistic",
     "curvestudio.tools.stats.means",
+    "curvestudio.tools.stats.mediation",
     "curvestudio.tools.stats.meta",
     "curvestudio.tools.stats.mixed",
+    "curvestudio.tools.stats.omega",
     "curvestudio.tools.stats.pca",
     "curvestudio.tools.stats.power",
     "curvestudio.tools.stats.proportions",
@@ -466,6 +472,7 @@ TOOL_MODULES: tuple[str, ...] = (
     "curvestudio.tools.stats.regression",
     "curvestudio.tools.stats.reliability",
     "curvestudio.tools.stats.roc",
+    "curvestudio.tools.stats.roc_compare",
     "curvestudio.tools.stats.survival",
 )
 """A module per tool family, each registering its tool as it is imported."""

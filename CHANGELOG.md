@@ -52,6 +52,11 @@ All notable changes are listed here. Dates are IST. Format: [Keep a Changelog](h
 - **Equivalence test (TOST)**: asks whether a difference is small enough to call equivalent,
   for one mean against zero, a paired difference, or two independent groups, with Welch's
   standard error for the independent case.
+- **Partial and semi-partial correlation** with control columns, and Holm,
+  Bonferroni or Benjamini–Hochberg adjustment of the pairwise p-values (the defaults are
+  unchanged).
+- **McDonald's omega, ICC(2,1), Cohen's kappa, ROC curve comparison (DeLong) and
+  mediation analysis** (bootstrap interval for the indirect effect), each reference-tested.
 - **Every statistical tool now explains itself**: the catalogue carries a one-sentence
   summary, shown above the form on the desktop and the web, and the controls are grouped
   under Data and Options. The desktop gains a top-level Statistics menu (page and help).

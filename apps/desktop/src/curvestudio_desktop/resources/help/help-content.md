@@ -541,6 +541,13 @@ does not vary, has no coefficient: the result says why and warns rather than sho
 number. Scatter plots are drawn when there are at most four pairs. A strong curved
 relationship can read near 0, so a scatter plot is the first thing to read.
 
+**Control** columns hold their association constant: **Part** = *partial* reports each pair's
+correlation once the controls are accounted for, and *semipartial* correlates the first
+column's residual with the second; both are Pearson only and state their degrees of freedom.
+**Correction** adjusts the pairwise p-values for the number of pairs — *holm*,
+*bonferroni* or *fdr_bh* (Benjamini–Hochberg) — and leaves the coefficients and intervals
+alone; *none* is the default, so a run that does not ask for it is unchanged.
+
 ### Linear regression
 
 Explains one **Outcome** column from one to twenty **Predictors** by ordinary least squares.
@@ -554,6 +561,17 @@ variance, and the exact Durbin–Watson test independence in the order of the ro
 not one number: read the residuals against each predictor. A predictor that does not vary, or
 that is exactly collinear with the others, is refused, and so is a model with fewer than one
 residual degree of freedom.
+
+### Mediation analysis
+
+Asks whether one column's effect on another runs through a third: **Predictor** (X),
+**Mediator** (M) and **Outcome** (Y). Three ordinary-least-squares fits give the a path
+(M on X), the b path (Y on M and X), the direct effect (c′) and the total effect (c); their
+product a·b is the indirect effect, with a percentile bootstrap interval at the chosen level
+from **Draws** resamples under a stated **Seed**, and the proportion mediated when c is not
+near zero. The coefficients' own t tests are reported. Nothing here establishes causation:
+the paths are associations in these rows, the model assumes no unmeasured confounding and no
+reverse causation, and a cross-sectional table cannot test either.
 
 ### Principal component analysis
 
@@ -723,6 +741,37 @@ and is not named is warned about. Fewer than three complete rows, a constant ite
 count outside the tool's range is refused. Alpha is a lower bound on reliability when the items
 are not tau-equivalent, and tau-equivalence cannot be tested from these rows; a high alpha is
 consistent with a set of items measuring one construct without establishing that they do.
+
+### McDonald's omega
+
+Reads two to fifty numeric **Items** and fits a one-factor principal-axis model, then reports
+omega total — the share of the total score's variance that is common to the items — with the
+loadings, communalities and uniquenesses. It is the congeneric alternative to Cronbach's
+alpha (which assumes tau-equivalence); a negative loading or a Heywood case is warned about.
+
+### Intraclass correlation (ICC)
+
+Reads two to twenty **Raters**' scores for the same rows in order and reports ICC(2,1) — a
+two-way random-effects model, absolute agreement, a single rater — with its Shrout–Fleiss
+interval, the F test and both degrees of freedom, from the subjects-by-raters mean squares.
+It measures agreement, not consistency: a systematic shift between raters lowers it. Rows
+missing any rater are left out and listed; a constant rater or fewer than three subjects is
+refused.
+
+### Cohen's kappa
+
+Reads two raters' labels for the same rows and reports observed and expected agreement and
+Cohen's kappa with its standard error and interval, plus the agreement table. The conventional
+Landis–Koch bands are stated as a convention, not a law. A row labelled by only one rater is
+left out and listed.
+
+### ROC curve comparison
+
+Compares two scores' areas under the ROC curve on the same rows (a **Score A** and a
+**Score B** against one two-level **Outcome**), by DeLong's test for two correlated curves:
+both areas with their intervals, the difference with its interval, the z test and both curves
+on one plot. It needs at least five rows of each class for each score, and a constant score is
+refused.
 
 ### Control chart and process capability
 

@@ -228,7 +228,7 @@ export interface HeroStat {
 export const HERO_STATS: ReadonlyArray<HeroStat> = [
   { target: 174, prefix: "", caption: "candidates ranked in one run" },
   { target: 200, prefix: "~", caption: "models in the library" },
-  { target: 31, prefix: "", caption: "statistical tools" },
+  { target: 36, prefix: "", caption: "statistical tools" },
   { target: 6, prefix: "", caption: "export formats" },
 ];
 
@@ -424,7 +424,7 @@ export const MODEL_LIBRARY_SENTENCE =
 
 /* ---- the statistical tools ------------------------------------------------------------ */
 
-/** The thirty-one statistical tools that have shipped, by family, in the catalogue's order.
+/** The thirty-six statistical tools that have shipped, by family, in the catalogue's order.
  *  Titles are the catalogue's own (`packages/core/src/curvestudio/tools/stats/registry.py`,
  *  `FAMILIES` and each registered tool's `title`); the count and titles are pinned by the
  *  "lists the thirty-one statistical tools by family" test in `HomePage.test.tsx`. */
@@ -458,6 +458,7 @@ export const STATISTICS_FAMILIES: ReadonlyArray<{ title: string; tools: readonly
       "Factor analysis",
       "Logistic regression",
       "Linear regression",
+      "Mediation analysis",
     ],
   },
   { title: "Counts", tools: ["Contingency table", "McNemar's test", "Proportion tests"] },
@@ -470,7 +471,11 @@ export const STATISTICS_FAMILIES: ReadonlyArray<{ title: string; tools: readonly
     tools: [
       "Control chart and process capability",
       "Reliability (Cronbach's alpha)",
+      "McDonald's omega",
+      "Intraclass correlation (ICC)",
+      "Cohen's kappa",
       "Receiver operating characteristic curve",
+      "ROC curve comparison",
     ],
   },
   { title: "Sample size and power", tools: ["Sample size and power"] },

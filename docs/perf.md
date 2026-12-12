@@ -874,6 +874,19 @@ So the per-user catalogue cache works (9.5 s → 1.7 s), and the residual 1.7 s 
 fitting-stack import; the pool warm adds 1.6 s. Every frozen figure in the P6 section above
 was cold-cache (a throwaway `HOME` per run) — this is the first warm frozen measurement.
 
+**Measured again after the fixes, frozen Linux bundle built 12/12/2026 from the same
+tree (fresh `HOME` for run 1, then the same `HOME` for run 2):**
+
+| Phase (seconds from t0) | Run 1 (cold) | Run 2 (warm) | Old bundle (cold / warm) |
+| --- | ---: | ---: | ---: |
+| `window_shown` | 0.780 | 0.559 | 0.697 / 0.499 |
+| `model_list` | **2.324** | **1.779** | 9.491 / 1.698 |
+| `pool_warm` | **3.890** | **3.204** | 11.579 / 3.267 |
+
+The cold catalogue is 4× faster because the desktop builds it without the per-model SymPy
+LaTeX; the warm figure is the fitting-stack import floor, unchanged. The pool now warms one
+worker, not three, and on Windows none at launch.
+
 **Changes:**
 - The launch prewarm is one worker off Windows and none on Windows (`prewarm_workers`),
   because a spawned worker re-executes the frozen binary and loads the whole fitting stack;

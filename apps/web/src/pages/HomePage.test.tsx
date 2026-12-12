@@ -634,7 +634,7 @@ describe("HomePage", () => {
     expect(record.getAttribute("rel")).toBe("noopener noreferrer");
   });
 
-  it("lists the thirty-one statistical tools by family in the Statistics section", () => {
+  it("lists the thirty-six statistical tools by family in the Statistics section", () => {
     renderHome();
     const section = document.getElementById("statistics");
     expect(section).not.toBeNull();
@@ -683,6 +683,7 @@ describe("HomePage", () => {
           "Factor analysis",
           "Logistic regression",
           "Linear regression",
+          "Mediation analysis",
         ],
       ],
       ["Counts", ["Contingency table", "McNemar's test", "Proportion tests"]],
@@ -695,7 +696,11 @@ describe("HomePage", () => {
         [
           "Control chart and process capability",
           "Reliability (Cronbach's alpha)",
+          "McDonald's omega",
+          "Intraclass correlation (ICC)",
+          "Cohen's kappa",
           "Receiver operating characteristic curve",
+          "ROC curve comparison",
         ],
       ],
       ["Sample size and power", ["Sample size and power"]],
@@ -714,7 +719,7 @@ describe("HomePage", () => {
       (tool) => tool.textContent,
     );
     expect(toolTitles).toEqual(families.flatMap(([, tools]) => tools));
-    expect(toolTitles).toHaveLength(31);
+    expect(toolTitles).toHaveLength(36);
   });
 
   it("says three more tools start from a fit, outside the catalogue", () => {
@@ -759,7 +764,7 @@ describe("HomePage", () => {
     expect(stats).toEqual([
       ["174", "candidates ranked in one run"],
       ["~200", "models in the library"],
-      ["31", "statistical tools"],
+      ["36", "statistical tools"],
       ["6", "export formats"],
     ]);
   });
