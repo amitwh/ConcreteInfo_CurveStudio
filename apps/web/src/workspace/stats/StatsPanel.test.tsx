@@ -325,26 +325,25 @@ describe("StatsPanel — the tool picker", () => {
   });
 });
 
-describe("StatsPanel — the family filter", () => {
-  it("offers All and every family as toggles, the current choice pressed", () => {
+describe("StatsPanel — what do you want to do", () => {
+  it("offers every tool by default and names the families in the goal list", () => {
     renderPanel();
-    const all = screen.getByRole("button", { name: "All" });
-    expect(all.getAttribute("aria-pressed")).toBe("true");
-    for (const title of ["Summarise", "Showcase", "Sample size and power"]) {
-      expect(screen.getByRole("button", { name: title }).getAttribute("aria-pressed")).toBe(
-        "false",
-      );
-    }
-    fireEvent.click(screen.getByRole("button", { name: "Summarise" }));
-    expect(all.getAttribute("aria-pressed")).toBe("false");
-    expect(
-      screen.getByRole("button", { name: "Summarise" }).getAttribute("aria-pressed"),
-    ).toBe("true");
+    const goal = screen.getByLabelText("What do you want to do?") as HTMLSelectElement;
+    expect(goal.value).toBe("");
+    const titles = Array.from(goal.options).map((option) => option.textContent);
+    expect(titles).toEqual([
+      "Show every tool",
+      "Summarise",
+      "Showcase",
+      "Sample size and power",
+    ]);
   });
 
   it("narrows the tool picker to the chosen family", () => {
     renderPanel();
-    fireEvent.click(screen.getByRole("button", { name: "Showcase" }));
+    fireEvent.change(screen.getByLabelText("What do you want to do?"), {
+      target: { value: "showcase" },
+    });
     const tool = screen.getByLabelText("Tool") as HTMLSelectElement;
     expect(Array.from(tool.options).map((option) => option.textContent)).toEqual([
       "Choose a tool",
@@ -356,9 +355,13 @@ describe("StatsPanel — the family filter", () => {
   it("keeps the chosen tool while it stays visible and clears it when it does not", () => {
     renderPanel();
     choose("descriptives");
-    fireEvent.click(screen.getByRole("button", { name: "Summarise" }));
+    fireEvent.change(screen.getByLabelText("What do you want to do?"), {
+      target: { value: "summarise" },
+    });
     expect(screen.getByLabelText("Values")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Showcase" }));
+    fireEvent.change(screen.getByLabelText("What do you want to do?"), {
+      target: { value: "showcase" },
+    });
     expect(screen.queryByLabelText("Values")).toBeNull();
     expect(screen.getByText("Choose a tool first.")).toBeTruthy();
   });

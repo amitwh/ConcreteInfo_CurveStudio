@@ -481,26 +481,19 @@ export function StatsPanel({
       ) : (
         <>
           <div className="field">
-            <p className="field-group-title">What do you want to do?</p>
-            <div className="tool-filter" role="group" aria-label="Filter tools by family">
-              <button
-                type="button"
-                aria-pressed={familyFilter === null}
-                onClick={() => chooseFamily(null)}
-              >
-                All
-              </button>
+            <label htmlFor={`${baseId}-goal`}>What do you want to do?</label>
+            <select
+              id={`${baseId}-goal`}
+              value={familyFilter ?? ""}
+              onChange={(event) => chooseFamily(event.target.value || null)}
+            >
+              <option value="">Show every tool</option>
               {populatedFamilies.map(([key, title]) => (
-                <button
-                  key={key}
-                  type="button"
-                  aria-pressed={familyFilter === key}
-                  onClick={() => chooseFamily(key)}
-                >
+                <option key={key} value={key}>
                   {title}
-                </button>
+                </option>
               ))}
-            </div>
+            </select>
           </div>
 
           <div className="field">
