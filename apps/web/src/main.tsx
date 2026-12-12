@@ -2,7 +2,6 @@
 import "./lib/errorReporterBoot";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter } from "react-router-dom";
 import App from "./App";
 import { AuthProvider } from "./api/auth";
@@ -21,17 +20,6 @@ import "./styles.css";
 // The home page's own design system, after the app stylesheet so it wins on order.
 import "./pages/home/home.css";
 
-/**
- * Server state for the screens that read it through TanStack Query. One failed attempt is
- * retried once; the profile is not re-fetched whenever the window regains focus, and is
- * considered fresh for 30 s (a change made on a page writes its answer into the cache).
- */
-const queryClient = new QueryClient({
-  defaultOptions: {
-    queries: { retry: 1, refetchOnWindowFocus: false, staleTime: 30_000 },
-  },
-});
-
 const root = document.getElementById("root");
 if (root === null) throw new Error("no #root element in index.html");
 
@@ -44,16 +32,14 @@ api.onServerError = reportApiError;
 
 createRoot(root).render(
   <StrictMode>
-    <QueryClientProvider client={queryClient}>
-      <AuthProvider>
-        <ErrorReportConsent />
-        <BrowserRouter>
-          <ErrorBoundary>
-            <App />
-          </ErrorBoundary>
-        </BrowserRouter>
-      </AuthProvider>
-    </QueryClientProvider>
+    <AuthProvider>
+      <ErrorReportConsent />
+      <BrowserRouter>
+        <ErrorBoundary>
+          <App />
+        </ErrorBoundary>
+      </BrowserRouter>
+    </AuthProvider>
   </StrictMode>,
 );
 

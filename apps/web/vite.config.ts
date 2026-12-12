@@ -24,7 +24,9 @@ export default defineConfig({
           groups: [
             {
               name: "vendor",
-              test: /node_modules[\\/](react|react-dom|scheduler|react-router|react-router-dom|@tanstack)[\\/]/,
+              // Only the libraries every page loads. TanStack Query is used by the admin
+              // console alone, so it stays in that lazy chunk instead of this one.
+              test: /node_modules[\\/](react|react-dom|scheduler|react-router|react-router-dom)[\\/]/,
             },
           ],
         },
