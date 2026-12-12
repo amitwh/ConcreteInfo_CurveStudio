@@ -934,3 +934,23 @@ that lazy chunk and the public page and workspace no longer download the library
 which is what turns the first visit into a saving rather than the chunk-boundary
 surcharge a naive split would have paid. The public-page JS budget (≤100 KB gzip) was
 already over before this change (route split, 25/11/2026); it now reads 117 KB.
+
+## 2026-12-13 — desktop launch re-measured (no regression)
+
+Command: `QT_QPA_PLATFORM=offscreen uv run python -m curvestudio_desktop --startup-timing`
+with `CURVESTUDIO_STARTUP_TIMING_OUT` set, run four times on the development workstation
+while builds were also running (so these are upper bounds, not idle-machine figures):
+
+| Phase (seconds from t0) | Run 1 | Run 2 | Run 3 | Run 4 |
+| --- | ---: | ---: | ---: | ---: |
+| `window_shown` | 0.885 | 0.935 | 1.081 | 0.904 |
+| `model_list` | 2.479 | 2.928 | 3.348 | 2.611 |
+| `pool_warm` | 3.664 | 4.171 | 5.104 | 3.981 |
+
+Against the 25/11/2026 source baseline (`window visible` 4.71 s) the source run's window is
+under a second, and the warm frozen bundle (12/12/2026: `window_shown` 0.559,
+`model_list` 1.779, `pool_warm` 3.204) remains the shipping figure. No desktop change was
+made in this pass: the 12/12 launch fixes (plain catalogue without LaTeX, one prewarmed
+worker — none on Windows, below-normal pool priority, deferred statistics catalogue, the
+stored-path recents) still hold. The remaining `model_list` floor is the fitting-stack
+import itself, and `pool_warm` runs behind the window.
