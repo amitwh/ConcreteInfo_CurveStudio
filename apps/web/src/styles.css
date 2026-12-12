@@ -4016,6 +4016,15 @@ html[data-theme="dark"] .about-logo {
   line-height: 1.55;
 }
 
+/* The empty state is a column even where `.state` lays its text out in a row: the
+   heading and the sentence read one under the other at every width. */
+.stats-start.state {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.35rem;
+}
+
 .stats-start h2 {
   margin: 0 0 0.4rem;
   font-size: 1.08rem;
