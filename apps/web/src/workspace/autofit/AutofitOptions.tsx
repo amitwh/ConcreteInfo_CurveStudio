@@ -50,7 +50,7 @@ export function AutofitOptions({
                   checked={options.families.includes(category)}
                   onChange={(e) => toggleFamily(category, e.target.checked)}
                 />
-                {category}
+                <span title={category}>{category.replaceAll("_", " ")}</span>
               </label>
             ))}
           </div>
