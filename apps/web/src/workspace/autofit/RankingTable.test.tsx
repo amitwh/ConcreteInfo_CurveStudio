@@ -144,6 +144,19 @@ describe("RankingTable", () => {
     expect(screen.getByRole("menuitem", { name: "Use this model manually" })).toBeTruthy();
   });
 
+  it("portals the menu to the body, clear of the sticky cell's stacking context", async () => {
+    // The Actions cell is position:sticky, which is a stacking context: a menu left
+    // inside it paints under the sticky header and the row backgrounds. At the body it
+    // is a sibling of the app chrome, ordered by its own z-index.
+    renderTable([row("a")], { onUseManually: vi.fn() });
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Row actions for Model a" }));
+    const menu = document.querySelector<HTMLElement>(".row-menu");
+    expect(menu).not.toBeNull();
+    expect(menu?.parentElement).toBe(document.body);
+    expect(menu?.closest(".ranking-table")).toBeNull();
+  });
+
   it("opens the last row's menu fully inside the viewport, never off-screen", async () => {
     // jsdom has no layout, so the trigger box, the rendered menu's box and the viewport
     // are stubbed (one prototype-level spy — mixing it with per-element stubs makes the

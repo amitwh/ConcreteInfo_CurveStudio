@@ -22,12 +22,19 @@ import {
   type KeyboardEvent,
   type ReactElement,
 } from "react";
+import { createPortal } from "react-dom";
 import { MoreVertical } from "lucide-react";
 import { CopyButton } from "../../components/CopyButton";
 import { fmtEquation, fmtInt, fmtNumber } from "../../format";
 import type { RankedFit } from "../../api/client";
 import { modelColor } from "../traces";
-import { SortableTh, cycleSort, sortRows, type SortKey, type SortState } from "../sorting";
+import {
+  SortableTh,
+  cycleSort,
+  sortRows,
+  type SortKey,
+  type SortState,
+} from "../sorting";
 import { placePopoverWithin } from "../popover";
 
 /** Human label + semantic badge for a candidate's fit status. */
@@ -39,9 +46,7 @@ const STATUS_BADGE: Record<string, { label: string; tone: "ok" | "bad" }> = {
 function StatusBadge({ status }: { status: string }): ReactElement {
   const known = STATUS_BADGE[status];
   if (known !== undefined) {
-    return (
-      <span className={`badge badge--${known.tone}`}>{known.label}</span>
-    );
+    return <span className={`badge badge--${known.tone}`}>{known.label}</span>;
   }
   return <span className="badge badge--muted">{status}</span>;
 }
@@ -79,7 +84,12 @@ const MENU_ESTIMATE = { width: 208, height: 88 };
  * The menu is placed inside what is left, so a bottom row's menu opens upwards into
  * the table instead of over — or behind — the footer band.
  */
-function chromeInsets(): { top: number; right: number; bottom: number; left: number } {
+function chromeInsets(): {
+  top: number;
+  right: number;
+  bottom: number;
+  left: number;
+} {
   const header = document.querySelector<HTMLElement>(".app-header");
   const footer = document.querySelector<HTMLElement>(".app-footer");
   const headerBottom = header?.getBoundingClientRect().bottom ?? 0;
@@ -106,7 +116,9 @@ function RowActionMenu({
   openRowBusy: string | null;
 }): ReactElement | null {
   const [open, setOpen] = useState(false);
-  const [anchor, setAnchor] = useState<{ top: number; left: number } | null>(null);
+  const [anchor, setAnchor] = useState<{ top: number; left: number } | null>(
+    null,
+  );
   const wrapRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -158,8 +170,15 @@ function RowActionMenu({
 
   useEffect(() => {
     if (!open) return;
+    // The menu is portalled to the body, so a press inside it is outside the wrap too.
     const onDown = (event: MouseEvent): void => {
-      if (!wrapRef.current?.contains(event.target as Node)) close(false);
+      const target = event.target as Node;
+      if (
+        !wrapRef.current?.contains(target) &&
+        !menuRef.current?.contains(target)
+      ) {
+        close(false);
+      }
     };
     // capture: any scroll — the table's own or a page one — leaves the anchor behind
     const onScroll = (): void => close(false);
@@ -228,42 +247,53 @@ function RowActionMenu({
         <MoreVertical className="icon" aria-hidden="true" focusable="false" />
         {openRowBusy === row.model_id ? "Opening…" : "Actions"}
       </button>
-      {open && anchor !== null && (
-        <div
-          className="row-menu"
-          ref={menuRef}
-          style={{ top: anchor.top, left: anchor.left }}
-          onClick={(event) => event.stopPropagation()}
-        >
-          <div role="menu" id={menuId} aria-labelledby={buttonId} onKeyDown={onMenuKeyDown}>
-            <button
-              ref={firstItemRef}
-              type="button"
-              role="menuitem"
-              className="row-menu__item"
-              onClick={() => {
-                close(false);
-                onOpen(row.model_id);
-              }}
+      {/* Portalled to the body: the sticky Actions cell is its own stacking context, so
+          an in-cell menu painted under the sticky header and the row backgrounds. At the
+          root it sits above the header, footer and account menu, and below the modal. */}
+      {open &&
+        anchor !== null &&
+        createPortal(
+          <div
+            className="row-menu"
+            ref={menuRef}
+            style={{ top: anchor.top, left: anchor.left }}
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div
+              role="menu"
+              id={menuId}
+              aria-labelledby={buttonId}
+              onKeyDown={onMenuKeyDown}
             >
-              Open full results
-            </button>
-            {showUseManually && (
               <button
+                ref={firstItemRef}
                 type="button"
                 role="menuitem"
                 className="row-menu__item"
                 onClick={() => {
                   close(false);
-                  onUseManually(row);
+                  onOpen(row.model_id);
                 }}
               >
-                Use this model manually
+                Open full results
               </button>
-            )}
-          </div>
-        </div>
-      )}
+              {showUseManually && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="row-menu__item"
+                  onClick={() => {
+                    close(false);
+                    onUseManually(row);
+                  }}
+                >
+                  Use this model manually
+                </button>
+              )}
+            </div>
+          </div>,
+          document.body,
+        )}
     </div>
   );
 }
@@ -320,7 +350,8 @@ export function RankingTable({
     if (event.key === "ArrowDown") {
       event.preventDefault();
       const next =
-        ordered[Math.min(index + 1, ordered.length - 1)] ?? ordered[ordered.length - 1];
+        ordered[Math.min(index + 1, ordered.length - 1)] ??
+        ordered[ordered.length - 1];
       if (next !== undefined) {
         onSelect(next.model_id);
         focusRow(next.model_id);
@@ -344,7 +375,10 @@ export function RankingTable({
 
   return (
     <div className="table-wrap">
-      <table className="table table--compact ranking-table" aria-label="Ranked candidates">
+      <table
+        className="table table--compact ranking-table"
+        aria-label="Ranked candidates"
+      >
         <thead>
           <tr>
             <SortableTh column="rank" state={sort} onSort={onSort}>
@@ -354,22 +388,52 @@ export function RankingTable({
               Model
             </SortableTh>
             <th scope="col">Equation (fitted)</th>
-            <SortableTh column="r2" state={sort} onSort={onSort} className="num">
+            <SortableTh
+              column="r2"
+              state={sort}
+              onSort={onSort}
+              className="num"
+            >
               R²
             </SortableTh>
-            <SortableTh column="adj_r2" state={sort} onSort={onSort} className="num">
+            <SortableTh
+              column="adj_r2"
+              state={sort}
+              onSort={onSort}
+              className="num"
+            >
               adj. R²
             </SortableTh>
-            <SortableTh column="rmse" state={sort} onSort={onSort} className="num">
+            <SortableTh
+              column="rmse"
+              state={sort}
+              onSort={onSort}
+              className="num"
+            >
               RMSE
             </SortableTh>
-            <SortableTh column="aicc" state={sort} onSort={onSort} className="num">
+            <SortableTh
+              column="aicc"
+              state={sort}
+              onSort={onSort}
+              className="num"
+            >
               AICc
             </SortableTh>
-            <SortableTh column="bic" state={sort} onSort={onSort} className="num">
+            <SortableTh
+              column="bic"
+              state={sort}
+              onSort={onSort}
+              className="num"
+            >
               BIC
             </SortableTh>
-            <SortableTh column="cv_rmse" state={sort} onSort={onSort} className="num">
+            <SortableTh
+              column="cv_rmse"
+              state={sort}
+              onSort={onSort}
+              className="num"
+            >
               CV-RMSE
             </SortableTh>
             <SortableTh column="k" state={sort} onSort={onSort} className="num">
@@ -393,7 +457,9 @@ export function RankingTable({
             );
             const hasCurve = curvesAvailable.has(row.model_id);
             const equation =
-              row.equation_fitted === null ? null : fmtEquation(row.equation_fitted);
+              row.equation_fitted === null
+                ? null
+                : fmtEquation(row.equation_fitted);
             return (
               <tr
                 key={row.model_id}
@@ -403,7 +469,9 @@ export function RankingTable({
                 }}
                 tabIndex={selected ? 0 : -1}
                 aria-selected={selected}
-                className={selected ? "ranking-row ranking-row--selected" : "ranking-row"}
+                className={
+                  selected ? "ranking-row ranking-row--selected" : "ranking-row"
+                }
                 onClick={() => onSelect(row.model_id)}
               >
                 <td>
@@ -423,13 +491,21 @@ export function RankingTable({
                   <span className="ranking-row__name" title={row.name}>
                     {row.name}
                   </span>
-                  {row.category !== "" && <span className="chip">{row.category}</span>}
-                  {!hasCurve && <span className="hint ranking-row__nocurve">no stored curve</span>}
+                  {row.category !== "" && (
+                    <span className="chip">{row.category}</span>
+                  )}
+                  {!hasCurve && (
+                    <span className="hint ranking-row__nocurve">
+                      no stored curve
+                    </span>
+                  )}
                 </td>
                 <td className="ranking-row__equation-cell">
                   {equation !== null && equation !== "" ? (
                     <span className="ranking-row__equation-line">
-                      <code className="equation ranking-row__equation">{equation}</code>
+                      <code className="equation ranking-row__equation">
+                        {equation}
+                      </code>
                       <CopyButton text={equation} label="equation" compact />
                     </span>
                   ) : (
