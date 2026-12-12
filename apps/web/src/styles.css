@@ -3997,3 +3997,42 @@ html[data-theme="dark"] .about-logo {
   }
 }
 
+
+/* ---- Statistics workbench ---- */
+
+/* The result is the main event: plots (when the tool draws one) over the full result
+   blocks, in the wide middle column. The form and the stored results share the side. */
+.stats-workbench {
+  display: flex;
+  flex-direction: column;
+  gap: 0.8rem;
+  min-width: 0;
+}
+
+.stats-start {
+  max-width: 36rem;
+  margin: 3rem auto;
+  text-align: left;
+  line-height: 1.55;
+}
+
+.stats-start h2 {
+  margin: 0 0 0.4rem;
+  font-size: 1.08rem;
+}
+
+.stats-start p {
+  margin: 0;
+  color: var(--muted-foreground);
+}
+
+.workspace--stats .workspace__side {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.workspace--stats .history-list {
+  max-height: 18rem;
+  overflow-y: auto;
+}

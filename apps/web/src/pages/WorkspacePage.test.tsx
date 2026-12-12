@@ -643,18 +643,20 @@ describe("WorkspacePage — statistics mode", () => {
     await flush();
   }
 
-  it("shows the three statistics regions instead of the fit chart", async () => {
+  it("puts the statistics form and history in the side and the result in the middle", async () => {
+    storedStatistics = [STAT_SUMMARY];
     renderPage("stats");
     await flush();
     await flush();
 
     const side = document.querySelector(".workspace__side");
-    const results = document.querySelector(".workspace__results");
     const main = document.querySelector(".workspace__main");
     expect(document.querySelector(".workspace")?.classList.contains("workspace--stats")).toBe(true);
     expect(side?.querySelector('[aria-label="Statistics"]')).not.toBeNull();
-    expect(results?.textContent).toContain("Run a tool, or open a stored result");
-    expect(main?.textContent).toContain("A chart appears here once a result has one");
+    expect(side?.textContent).toContain("Stored results");
+    expect(main?.textContent).toContain("Run a tool to see its result here");
+    // The full-width results band belongs to the fit modes only.
+    expect(document.querySelector(".workspace__results")).toBeNull();
     expect(screen.queryByTestId("plot")).toBeNull();
   });
 

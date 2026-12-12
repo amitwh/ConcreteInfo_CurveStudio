@@ -743,16 +743,30 @@ export function WorkspacePage({
               />
             )}
             {mode === "stats" ? (
-              statShown !== null && statShown.result.plots.length > 0 ? (
-                <section className="panel" aria-label="Statistical plots">
-                  <StatsPlots
-                    plots={statShown.result.plots}
-                    index={statPlotIndex}
-                    onSelect={setStatPlotIndex}
-                  />
-                </section>
+              statShown !== null ? (
+                <div className="stats-workbench">
+                  {statShown.result.plots.length > 0 && (
+                    <section className="panel" aria-label="Statistical plots">
+                      <StatsPlots
+                        plots={statShown.result.plots}
+                        index={statPlotIndex}
+                        onSelect={setStatPlotIndex}
+                      />
+                    </section>
+                  )}
+                  <section className="panel" aria-label="Statistical result">
+                    <StatsResult result={statShown.result} />
+                  </section>
+                </div>
               ) : (
-                <p className="state state--empty">A chart appears here once a result has one</p>
+                <div className="state state--empty stats-start">
+                  <h2>Run a tool to see its result here</h2>
+                  <p>
+                    Choose a tool on the right, answer the column questions it asks and press
+                    <strong> Run the tool</strong>. The estimates, tests, checks and plots appear
+                    here. Stored results sit under the form; open one to read it again.
+                  </p>
+                </div>
               )
             ) : (
               <>
@@ -789,17 +803,25 @@ export function WorkspacePage({
     
           <div className="workspace__side">
             {mode === "stats" ? (
-              <StatsPanel
-                dataset={detail}
-                tools={
-                  stats.loading || stats.error != null
-                    ? null
-                    : { families: stats.families, tools: stats.tools }
-                }
-                onRun={(tool, choices) => void onRunStat(tool, choices)}
-                busy={statBusy}
-                error={statError ?? stats.error}
-              />
+              <>
+                <StatsPanel
+                  dataset={detail}
+                  tools={
+                    stats.loading || stats.error != null
+                      ? null
+                      : { families: stats.families, tools: stats.tools }
+                  }
+                  onRun={(tool, choices) => void onRunStat(tool, choices)}
+                  busy={statBusy}
+                  error={statError ?? stats.error}
+                />
+                <StatsHistory
+                  results={statResults}
+                  onSelect={(id) => void onSelectStatResult(id)}
+                  onDelete={(id) => void onDeleteStatResult(id)}
+                />
+                {statResultsError !== null && <ErrorBox error={statResultsError} />}
+              </>
             ) : mode === "auto" ? (
               <section className="panel" aria-label="Auto-fit options">
                 <h2 className="panel-title">Auto-fit options</h2>
@@ -823,24 +845,9 @@ export function WorkspacePage({
           </div>
     
           {/* The primary results get the full width: the ranking table needs ~64 rem. */}
+          {mode !== "stats" && (
           <div className="workspace__results">
-            {mode === "stats" ? (
-              <>
-                <StatsHistory
-                  results={statResults}
-                  onSelect={(id) => void onSelectStatResult(id)}
-                  onDelete={(id) => void onDeleteStatResult(id)}
-                />
-                {statResultsError !== null && <ErrorBox error={statResultsError} />}
-                {statShown !== null ? (
-                  <section className="panel" aria-label="Statistical result">
-                    <StatsResult result={statShown.result} />
-                  </section>
-                ) : (
-                  <p className="state state--empty">Run a tool, or open a stored result</p>
-                )}
-              </>
-            ) : (
+            {(
               <>
                 {mode === "auto" && (
                   <AutofitPanel
@@ -887,6 +894,7 @@ export function WorkspacePage({
               </>
             )}
           </div>
+          )}
         </>
       )}
 
