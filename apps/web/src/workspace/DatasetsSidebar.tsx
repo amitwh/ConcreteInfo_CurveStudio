@@ -240,7 +240,7 @@ export function DatasetsSidebar({
   }
 
   return (
-    <section className="panel" aria-label="Datasets">
+    <section className="panel datasets-panel" aria-label="Datasets">
       <div className="panel-head">
         <h2 className="panel-title">Datasets</h2>
         <span className="panel-head__actions">

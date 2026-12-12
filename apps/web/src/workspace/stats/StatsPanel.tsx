@@ -469,7 +469,7 @@ export function StatsPanel({
         : reason;
 
   return (
-    <section className="panel" aria-label="Statistics">
+    <section className="panel stats-panel" aria-label="Statistics">
       <h2 className="panel-title">Statistics</h2>
       {error != null && (
         <p className="alert alert--error" role="alert">
@@ -555,6 +555,7 @@ export function StatsPanel({
               onClick={() => {
                 if (tool !== null) onRun(tool.name, buildChoices(tool, values, dataset));
               }}
+              className="stats-run"
               disabled={blocked}
             >
               Run the tool

@@ -11,7 +11,7 @@ __version__ = "1.13.0"
 APP_NAME = "ConcreteInfo CurveStudio"
 ORG_NAME = "ConcreteInfo"
 
-INSTALL_RECORD_URL = "https://curvestudio.concreteinfo.cloud/api/v1/installs"
+INSTALL_RECORD_URL = "https://curvestudio.concreteinfo.online/api/v1/installs"
 """The one address the desktop app ever connects to: its anonymous install record."""
 
 NO_NETWORK_NOTE = "Offline-ready · no account"

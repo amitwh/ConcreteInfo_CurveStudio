@@ -4036,3 +4036,79 @@ html[data-theme="dark"] .about-logo {
   max-height: 18rem;
   overflow-y: auto;
 }
+
+
+/* ---- Mobile workspace ----
+   One column, in reading order: the dataset cards scroll sideways in a compact strip, the
+   mode switch and result follow, and the tool form (with its history) sits below them. The
+   footer stays pinned; the header keeps its compact layout. */
+@media (max-width: 800px) {
+  .workspace {
+    display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
+    padding: 0.6rem;
+  }
+
+  .datasets-panel,
+  .workspace__main,
+  .workspace__side,
+  .workspace__results {
+    width: 100%;
+    grid-column: auto;
+  }
+
+  .datasets-panel {
+    order: 0;
+  }
+
+  .workspace__main {
+    order: 1;
+    min-height: 0;
+  }
+
+  .workspace__side {
+    order: 2;
+  }
+
+  .workspace__results {
+    order: 3;
+  }
+
+  /* The dataset cards read as a horizontal strip instead of a tall column of uploaders. */
+  .datasets-panel .dataset-list {
+    display: flex;
+    flex-direction: row;
+    gap: 0.4rem;
+    overflow-x: auto;
+    padding-bottom: 0.2rem;
+  }
+
+  .datasets-panel .dataset {
+    flex: 0 0 auto;
+    min-width: 10.5rem;
+    max-width: 16rem;
+  }
+
+  .datasets-panel .dropzone {
+    padding: 0.8rem 0.6rem;
+  }
+
+  /* Touch-sized controls, and a Run button that fills the form. */
+  .workspace--stats .stats-panel .field select,
+  .workspace--stats .stats-panel .field input,
+  .workspace--stats .stats-panel .field textarea,
+  .workspace--stats .stats-panel .field button,
+  .workspace--stats .tool-filter button,
+  .history .btn {
+    min-height: 2.75rem;
+  }
+
+  .workspace--stats .stats-run {
+    width: 100%;
+  }
+
+  .stats-start {
+    margin: 1.5rem auto;
+  }
+}

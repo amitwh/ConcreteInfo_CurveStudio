@@ -136,7 +136,7 @@ def test_the_packages_only_network_call_is_the_install_record() -> None:
     assert {name for name in names if name.endswith("URL")} == {"INSTALL_RECORD_URL"}
     package = ast.parse((package_dir / "__init__.py").read_text(encoding="utf-8"))
     assert url_literals(package) == [curvestudio_desktop.INSTALL_RECORD_URL]
-    assert url_literals(package) == ["https://curvestudio.concreteinfo.cloud/api/v1/installs"]
+    assert url_literals(package) == ["https://curvestudio.concreteinfo.online/api/v1/installs"]
 
     # the guard's own list is unchanged, nothing is allowlisted, and Python's network
     # stacks stay forbidden
@@ -175,3 +175,17 @@ def test_the_offline_guard_still_forbids_http_urllib_and_socket(tmp_path: Path) 
         "again.py:2: imports urllib.request",
         "again.py:3: imports socket",
     ]
+
+
+def test_the_install_record_goes_to_the_product_host() -> None:
+    """One destination, the SaaS host whose admin console shows the installs.
+
+    Builds before 12/12/2026 reported to curvestudio.concreteinfo.cloud; their records
+    stay there, and the .online console counts the records of builds that ship this URL.
+    """
+    import curvestudio_desktop
+
+    assert (
+        curvestudio_desktop.INSTALL_RECORD_URL
+        == "https://curvestudio.concreteinfo.online/api/v1/installs"
+    )

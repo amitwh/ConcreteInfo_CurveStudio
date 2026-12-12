@@ -762,7 +762,7 @@ export function WorkspacePage({
                 <div className="state state--empty stats-start">
                   <h2>Run a tool to see its result here</h2>
                   <p>
-                    Choose a tool on the right, answer the column questions it asks and press
+                    Choose a tool in the panel below, answer the column questions it asks and press
                     <strong> Run the tool</strong>. The estimates, tests, checks and plots appear
                     here. Stored results sit under the form; open one to read it again.
                   </p>
