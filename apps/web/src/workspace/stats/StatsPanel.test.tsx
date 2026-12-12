@@ -53,6 +53,7 @@ const CATALOGUE: StatsTools = {
           kind: "column",
           required: true,
           description: "The numeric column to summarise.",
+          question: "Which column holds the values to analyse?",
           option_schema: null,
         },
         {
@@ -61,6 +62,7 @@ const CATALOGUE: StatsTools = {
           kind: "group",
           required: false,
           description: "A grouping column; each level is summarised as its own group.",
+          question: "Which column splits the rows into groups?",
           option_schema: null,
         },
         {
@@ -238,7 +240,7 @@ function choose(name: string): void {
 }
 
 function runButton(): HTMLButtonElement {
-  return screen.getByRole("button", { name: "Run" }) as HTMLButtonElement;
+  return screen.getByRole("button", { name: "Run the tool" }) as HTMLButtonElement;
 }
 
 describe("StatsPanel — the tool picker", () => {
@@ -272,6 +274,44 @@ describe("StatsPanel — the tool picker", () => {
     expect(groupNames).toContain("sex");
   });
 
+  it("labels each column option with its kind and its missing count", () => {
+    renderPanel();
+    choose("descriptives");
+    const values = screen.getByLabelText("Values") as HTMLSelectElement;
+    expect(Array.from(values.options).map((option) => option.textContent)).toEqual([
+      "age — numeric",
+      "bmi — numeric",
+    ]);
+    const groups = screen.getByLabelText("Groups") as HTMLSelectElement;
+    expect(Array.from(groups.options).map((option) => option.textContent)).toEqual([
+      "Not grouped",
+      "age — numeric",
+      "bmi — numeric",
+      "sex — text, 1 missing",
+    ]);
+  });
+
+  it("shows the field's question as the visible label and keeps the short label for a screen reader", () => {
+    renderPanel();
+    choose("descriptives");
+    expect(screen.getByText("Which column holds the values to analyse?")).toBeTruthy();
+    expect(screen.getByText("Which column splits the rows into groups?")).toBeTruthy();
+    expect(screen.getByLabelText("Values").getAttribute("aria-label")).toBe("Values");
+    expect(screen.getByLabelText("Groups").getAttribute("aria-label")).toBe("Groups");
+  });
+
+  it("says once that a numeric picker leaves the text columns out", () => {
+    renderPanel();
+    choose("descriptives");
+    expect(screen.getByText("Only numeric columns can be used here.")).toBeTruthy();
+  });
+
+  it("shows no numeric-only hint when the dataset has no text column", () => {
+    renderPanel({ dataset: OLD_DATASET });
+    choose("descriptives");
+    expect(screen.queryByText("Only numeric columns can be used here.")).toBeNull();
+  });
+
   it("renders an option of each kind with its default", () => {
     renderPanel();
     choose("showcase");
@@ -282,6 +322,76 @@ describe("StatsPanel — the tool picker", () => {
     expect((screen.getByLabelText("Control") as HTMLInputElement).value).toBe("");
     const columns = screen.getByLabelText("Columns") as HTMLSelectElement;
     expect(columns.multiple).toBe(true);
+  });
+});
+
+describe("StatsPanel — the family filter", () => {
+  it("offers All and every family as toggles, the current choice pressed", () => {
+    renderPanel();
+    const all = screen.getByRole("button", { name: "All" });
+    expect(all.getAttribute("aria-pressed")).toBe("true");
+    for (const title of ["Summarise", "Showcase", "Sample size and power"]) {
+      expect(screen.getByRole("button", { name: title }).getAttribute("aria-pressed")).toBe(
+        "false",
+      );
+    }
+    fireEvent.click(screen.getByRole("button", { name: "Summarise" }));
+    expect(all.getAttribute("aria-pressed")).toBe("false");
+    expect(
+      screen.getByRole("button", { name: "Summarise" }).getAttribute("aria-pressed"),
+    ).toBe("true");
+  });
+
+  it("narrows the tool picker to the chosen family", () => {
+    renderPanel();
+    fireEvent.click(screen.getByRole("button", { name: "Showcase" }));
+    const tool = screen.getByLabelText("Tool") as HTMLSelectElement;
+    expect(Array.from(tool.options).map((option) => option.textContent)).toEqual([
+      "Choose a tool",
+      "Every option kind",
+      "Array options",
+    ]);
+  });
+
+  it("keeps the chosen tool while it stays visible and clears it when it does not", () => {
+    renderPanel();
+    choose("descriptives");
+    fireEvent.click(screen.getByRole("button", { name: "Summarise" }));
+    expect(screen.getByLabelText("Values")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Showcase" }));
+    expect(screen.queryByLabelText("Values")).toBeNull();
+    expect(screen.getByText("Choose a tool first.")).toBeTruthy();
+  });
+});
+
+describe("StatsPanel — what the run will use", () => {
+  it("says nothing before a tool is chosen", () => {
+    renderPanel();
+    expect(screen.queryByText(/^Using /)).toBeNull();
+  });
+
+  it("names the columns set so far and updates as the form fills", () => {
+    renderPanel();
+    choose("descriptives");
+    expect(screen.getByText("Using age.")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Values"), { target: { value: "bmi" } });
+    expect(screen.getByText("Using bmi.")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Groups"), { target: { value: "sex" } });
+    expect(screen.getByText("Using bmi and sex.")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Groups"), { target: { value: "" } });
+    expect(screen.getByText("Using bmi.")).toBeTruthy();
+  });
+
+  it("says nothing for a tool without column fields", () => {
+    renderPanel({ dataset: null });
+    choose("power");
+    expect(screen.queryByText(/^Using /)).toBeNull();
+  });
+
+  it("says nothing when a column tool has no dataset", () => {
+    renderPanel({ dataset: null });
+    choose("descriptives");
+    expect(screen.queryByText(/^Using /)).toBeNull();
   });
 });
 

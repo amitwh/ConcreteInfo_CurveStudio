@@ -5,8 +5,11 @@ built from the catalogue, never from a hard-coded list: the picker groups every 
 its family's title, and choosing one builds a control per request field by the field's kind
 — a combo of the dataset's number columns, a combo of all its columns for a group (blank
 when the group is optional), a check list for several columns (at most twenty), or an
-option's spin box, check box or combo by the option's schema, its default already set. The
-fields' descriptions are the controls' tool tips.
+option's spin box, check box or combo by the option's schema, its default already set. A
+column field's label is its plain question ("Which column holds the values to analyse?"),
+and each choice says what the column holds and what a group would split it into; the
+fields' descriptions are the controls' tool tips. Under the summary, a preview line names
+the columns the form currently holds, so a person can read the request back at a glance.
 
 The page computes nothing. Run submits :func:`stats_jobs.run_selected` to the runner the
 dock gives it (the analysis controller's) with exactly the names and options the form holds,
@@ -85,19 +88,68 @@ class _Control:
     read: Callable[[], Any]
 
 
-def numeric_columns(dataset: Dataset | None) -> list[str]:
-    """The dataset's number columns by dtype kind (the selection's own rule), in order."""
+@dataclass(frozen=True)
+class _ColumnProfile:
+    """What a column holds, as its choices describe it: its kind and its blank cells."""
+
+    kind: str
+    """``numeric`` or ``text``, by dtype kind (the selection's own rule)."""
+    missing: int
+    """How many cells are blank."""
+
+
+def column_profiles(dataset: Dataset | None) -> dict[str, _ColumnProfile]:
+    """Each column's kind and blank-cell count, read once when the form is rebuilt."""
     if dataset is None:
-        return []
+        return {}
     frame = dataset.table()
-    return [str(name) for name in frame.columns if str(frame[name].dtype.kind) in "ifu"]
+    profiles: dict[str, _ColumnProfile] = {}
+    for name in frame.columns:
+        series = frame[name]
+        kind = "numeric" if str(series.dtype.kind) in "ifu" else "text"
+        profiles[str(name)] = _ColumnProfile(kind=kind, missing=int(series.isna().sum()))
+    return profiles
 
 
-def all_columns(dataset: Dataset | None) -> list[str]:
-    """Every column of the dataset, in order (a group may be text)."""
+def group_level_counts(dataset: Dataset | None) -> dict[str, int]:
+    """How many distinct labels each column would give, by the dataset's own group rule."""
     if dataset is None:
-        return []
-    return [str(name) for name in dataset.table().columns]
+        return {}
+    from curvestudio.data import group_labels
+
+    frame = dataset.table()
+    active = dataset.active_mask()
+    return {
+        str(name): len(set(group_labels(frame[name].to_numpy(dtype=object)[active])[0].tolist()))
+        for name in frame.columns
+    }
+
+
+def _described_name(name: str, profile: _ColumnProfile) -> str:
+    """A column choice reads ``name — numeric``, with its blank cells when it has any."""
+    text = f"{name} — {profile.kind}"
+    if profile.missing:
+        text += f", {profile.missing} missing"
+    return text
+
+
+def _described_group(name: str, profile: _ColumnProfile, levels: int) -> str:
+    """A group choice also says how many groups the column splits the rows into."""
+    text = f"{name} — {profile.kind}"
+    if levels:
+        text += f" ({levels} group{'' if levels == 1 else 's'})"
+    if profile.missing:
+        text += f", {profile.missing} missing"
+    return text
+
+
+def _joined_names(names: list[str]) -> str:
+    """``a``, ``a and b``, ``a, b and c``: the columns as one person would read them."""
+    if len(names) == 1:
+        return names[0]
+    if len(names) == 2:
+        return f"{names[0]} and {names[1]}"
+    return f"{', '.join(names[:-1])} and {names[-1]}"
 
 
 def _option_schema(field: RequestField) -> tuple[Mapping[str, Any], bool]:
@@ -183,32 +235,38 @@ def _option_control(field: RequestField) -> tuple[QWidget, Callable[[], Any]]:
     return _text_control(core, default)
 
 
-def _control_for(field: RequestField, dataset: Dataset | None) -> tuple[QWidget, Callable[[], Any]]:
-    """The control a field's kind calls for, filled from the dataset's columns."""
+def _control_for(
+    field: RequestField,
+    profiles: Mapping[str, _ColumnProfile],
+    group_levels: Mapping[str, int],
+) -> tuple[QWidget, Callable[[], Any]]:
+    """The control a field's kind calls for, described from the dataset's columns."""
+    numeric = [name for name, profile in profiles.items() if profile.kind == "numeric"]
     if field.kind == "column":
         combo = QComboBox()
-        for name in numeric_columns(dataset):
-            combo.addItem(name, name)
+        for name in numeric:
+            combo.addItem(_described_name(name, profiles[name]), name)
         return combo, combo.currentData
     if field.kind == "group":
         combo = QComboBox()
         if not field.required:
             combo.addItem("", None)
-        for name in all_columns(dataset):
-            combo.addItem(name, name)
+        for name, profile in profiles.items():
+            combo.addItem(_described_group(name, profile, group_levels.get(name, 0)), name)
         return combo, combo.currentData
     if field.kind == "columns":
         listing = QListWidget()
         listing.setMaximumHeight(_CHECK_LIST_HEIGHT)
-        for name in numeric_columns(dataset)[:CHECKED_COLUMNS_MAX]:
-            item = QListWidgetItem(name)
+        for name in numeric[:CHECKED_COLUMNS_MAX]:
+            item = QListWidgetItem(_described_name(name, profiles[name]))
+            item.setData(Qt.ItemDataRole.UserRole, name)
             item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
             item.setCheckState(Qt.CheckState.Unchecked)
             listing.addItem(item)
 
         def read_columns() -> list[str] | None:
             chosen = [
-                listing.item(row).text()
+                str(listing.item(row).data(Qt.ItemDataRole.UserRole))
                 for row in range(listing.count())
                 if listing.item(row).checkState() == Qt.CheckState.Checked
             ]
@@ -259,6 +317,9 @@ class StatsView(QWidget):
         self.tool_summary = QLabel("")
         self.tool_summary.setObjectName("statsToolSummary")
         self.tool_summary.setWordWrap(True)
+        self.tool_preview = QLabel("")
+        self.tool_preview.setObjectName("statsToolPreview")
+        self.tool_preview.setAccessibleName("What this will do")
         self.run_button = QPushButton(RUN_TEXT)
         self.run_button.setObjectName("statsRunButton")
         self.status_label = QLabel("")
@@ -275,6 +336,7 @@ class StatsView(QWidget):
         form_layout.addWidget(QLabel("Tool"))
         form_layout.addWidget(self.tool_picker)
         form_layout.addWidget(self.tool_summary)
+        form_layout.addWidget(self.tool_preview)
         form_layout.addWidget(fields_host)
         form_layout.addWidget(self.run_button)
         form_layout.addWidget(self.status_label)
@@ -397,18 +459,22 @@ class StatsView(QWidget):
             self._fields.removeRow(0)  # also deletes the row's label and control
         info = self._info()
         dataset = self._selection.active_dataset()
+        profiles = column_profiles(dataset)
+        has_group = info is not None and any(field.kind == "group" for field in info.fields)
+        levels = group_level_counts(dataset) if has_group else {}
         if info is not None:
             data_fields = [field for field in info.fields if field.kind != "option"]
             option_fields = [field for field in info.fields if field.kind == "option"]
             if data_fields:
                 self._add_group_heading("Data")
             for field in data_fields:
-                self._add_field_row(field, dataset)
+                self._add_field_row(field, profiles, levels)
             if option_fields:
                 self._add_group_heading("Options")
             for field in option_fields:
-                self._add_field_row(field, dataset)
+                self._add_field_row(field, profiles, levels)
         self._update_tool_summary()
+        self.tool_preview.setText("")  # the tool changed: no choice has been made yet
         self._update_run_state()
 
     def _add_group_heading(self, title: str) -> None:
@@ -421,11 +487,24 @@ class StatsView(QWidget):
         heading.setContentsMargins(0, 6, 0, 0)
         self._fields.addRow(heading)
 
-    def _add_field_row(self, field: RequestField, dataset: Dataset | None) -> None:
-        widget, read = _control_for(field, dataset)
+    def _add_field_row(
+        self,
+        field: RequestField,
+        profiles: Mapping[str, _ColumnProfile],
+        group_levels: Mapping[str, int],
+    ) -> None:
+        widget, read = _control_for(field, profiles, group_levels)
         widget.setToolTip(field.description or "")
+        # The short label stays on the control for tests and assistive tools; the visible
+        # label is the plain question that tells a person what to choose.
+        widget.setAccessibleName(field.label)
         self._connect_choice(widget)
-        self._fields.addRow(field.label, widget)
+        text = field.label if field.kind == "option" else field.question or field.label
+        label = QLabel(text)
+        label.setObjectName("statsFieldLabel")
+        label.setWordWrap(True)
+        label.setBuddy(widget)
+        self._fields.addRow(label, widget)
         self._controls[field.name] = _Control(field, widget, read)
 
     def _update_tool_summary(self) -> None:
@@ -438,6 +517,22 @@ class StatsView(QWidget):
 
         family = dict(FAMILIES).get(info.family, info.family)
         self.tool_summary.setText(f"{family} · {info.title}\n{info.summary}")
+
+    def _update_preview(self) -> None:
+        """Name the columns the form currently holds, as one sentence, or say nothing."""
+        names: list[str] = []
+        for control in self._controls.values():
+            if control.field.kind == "option":
+                continue
+            value = control.read()
+            if value is None or value == []:
+                continue
+            if isinstance(value, list):
+                names.extend(str(name) for name in value)
+            else:
+                names.append(str(value))
+        unique = list(dict.fromkeys(names))
+        self.tool_preview.setText(f"Using {_joined_names(unique)}." if unique else "")
 
     def _connect_choice(self, widget: QWidget) -> None:
         if isinstance(widget, QComboBox):
@@ -500,6 +595,7 @@ class StatsView(QWidget):
 
     def _on_choice_changed(self, *_args: object) -> None:
         self._message = None
+        self._update_preview()
         self._update_run_state()
 
     def _on_dataset_changed(self) -> None:

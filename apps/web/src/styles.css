@@ -620,6 +620,36 @@ html[data-theme="dark"] .app-header {
   font-size: 0.9rem;
 }
 
+/* The statistics family filter: one toggle pill per family, the current one raised. */
+.tool-filter {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.tool-filter button {
+  padding: 0.28rem 0.7rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg);
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 550;
+  cursor: pointer;
+}
+
+.tool-filter button:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.tool-filter button[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent-weak);
+  color: var(--accent-dark);
+}
+
 .field-group-title {
   margin: 0.9rem 0 0.1rem;
   font-size: 0.78rem;
@@ -954,7 +984,7 @@ textarea {
 .workspace {
   flex: 1;
   display: grid;
-  grid-template-columns: minmax(12rem, 14rem) minmax(0, 1fr) minmax(16rem, 18rem);
+  grid-template-columns: minmax(12rem, 14rem) minmax(0, 1fr) minmax(var(--ws-side-min, 16rem), var(--ws-side-max, 18rem));
   gap: 0.8rem;
   padding: clamp(0.75rem, 1.2vw, 1.25rem);
   align-items: start;
@@ -963,7 +993,7 @@ textarea {
 
 @media (min-width: 1400px) {
   .workspace {
-    grid-template-columns: minmax(13rem, 15rem) minmax(0, 1fr) minmax(17rem, 20rem);
+    grid-template-columns: minmax(13rem, 15rem) minmax(0, 1fr) minmax(var(--ws-side-wide-min, 17rem), var(--ws-side-wide-max, 20rem));
   }
 }
 
@@ -1010,12 +1040,12 @@ textarea {
 
 /* Collapsed datasets rail: the chart takes the freed width. */
 .workspace--rail-collapsed {
-  grid-template-columns: auto minmax(0, 1fr) minmax(16rem, 18rem);
+  grid-template-columns: auto minmax(0, 1fr) minmax(var(--ws-side-min, 16rem), var(--ws-side-max, 18rem));
 }
 
 @media (min-width: 1400px) {
   .workspace--rail-collapsed {
-    grid-template-columns: auto minmax(0, 1fr) minmax(17rem, 20rem);
+    grid-template-columns: auto minmax(0, 1fr) minmax(var(--ws-side-wide-min, 17rem), var(--ws-side-wide-max, 20rem));
   }
 }
 
@@ -1029,6 +1059,16 @@ textarea {
   .workspace--rail-collapsed {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+/* Statistics asks whole questions of its fields, so in the three-column layouts the
+   analysis column gets ~360px instead of the fit panel's 16–20rem. The two- and
+   one-column layouts already hand the panel the full width, so they need no override. */
+.workspace--stats {
+  --ws-side-min: 21rem;
+  --ws-side-max: 23rem;
+  --ws-side-wide-min: 21rem;
+  --ws-side-wide-max: 23rem;
 }
 
 /* The whole-workspace empty state: everything but the datasets sidebar. */
@@ -1315,10 +1355,13 @@ textarea {
 .history {
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
-  padding: 0.35rem 0.45rem;
+  /* The row reads across: the result and its time on the left, a compact delete on the
+     right. It was a column, so the delete button stretched the whole width of the card. */
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.25rem 0.5rem;
+  padding: 0.3rem 0.35rem 0.3rem 0.5rem;
 }
 
 .dataset {
@@ -3469,7 +3512,14 @@ html[data-theme="dark"] .about-logo {
 
 /* ---- app footer (the slim ConcreteInfo attribution under the signed-in app) ---- */
 
+/* The slim footer stays in view while the page scrolls: sticky against the viewport
+   bottom, with the shell's opaque surface so content passing under it reads as behind a
+   bar. It keeps its flow space, so the last row of content ends above it at full scroll. */
 .app-footer {
+  position: sticky;
+  bottom: 0;
+  z-index: 19;
+  flex: none;
   display: flex;
   flex-wrap: wrap;
   align-items: center;

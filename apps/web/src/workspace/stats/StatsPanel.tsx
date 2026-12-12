@@ -159,33 +159,77 @@ function defaultsFor(tool: ToolInfo): Record<string, FieldValue> {
   return values;
 }
 
+/** One choice of a column picker: the name the request sends and the text a person reads. */
+interface ColumnOption {
+  name: string;
+  label: string;
+}
+
+type DatasetColumn = DatasetDetailOut["table_columns"][number];
+
+/** A column as its option reads: its kind, and how many cells are missing where any are. */
+function columnOption(column: DatasetColumn): ColumnOption {
+  const kind = column.kind === "number" ? "numeric" : "text";
+  const missing = column.n_missing > 0 ? `, ${column.n_missing} missing` : "";
+  return { name: column.name, label: `${column.name} — ${kind}${missing}` };
+}
+
 /** The columns a field may name, from the dataset's stored table. */
-function optionsFor(field: RequestField, dataset: DatasetDetailOut | null): string[] {
+function optionsFor(field: RequestField, dataset: DatasetDetailOut | null): ColumnOption[] {
   if (dataset === null) return [];
-  if (field.kind === "column") {
-    return dataset.table_columns.filter((column) => column.kind === "number").map((c) => c.name);
-  }
-  if (field.kind === "group") return dataset.table_columns.map((column) => column.name);
-  if (field.kind === "columns") {
-    return dataset.table_columns
-      .filter((column) => column.kind === "number")
-      .map((column) => column.name)
-      .slice(0, MAX_LISTED_COLUMNS);
-  }
-  return [];
+  if (field.kind === "group") return dataset.table_columns.map(columnOption);
+  if (field.kind !== "column" && field.kind !== "columns") return [];
+  const numeric = dataset.table_columns.filter((column) => column.kind === "number");
+  const listed = field.kind === "columns" ? numeric.slice(0, MAX_LISTED_COLUMNS) : numeric;
+  return listed.map(columnOption);
+}
+
+/** Whether a field's picker may name numeric columns only. */
+function numericOnly(field: RequestField): boolean {
+  return field.kind === "column" || field.kind === "columns";
+}
+
+/** Whether the dataset has a text column a numeric-only picker leaves out. */
+function hasTextColumns(dataset: DatasetDetailOut | null): boolean {
+  return dataset !== null && dataset.table_columns.some((column) => column.kind === "text");
 }
 
 /** A required column control starts on its first choice, so what it shows is what it sends. */
-function shownValue(field: RequestField, raw: FieldValue, options: string[]): FieldValue {
+function shownValue(field: RequestField, raw: FieldValue, options: ColumnOption[]): FieldValue {
   if (
     (field.kind === "column" || field.kind === "group") &&
     raw === "" &&
     field.required &&
     options.length > 0
   ) {
-    return options[0] as string;
+    return options[0]?.name ?? "";
   }
   return raw;
+}
+
+/** Names in a sentence: "y", "y and sex", "x, y and sex". */
+function sentenceList(names: string[]): string {
+  if (names.length < 2) return names.join("");
+  return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+}
+
+/** The columns the form would send, for the "Using …" line under the summary. It reads the
+ *  displayed value, so a required field's first choice counts before the person touches it. */
+function usedColumns(
+  tool: ToolInfo,
+  values: Record<string, FieldValue>,
+  dataset: DatasetDetailOut | null,
+): string[] {
+  const used: string[] = [];
+  for (const field of tool.fields) {
+    if (field.kind === "option") continue;
+    const value = valueOf(field, values, dataset);
+    const names = Array.isArray(value) ? value : value === "" ? [] : [String(value)];
+    for (const name of names) {
+      if (!used.includes(name)) used.push(name);
+    }
+  }
+  return used;
 }
 
 function valueOf(
@@ -298,10 +342,20 @@ export function StatsPanel({
 }: StatsPanelProps): ReactElement {
   const baseId = useId();
   const [toolName, setToolName] = useState("");
+  const [familyFilter, setFamilyFilter] = useState<string | null>(null);
   const [values, setValues] = useState<Record<string, FieldValue>>({});
 
   const tool = tools?.tools.find((entry) => entry.name === toolName) ?? null;
   const datasetKey = dataset?.id ?? null;
+  // The filter row lists the families that hold a tool; the picker then narrows to one.
+  const populatedFamilies =
+    tools?.families.filter(([key]) =>
+      tools.tools.some((entry) => entry.family === key),
+    ) ?? [];
+  const shownFamilies =
+    familyFilter === null
+      ? populatedFamilies
+      : populatedFamilies.filter(([key]) => key === familyFilter);
 
   // A new dataset's columns are not the old ones: clear every column choice, keep options.
   useEffect(() => {
@@ -322,6 +376,14 @@ export function StatsPanel({
     setValues(chosen === null ? {} : defaultsFor(chosen));
   };
 
+  /** Narrow the picker to one family; the chosen tool clears unless it stays visible. */
+  const chooseFamily = (key: string | null): void => {
+    setFamilyFilter(key);
+    if (key !== null && tool !== null && tool.family !== key) {
+      chooseTool("");
+    }
+  };
+
   const setField = (name: string, value: FieldValue): void => {
     setValues((current) => ({ ...current, [name]: value }));
   };
@@ -333,12 +395,16 @@ export function StatsPanel({
     const fieldId = `${baseId}-${field.name}`;
     const descId = `${fieldId}-desc`;
     const describedBy = field.description == null ? undefined : descId;
+    const columnChoice = field.kind !== "option";
     return (
       <div key={field.name} className="field">
-        <label htmlFor={fieldId}>{field.label}</label>
+        <label htmlFor={fieldId}>
+          {columnChoice ? (field.question ?? field.label) : field.label}
+        </label>
         {field.kind === "column" || field.kind === "group" ? (
           <select
             id={fieldId}
+            aria-label={field.label}
             aria-describedby={describedBy}
             value={String(value)}
             onChange={(event) => setField(field.name, event.target.value)}
@@ -346,9 +412,9 @@ export function StatsPanel({
             {field.kind === "group" && !field.required && (
               <option value="">Not grouped</option>
             )}
-            {options.map((name) => (
-              <option key={name} value={name}>
-                {name}
+            {options.map((option) => (
+              <option key={option.name} value={option.name}>
+                {option.label}
               </option>
             ))}
           </select>
@@ -356,6 +422,7 @@ export function StatsPanel({
           <select
             id={fieldId}
             multiple
+            aria-label={field.label}
             aria-describedby={describedBy}
             value={value as string[]}
             onChange={(event) =>
@@ -365,14 +432,17 @@ export function StatsPanel({
               )
             }
           >
-            {options.map((name) => (
-              <option key={name} value={name}>
-                {name}
+            {options.map((option) => (
+              <option key={option.name} value={option.name}>
+                {option.label}
               </option>
             ))}
           </select>
         ) : (
           renderOption(field, value, fieldId, describedBy, setField)
+        )}
+        {numericOnly(field) && hasTextColumns(dataset) && (
+          <p className="hint">Only numeric columns can be used here.</p>
         )}
         {field.description != null && (
           <p className="hint" id={descId}>
@@ -388,6 +458,7 @@ export function StatsPanel({
     tool === null
       ? null
       : (tools?.families.find(([key]) => key === tool.family)?.[1] ?? null);
+  const used = tool === null ? [] : usedColumns(tool, values, dataset);
 
   const blocked = tool === null || busy || reason !== null;
   const disabledReason =
@@ -410,6 +481,28 @@ export function StatsPanel({
       ) : (
         <>
           <div className="field">
+            <div className="tool-filter" role="group" aria-label="Filter tools by family">
+              <button
+                type="button"
+                aria-pressed={familyFilter === null}
+                onClick={() => chooseFamily(null)}
+              >
+                All
+              </button>
+              {populatedFamilies.map(([key, title]) => (
+                <button
+                  key={key}
+                  type="button"
+                  aria-pressed={familyFilter === key}
+                  onClick={() => chooseFamily(key)}
+                >
+                  {title}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="field">
             <label htmlFor={`${baseId}-tool`}>Tool</label>
             <select
               id={`${baseId}-tool`}
@@ -417,9 +510,8 @@ export function StatsPanel({
               onChange={(event) => chooseTool(event.target.value)}
             >
               <option value="">Choose a tool</option>
-              {tools.families.map(([key, title]) => {
+              {shownFamilies.map(([key, title]) => {
                 const familyTools = tools.tools.filter((entry) => entry.family === key);
-                if (familyTools.length === 0) return null;
                 return (
                   <optgroup key={key} label={title}>
                     {familyTools.map((entry) => (
@@ -434,12 +526,15 @@ export function StatsPanel({
           </div>
 
           {tool !== null && (
-            <div className="tool-summary" role="note">
-              <p className="tool-summary__family">
-                {familyTitle === null ? "Statistical tool" : familyTitle} · {tool.title}
-              </p>
-              <p className="tool-summary__text">{tool.summary}</p>
-            </div>
+            <>
+              <div className="tool-summary" role="note">
+                <p className="tool-summary__family">
+                  {familyTitle === null ? "Statistical tool" : familyTitle} · {tool.title}
+                </p>
+                <p className="tool-summary__text">{tool.summary}</p>
+              </div>
+              {used.length > 0 && <p className="hint">Using {sentenceList(used)}.</p>}
+            </>
           )}
 
           {dataFields.length > 0 && <p className="field-group-title">Data</p>}
@@ -462,7 +557,7 @@ export function StatsPanel({
               }}
               disabled={blocked}
             >
-              Run
+              Run the tool
             </button>
             {disabledReason != null && (
               <p className="hint" role="status">

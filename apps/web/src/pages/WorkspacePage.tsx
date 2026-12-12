@@ -690,7 +690,15 @@ export function WorkspacePage({
   })();
 
   return (
-    <div className={datasetsCollapsed ? "workspace workspace--rail-collapsed" : "workspace"}>
+    <div
+      className={[
+        "workspace",
+        datasetsCollapsed ? "workspace--rail-collapsed" : null,
+        mode === "stats" ? "workspace--stats" : null,
+      ]
+        .filter(Boolean)
+        .join(" ")}
+    >
       <DatasetsSidebar
         ref={sidebarActions}
         datasets={datasets}

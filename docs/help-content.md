@@ -364,12 +364,14 @@ its fields and press **Run**; the command line runs the same tools with
 `curvestudio stats --list` and `curvestudio stats <tool> <file> …`.
 
 Above the form, one line says what the chosen tool answers and which family it belongs to, so
-a tool can be judged before it runs. The controls are grouped under **Data** (the columns the
-tool reads) and **Options** (a confidence level, a post-hoc test, a number of bins, a flag).
-Each field is a **numeric column**, **several columns** (one to twenty, depending on the
-tool), a **group column** whose levels are the groups compared, or an **option**. The
-description under each field says what it expects. A required field left empty stops the run
-with its reason rather than guessing a column.
+a tool can be judged before it runs; a family filter narrows the tool list when the catalogue
+is long. The controls are grouped under **Data** (the columns the tool reads) and **Options**
+(a confidence level, a post-hoc test, a number of bins, a flag). Each column control asks a
+plain question — "Which column holds the values to analyse?" — and its list names every
+column's type and how many cells are missing, so the choice can be made without opening the
+table. A group column's list is labelled with its number of groups. The description under
+each field says what it expects, and a "What this will do" line names the choices so far. A
+required field left empty stops the run with its reason rather than guessing a column.
 
 **What a result holds.** Every tool returns the same shape of result, and the desktop and web
 apps show it in the same order:

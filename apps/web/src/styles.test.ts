@@ -54,6 +54,28 @@ describe("styles.css", () => {
     expect(block).toMatch(/content: attr\(data-label\)/);
   });
 
+  describe("the app chrome", () => {
+    it("keeps the header at the top and the slim footer at the viewport bottom", () => {
+      const header = /^\.app-header\s*\{([^}]*)\}/m.exec(css);
+      expect(header?.[1]).toMatch(/position:\s*sticky;/);
+      expect(header?.[1]).toMatch(/top:\s*0;/);
+
+      const footer = /^\.app-footer\s*\{([^}]*)\}/m.exec(css);
+      expect(footer, "styles.css must keep the slim .app-footer rule").not.toBeNull();
+      expect(footer?.[1]).toMatch(/position:\s*sticky;/);
+      expect(footer?.[1]).toMatch(/bottom:\s*0;/);
+      expect(footer?.[1]).toMatch(/z-index:\s*19;/);
+      expect(footer?.[1]).toMatch(/background:\s*var\(--surface\);/);
+    });
+
+    it("keeps the shell a full-height column, so a short page shows the footer without a scroll", () => {
+      const shell = /^\.app-shell\s*\{([^}]*)\}/m.exec(css);
+      expect(shell?.[1]).toMatch(/min-height:\s*100vh;/);
+      expect(shell?.[1]).toMatch(/display:\s*flex;/);
+      expect(shell?.[1]).toMatch(/flex-direction:\s*column;/);
+    });
+  });
+
   // -- item 15: the three widths the web is written and tested at --------------------------------
   // 1280 px sees the base rules; 768 px everything up to max-width 800/900; 360 px
   // everything down to max-width 480. Each test pins what keeps that surface whole at
@@ -84,9 +106,18 @@ describe("styles.css", () => {
   describe("the workspace layout", () => {
     it("at 1280: three columns with the results spanning all of them", () => {
       expect(css).toMatch(
-        /grid-template-columns: minmax\(12rem, 14rem\) minmax\(0, 1fr\) minmax\(16rem, 18rem\);/,
+        /grid-template-columns: minmax\(12rem, 14rem\) minmax\(0, 1fr\) minmax\(var\(--ws-side-min, 16rem\), var\(--ws-side-max, 18rem\)\);/,
       );
       expect(css).toMatch(/\.workspace__results\s*\{[^}]*grid-column: 1 \/ -1;/s);
+    });
+
+    it("gives the statistics side panel the wider column (~360px)", () => {
+      const stats = /^\.workspace--stats\s*\{([^}]*)\}/m.exec(css);
+      expect(stats, "styles.css must widen the side column for the statistics mode").not.toBeNull();
+      expect(stats?.[1]).toMatch(/--ws-side-min:\s*21rem;/);
+      expect(stats?.[1]).toMatch(/--ws-side-max:\s*23rem;/);
+      expect(stats?.[1]).toMatch(/--ws-side-wide-min:\s*21rem;/);
+      expect(stats?.[1]).toMatch(/--ws-side-wide-max:\s*23rem;/);
     });
 
     it("at 768: one column, the side panels below the main flow (max-width 800)", () => {

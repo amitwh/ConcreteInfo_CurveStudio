@@ -638,7 +638,7 @@ describe("WorkspacePage — statistics mode", () => {
     await selectDataset();
     fireEvent.change(screen.getByLabelText("Tool"), { target: { value: "descriptives" } });
     await flush();
-    fireEvent.click(screen.getByRole("button", { name: "Run" }));
+    fireEvent.click(screen.getByRole("button", { name: "Run the tool" }));
     await flush();
     await flush();
   }
@@ -651,6 +651,7 @@ describe("WorkspacePage — statistics mode", () => {
     const side = document.querySelector(".workspace__side");
     const results = document.querySelector(".workspace__results");
     const main = document.querySelector(".workspace__main");
+    expect(document.querySelector(".workspace")?.classList.contains("workspace--stats")).toBe(true);
     expect(side?.querySelector('[aria-label="Statistics"]')).not.toBeNull();
     expect(results?.textContent).toContain("Run a tool, or open a stored result");
     expect(main?.textContent).toContain("A chart appears here once a result has one");
@@ -663,6 +664,7 @@ describe("WorkspacePage — statistics mode", () => {
     fireEvent.click(screen.getByRole("button", { name: "Auto-fit" }));
     await flush();
     expect(screen.getByTestId("plot")).not.toBeNull();
+    expect(document.querySelector(".workspace")?.classList.contains("workspace--stats")).toBe(false);
   });
 
   it("keeps the stored results when the dataset already selected is clicked again", async () => {
@@ -701,7 +703,7 @@ describe("WorkspacePage — statistics mode", () => {
     statRunFails = new ApiError(422, "VALIDATION_ERROR", "the tool refused this request", {
       code: "TOO_MANY_ROWS",
     });
-    fireEvent.click(screen.getByRole("button", { name: "Run" }));
+    fireEvent.click(screen.getByRole("button", { name: "Run the tool" }));
     await flush();
     await flush();
 
@@ -720,7 +722,7 @@ describe("WorkspacePage — statistics mode", () => {
     statRunFails = new ApiError(413, "TOO_LARGE", "this dataset holds 250,000 rows", {
       code: "TOO_MANY_ROWS",
     });
-    fireEvent.click(screen.getByRole("button", { name: "Run" }));
+    fireEvent.click(screen.getByRole("button", { name: "Run the tool" }));
     await flush();
     await flush();
 

@@ -7,16 +7,20 @@ a synchronous ``JobRunner`` with ``run_selected`` monkeypatched, so the test see
 arguments the page sends and the result (or refusal) it shows, without a thread.
 """
 
+import pandas as pd
 import pytest
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
     QDoubleSpinBox,
+    QLabel,
     QListWidget,
     QSpinBox,
 )
 
+from curvestudio.data import Dataset
+from curvestudio.project import Project, ProjectDataset
 from curvestudio.tools import ToolError
 from curvestudio.tools.stats import FAMILIES, Counts, ScatterPlot, ToolResult, catalogue
 from curvestudio_desktop.controllers import stats_jobs
@@ -27,12 +31,35 @@ from curvestudio_desktop.views.stats_view import StatsView
 STATS_CSV = "x,y,group\n1,2.0,a\n2,4.1,a\n3,6.2,b\n4,7.9,b\n5,10.3,b\n"
 """Two numeric columns and one text column: the group combo holds what the column combo does not."""
 
+CREATED = "2026-11-17T10:00:00+05:30"
+
 
 @pytest.fixture()
 def selection(controller, write_file) -> SelectionController:
     selection = SelectionController()
     assert controller.import_dataset_file(write_file("stats.csv", STATS_CSV))
     selection.set_project(controller.project)
+    return selection
+
+
+@pytest.fixture()
+def missing_selection() -> SelectionController:
+    """A dataset with one blank cell in each number column (import refuses MISSING_VALUE)."""
+    frame = pd.DataFrame(
+        {
+            "x": [1.0, float("nan"), 3.0, 4.0, 5.0],
+            "y": [2.0, 4.1, float("nan"), 7.9, 10.3],
+            "group": ["a", "a", "b", "b", "b"],
+        }
+    )
+    dataset = Dataset("missing", frame)
+    project = Project(
+        name="Direct",
+        created_at=CREATED,
+        datasets=(ProjectDataset(id="missing", name="missing", dataset=dataset),),
+    )
+    selection = SelectionController()
+    selection.set_project(project)
     return selection
 
 
@@ -60,6 +87,11 @@ def make_result(
 
 def item_texts(combo: QComboBox) -> list[str]:
     return [combo.itemText(index) for index in range(combo.count())]
+
+
+def item_names(combo: QComboBox) -> list[object]:
+    """The column name each choice carries, which is what the run sends."""
+    return [combo.itemData(index) for index in range(combo.count())]
 
 
 class PausedRunner:
@@ -102,10 +134,10 @@ def test_choosing_a_tool_builds_one_control_per_field(view) -> None:
     assert view.select_tool("anova")
     values = view.field_widget("values")
     assert isinstance(values, QComboBox)
-    assert item_texts(values) == ["x", "y"]  # the number columns alone
+    assert item_names(values) == ["x", "y"]  # the number columns alone
     groups = view.field_widget("groups")
     assert isinstance(groups, QComboBox)
-    assert item_texts(groups) == ["x", "y", "group"]  # a group may be text
+    assert item_names(groups) == ["x", "y", "group"]  # a group may be text
     level = view.field_widget("level")
     assert isinstance(level, QDoubleSpinBox)
     assert level.value() == pytest.approx(0.95)  # the schema's default
@@ -144,11 +176,11 @@ def test_a_text_column_is_absent_from_a_column_combo_and_present_in_a_group_comb
     assert view.select_tool("descriptives")
     values = view.field_widget("values")
     assert isinstance(values, QComboBox)
-    assert "group" not in item_texts(values)
+    assert "group" not in item_names(values)
     groups = view.field_widget("groups")
     assert isinstance(groups, QComboBox)
     assert groups.itemData(0) is None  # the blank first item of an optional group
-    assert "group" in item_texts(groups)
+    assert "group" in item_names(groups)
 
 
 def test_run_is_disabled_with_a_reason_for_a_missing_required_choice(view) -> None:
@@ -288,11 +320,89 @@ def test_a_result_without_plots_hides_the_chooser(view, monkeypatch) -> None:
 
 
 def test_the_form_says_what_the_tool_answers(view) -> None:
-    from PySide6.QtWidgets import QLabel
-
     assert view.select_tool("descriptives")
     text = view.tool_summary.text()
     assert "Summarise · Descriptive statistics" in text
     assert "Summarises one numeric column" in text
     groups = [label.text() for label in view.findChildren(QLabel, "statsFieldGroup")]
     assert groups[:2] == ["Data", "Options"]
+
+
+def test_a_column_field_shows_its_question_and_keeps_the_short_label(view) -> None:
+    assert view.select_tool("descriptives")
+    values = view.field_widget("values")
+    assert values is not None
+    label = view._fields.labelForField(values)
+    assert isinstance(label, QLabel)
+    assert label.text() == "Which column holds the values to analyse?"
+    assert values.accessibleName() == "Values"  # the short label stays discoverable
+    # an option keeps its own short label; it has no question to show
+    level = view.field_widget("level")
+    label = view._fields.labelForField(level)
+    assert isinstance(label, QLabel)
+    assert label.text() == "Level"
+    assert level is not None and level.accessibleName() == "Level"
+
+
+def test_column_choices_say_what_the_column_holds(view) -> None:
+    assert view.select_tool("descriptives")
+    values = view.field_widget("values")
+    assert isinstance(values, QComboBox)
+    assert item_texts(values) == ["x — numeric", "y — numeric"]
+
+
+def test_a_column_choice_says_when_it_has_blank_cells(missing_selection, qtbot) -> None:
+    view = StatsView(missing_selection, jobs=JobRunner(sync=True))
+    view.fill_tools()
+    qtbot.addWidget(view)
+    assert view.select_tool("descriptives")
+    values = view.field_widget("values")
+    assert isinstance(values, QComboBox)
+    assert item_texts(values) == ["x — numeric, 1 missing", "y — numeric, 1 missing"]
+
+
+def test_group_choices_say_how_many_groups_they_make(view) -> None:
+    assert view.select_tool("descriptives")
+    groups = view.field_widget("groups")
+    assert isinstance(groups, QComboBox)
+    assert item_texts(groups) == [
+        "",
+        "x — numeric (5 groups)",
+        "y — numeric (5 groups)",
+        "group — text (2 groups)",
+    ]
+
+
+def test_several_column_choices_describe_each_column_and_still_send_its_name(view) -> None:
+    assert view.select_tool("regression")
+    predictors = view.field_widget("predictors")
+    assert isinstance(predictors, QListWidget)
+    texts = [predictors.item(row).text() for row in range(predictors.count())]
+    assert texts == ["x — numeric", "y — numeric"]
+    predictors.item(1).setCheckState(Qt.CheckState.Checked)
+    assert view.choices()["predictors"] == ["y"]
+
+
+def test_the_preview_names_the_chosen_columns_and_clears_on_a_tool_change(view) -> None:
+    assert view.select_tool("descriptives")
+    assert view.tool_preview.text() == ""  # a tool change starts the line empty
+    values = view.field_widget("values")
+    assert isinstance(values, QComboBox)
+    values.setCurrentIndex(values.findData("y"))
+    assert view.tool_preview.text() == "Using y."
+    groups = view.field_widget("groups")
+    assert isinstance(groups, QComboBox)
+    groups.setCurrentIndex(groups.findData("group"))
+    assert view.tool_preview.text() == "Using y and group."
+    assert view.select_tool("anova")
+    assert view.tool_preview.text() == ""
+
+
+def test_the_preview_names_several_chosen_columns_once_each(view) -> None:
+    assert view.select_tool("regression")
+    predictors = view.field_widget("predictors")
+    assert isinstance(predictors, QListWidget)
+    predictors.item(0).setCheckState(Qt.CheckState.Checked)
+    predictors.item(1).setCheckState(Qt.CheckState.Checked)
+    # the outcome defaults to x, so x appears from both fields and is named once
+    assert view.tool_preview.text() == "Using x and y."
