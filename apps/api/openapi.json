@@ -735,7 +735,7 @@
             "title": "Max Parameters"
           },
           "n_starts": {
-            "default": 3,
+            "default": 8,
             "maximum": 8.0,
             "minimum": 1.0,
             "title": "N Starts",
@@ -991,6 +991,7 @@
           "file": {
             "contentMediaType": "application/octet-stream",
             "description": "csv, tsv, txt, json or xlsx table",
+            "format": "binary",
             "title": "File",
             "type": "string"
           },
@@ -6724,6 +6725,10 @@
             "title": "Needs Data",
             "type": "boolean"
           },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          },
           "title": {
             "title": "Title",
             "type": "string"
@@ -6733,6 +6738,7 @@
           "name",
           "family",
           "title",
+          "summary",
           "needs_data",
           "max_rows",
           "fields"
@@ -10510,7 +10516,7 @@
     },
     "/api/v1/stats/results": {
       "get": {
-        "description": "The user's stored results, newest first; only one dataset's when ``dataset_id`` is given.",
+        "description": "The user's stored results, newest first; only one dataset's when ``dataset_id`` is given.\n\nThe listing reads the summary columns only — never the deferred result body — and is\nbounded, so a user with hundreds of stored results cannot make one request load them all.",
         "operationId": "list_results_api_v1_stats_results_get",
         "parameters": [
           {
@@ -10528,6 +10534,29 @@
                 }
               ],
               "title": "Dataset Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 200,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
             }
           }
         ],

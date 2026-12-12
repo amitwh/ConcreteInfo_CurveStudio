@@ -1200,6 +1200,9 @@ export interface paths {
         /**
          * List Results
          * @description The user's stored results, newest first; only one dataset's when ``dataset_id`` is given.
+         *
+         *     The listing reads the summary columns only — never the deferred result body — and is
+         *     bounded, so a user with hundreds of stored results cannot make one request load them all.
          */
         get: operations["list_results_api_v1_stats_results_get"];
         put?: never;
@@ -1624,7 +1627,7 @@ export interface components {
             max_parameters?: number | null;
             /**
              * N Starts
-             * @default 3
+             * @default 8
              */
             n_starts: number;
             /** @default best_overall */
@@ -1750,6 +1753,7 @@ export interface components {
         Body_create_dataset_api_v1_datasets_post: {
             /**
              * File
+             * Format: binary
              * @description csv, tsv, txt, json or xlsx table
              */
             file: string;
@@ -4068,6 +4072,8 @@ export interface components {
             name: string;
             /** Needs Data */
             needs_data: boolean;
+            /** Summary */
+            summary: string;
             /** Title */
             title: string;
         };
@@ -6321,6 +6327,8 @@ export interface operations {
         parameters: {
             query?: {
                 dataset_id?: string | null;
+                limit?: number;
+                offset?: number;
             };
             header?: never;
             path?: never;
