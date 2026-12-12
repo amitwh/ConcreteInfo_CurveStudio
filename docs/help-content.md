@@ -141,8 +141,16 @@ A project saved on one machine opens on another: it is a file on your computer, 
 | What | Formats |
 |---|---|
 | Fit report | `.json`, `.xlsx`, `.pdf`, `.csv` (the CSV export writes the three result tables) |
+| Statistics result | `.pdf` (**Export PDF** on the result; desktop and web) |
 | Auto-fit ranking | `.csv` |
 | Plot | `.png`, `.svg`, `.pdf` |
+
+The PDF reports share one standard layout: a brand rule under the header, every page's footer
+name the document number (`CS-YYYYMMDD-HHMMSS`, IST), when it was generated and **Page X of Y**,
+and the report closes with a disclaimer. The fit report prints the data points it was given, in
+fitting order, and a note when a long dataset is shortened (the CSV export carries every row).
+A statistics report prints the run's inputs, estimates, tests, assumption checks, warnings,
+tables, the plot as drawn, the interpretation, the methods fragment and the excluded rows.
 
 CSV cells that begin with `=`, `+`, `-` or `@` are neutralised so a spreadsheet cannot execute
 imported data as a formula.
@@ -389,6 +397,12 @@ apps show it in the same order:
 - **Counts and excluded rows** — how many rows were offered, used and excluded, with each
   excluded row's position and the reason it was left out (the web lists it under **Rows**).
   Nothing is dropped without being counted.
+
+**Exporting a result.** **Export PDF** above the result writes the standard report for that
+run — the inputs it was given, the estimates, tests, assumption checks, warnings, tables, the
+plot as drawn, the interpretation, the methods fragment and the excluded rows — with the same
+footer and disclaimer as the fit report. The web button is labelled **Export PDF** in the
+result panel; the desktop page has the same button above its result.
 
 **Reading a verdict.** The assumption cards use four words. **Pass**: nothing in the data
 contradicts the assumption at the usual level. **Caution**: evidence that would turn up by
