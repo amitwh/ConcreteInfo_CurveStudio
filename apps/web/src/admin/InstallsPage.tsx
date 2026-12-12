@@ -28,6 +28,13 @@ export function InstallsPage(): ReactElement {
         {(summary) => (
           <>
             <InstallTiles installs={summary} />
+            {summary.total === 0 && (
+              <p className="hint">
+                No install has been recorded here yet. Desktop builds released before
+                12 December 2026 reported to the older host; the first launch of a build
+                from this source records here.
+              </p>
+            )}
             <div className="admin-grid">
               {BREAKDOWNS.map((breakdown) => (
                 <section className="card" key={breakdown.title}>
