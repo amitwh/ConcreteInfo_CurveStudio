@@ -14,6 +14,23 @@ const pkg = JSON.parse(
 // serves the built SPA from CURVESTUDIO_WEB_DIST, so every request is same-origin.
 export default defineConfig({
   plugins: [react(), fontPreloadPlugin()],
+  // React, the router and TanStack Query change far less often than the app code around
+  // them. Splitting them into their own chunk keeps their hash (and the browser's copy)
+  // across deployments, so a visit after an update re-downloads the app code alone.
+  build: {
+    rollupOptions: {
+      output: {
+        advancedChunks: {
+          groups: [
+            {
+              name: "vendor",
+              test: /node_modules[\\/](react|react-dom|scheduler|react-router|react-router-dom|@tanstack)[\\/]/,
+            },
+          ],
+        },
+      },
+    },
+  },
   define: {
     __APP_VERSION__: JSON.stringify(pkg.version),
     // The module-built Plotly (lib/plotly-bundle.ts) pulls CJS source modules that read
