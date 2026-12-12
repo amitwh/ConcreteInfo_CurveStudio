@@ -5796,6 +5796,17 @@
             ],
             "title": "Option Schema"
           },
+          "question": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Question"
+          },
           "required": {
             "title": "Required",
             "type": "boolean"

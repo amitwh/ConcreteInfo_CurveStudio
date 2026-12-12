@@ -91,6 +91,8 @@ class RequestField(BaseModel):
     required: bool
     description: str | None
     option_schema: dict[str, Any] | None
+    question: str | None = None
+    """A plain question naming what to choose, for the column fields; ``None`` for options."""
 
 
 class ToolInfo(BaseModel):
@@ -132,6 +134,47 @@ FIELD_LABELS: dict[str, str] = {
     "rater_b": "Rater B",
 }
 """The labels of the field names that more than one tool shares."""
+
+FIELD_QUESTIONS: dict[str, str] = {
+    "values": "Which column holds the values to analyse?",
+    "a": "Which column holds the first set of values?",
+    "b": "Which column holds the second set of values?",
+    "differences": "Which column holds the paired differences?",
+    "group": "Which column says which group each row belongs to?",
+    "groups": "Which column says which group each row belongs to?",
+    "columns": "Which columns take part?",
+    "items": "Which columns are the items?",
+    "raters": "One column per rater \u2014 which columns are they?",
+    "outcome": "Which column is the outcome, the thing you are explaining?",
+    "predictors": "Which columns are the predictors?",
+    "measures": "Which columns are the repeated measurements, one per condition?",
+    "rows": "Which column labels the rows of the table?",
+    "factor_a": "Which column is the first factor?",
+    "factor_b": "Which column is the second factor?",
+    "before": "Which column holds the label before the change?",
+    "after": "Which column holds the label after the change?",
+    "method_a": "Which column holds the first method's readings?",
+    "method_b": "Which column holds the second method's readings?",
+    "rater_a": "Which column holds the first rater's labels?",
+    "rater_b": "Which column holds the second rater's labels?",
+    "score": "Which column holds the score?",
+    "score_a": "Which column holds the first score?",
+    "score_b": "Which column holds the second score?",
+    "time": "Which column holds the follow-up time?",
+    "event": "Which column marks whether the event happened?",
+    "subgroups": "Which column labels the subgroups, in order?",
+    "control": "Which columns should be held constant?",
+    "effects": "Which columns hold the studies' effect estimates?",
+    "standard_errors": "Which columns hold their standard errors?",
+    "labels": "Which column labels each study?",
+    "events_a": "Which column holds the event counts of the first group?",
+    "n_a": "Which column holds the first group's totals?",
+    "events_b": "Which column holds the event counts of the second group?",
+    "n_b": "Which column holds the second group's totals?",
+    "mediator": "Which column is the mediator, the one in between?",
+    "predictor": "Which column is the predictor, the one that starts the path?",
+}
+"""Plain questions for the column fields a person must choose; the forms show these."""
 
 ColumnReader = Callable[[str], Column]
 GroupReader = Callable[[str], GroupColumn]
@@ -267,6 +310,7 @@ class _Field:
             required=self.info.is_required(),
             description=self.info.description,
             option_schema=self.option_schema,
+            question=(FIELD_QUESTIONS.get(self.name) if self.kind != "option" else None),
         )
 
 

@@ -3701,6 +3701,8 @@ export interface components {
             option_schema: {
                 [key: string]: unknown;
             } | null;
+            /** Question */
+            question?: string | null;
             /** Required */
             required: boolean;
         };
