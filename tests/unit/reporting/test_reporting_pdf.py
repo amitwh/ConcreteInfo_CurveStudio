@@ -24,6 +24,7 @@ from curvestudio_reporting import fit_to_pdf
 from curvestudio_reporting.meta import TOOL_NAME
 from curvestudio_reporting.pdf_report import (
     _WIDTH,
+    DISCLAIMER_PARAGRAPH,
     DISCLAIMER_TEXT,
     WATERMARK_TEXT,
     _flowables,
@@ -257,6 +258,39 @@ def test_a_single_page_report_carries_the_watermark_and_disclaimer(
     assert text.count(DISCLAIMER_TEXT) == pages
 
 
+def test_every_page_carries_the_standard_footer(
+    poly_bundle: FitBundleFactory, tmp_path: Path, uncompressed: None
+) -> None:
+    data = make_pdf(poly_bundle(), tmp_path)
+    pages = len(re.findall(rb"/Type\s*/Page\b", data))
+    text = norm(pdf_text(data))
+    assert text.count("ConcreteInfo · CS-") == pages, "identity on every page"
+    for number in range(1, pages + 1):
+        assert f"Page {number} of {pages}" in text
+    assert re.search(r"Generated \d{2}/\d{2}/\d{4} \d{2}:\d{2} IST", text)
+
+
+def test_the_report_lists_the_data_points_it_was_given(
+    poly_bundle: FitBundleFactory, tmp_path: Path, uncompressed: None
+) -> None:
+    bundle = poly_bundle()
+    text = norm(pdf_text(make_pdf(bundle, tmp_path)))
+    assert "Data points" in text
+    assert f"The {len(bundle.data.x)} input row(s) for" in text
+    assert repr(bundle.data.x[0]) in text, "the entered values are printed at full precision"
+    assert repr(bundle.data.y[0]) in text
+
+
+def test_the_report_ends_with_the_disclaimer(
+    poly_bundle: FitBundleFactory, tmp_path: Path, uncompressed: None
+) -> None:
+    bundle = poly_bundle()
+    flowables = _flowables(bundle)
+    assert isinstance(flowables[-1], Paragraph)
+    assert flowables[-1].text == DISCLAIMER_PARAGRAPH
+    assert "does not certify compliance" in norm(pdf_text(make_pdf(bundle, tmp_path)))
+
+
 def test_every_table_has_a_width_per_column_and_fits_the_frame(
     poly_bundle: FitBundleFactory,
     non_converged_bundle: FitBundle,
@@ -410,7 +444,7 @@ FLAGGED = (Verdict.CAUTION, Verdict.FAIL)
 EQUATION_AND_TABLES = ["Model equation", "Parameters", "Statistics"]
 """A report's headings when neither the methods text nor the audit is given."""
 
-FIGURES_ON = ["Figures", "Assumptions and limitations"]
+FIGURES_ON = ["Figures", "Data points", "Assumptions and limitations", "Disclaimer"]
 """The headings that close a converged fit's report: the figure page, then the last section."""
 
 WITH_BOTH = [
@@ -445,7 +479,9 @@ def test_without_audit_or_methods_the_report_has_the_sections_it_always_had(
     assert _headings(_flowables(poly_bundle())) == [*EQUATION_AND_TABLES, *FIGURES_ON]
     assert _headings(_flowables(non_converged_bundle)) == [
         *EQUATION_AND_TABLES,
+        "Data points",
         "Assumptions and limitations",
+        "Disclaimer",
     ]
 
 
@@ -545,7 +581,9 @@ def test_a_fit_that_did_not_converge_keeps_the_banner_and_prints_no_audit_line(
     assert "FIT DID NOT CONVERGE" in text
     assert _headings(_flowables(bundle, audit=audit)) == [
         *EQUATION_AND_TABLES,
+        "Data points",
         "Assumptions and limitations",
+        "Disclaimer",
     ]
     assert audit.summary not in text and audit.methods_fragment not in text
     assert b"/Subtype /Image" not in data, "the banner still stands in for the fit"

@@ -27,8 +27,10 @@ covered either.
 
 import io
 from collections.abc import Callable, Sequence
+from datetime import datetime
+from functools import partial
 from pathlib import Path
-from typing import BinaryIO
+from typing import Any, BinaryIO
 from xml.sax.saxutils import escape
 
 import matplotlib
@@ -84,6 +86,27 @@ _MARGIN = 0.7 * inch
 _WIDTH = A4[0] - 2 * _MARGIN
 _MAX_CELL_CHARS = 200
 """Display maximum for one table cell; longer text is cut and ends in an ellipsis."""
+_MAX_DATA_ROWS = 200
+"""Data rows printed in full; beyond this the first and last halves are shown."""
+_DATA_HEAD_ROWS = 100
+_DATA_TAIL_ROWS = 100
+
+#: The report's closing disclaimer. It stands at the end of the document, after every
+#: number, and is the app's own wording (the footer carries the one-line version). The
+#: web report duplicates this text by design, like the watermark: the two bundles never
+#: import one another.
+DISCLAIMER_PARAGRAPH = (
+    "This report records a curve fit performed on the data supplied to CurveStudio. It "
+    "describes how well the fitted equation agrees with that sample; it does not certify "
+    "compliance with any code, standard, specification or contract, and it is not "
+    "engineering, scientific, medical, regulatory or financial advice. Parameters and their "
+    "uncertainties are estimates under the stated assumptions, and every test carries its own "
+    "limitations. Results depend on the data, the model form chosen and the range fitted; "
+    "predictions outside the observed range are extrapolation and rest on the model alone. "
+    "The report does not re-fit or re-verify anything — every number is carried over from the "
+    "recorded fit result. Verify results independently before they are relied on in a design, "
+    "test report, publication or decision."
+)
 
 #: The faint diagonal brand watermark on every page. ``curvestudio_plotting`` carries the
 #: same literal separately: the import contracts forbid plotting importing reporting, so
@@ -102,9 +125,13 @@ _FOOTER_ALPHA = 0.75
 _FOOTER_GREY = colors.HexColor("#666666")
 _BYLINE_FONT_SIZE = 8.5
 _BYLINE_LEADING = 10.5
-#: The footer baseline, 18 pt (~6.4 mm) above the page bottom: below the 0.7 in content
-#: margin, so the disclaimer can never collide with body text or a figure.
-_FOOTER_Y = 18.0
+#: The standard footer's three baselines, in points above the page bottom: the identity
+#: and page count sit on one line under a brand rule, the disclaimer under both. All are
+#: below the content's 0.7 in bottom margin, so nothing can collide with body text.
+_FOOTER_RULE_Y = 33.0
+_FOOTER_LINE_Y = 24.5
+_FOOTER_Y = 15.0
+_FOOTER_RULE_WIDTH = 1.2
 
 
 def _register_unicode_fonts() -> tuple[str, str]:
@@ -133,10 +160,12 @@ _BODY_FONT, _BOLD_FONT = _register_unicode_fonts()
 
 
 def _decorate_page(canvas: Canvas, _doc: SimpleDocTemplate) -> None:
-    """Paint one page's faint diagonal watermark and footer disclaimer.
+    """Paint one page's faint diagonal watermark.
 
     ReportLab calls this at page start (``onFirstPage``/``onLaterPages``), so the
-    watermark is painted underneath the flowables rather than over the text.
+    watermark is painted underneath the flowables rather than over the text. The footer
+    is not painted here: it needs the total page count, which only exists once the
+    document has finished (see :class:`_ReportCanvas`).
     """
     canvas.saveState()
     # the big diagonal brand mark, centred on the page, behind the content
@@ -147,13 +176,65 @@ def _decorate_page(canvas: Canvas, _doc: SimpleDocTemplate) -> None:
     canvas.setFont(_BOLD_FONT, _WATERMARK_FONT_SIZE)
     canvas.drawCentredString(0, 0, WATERMARK_TEXT)
     canvas.restoreState()
-    # the disclaimer sits in the bottom margin, under every page's content
-    canvas.saveState()
-    canvas.setFillColor(_FOOTER_GREY)
-    canvas.setFillAlpha(_FOOTER_ALPHA)
-    canvas.setFont(_BODY_FONT, _FOOTER_FONT_SIZE)
-    canvas.drawCentredString(A4[0] / 2, _FOOTER_Y, DISCLAIMER_TEXT)
-    canvas.restoreState()
+
+
+#: The brand rule over the footer, matching the product's primary colour.
+_BRAND_RED = colors.HexColor("#e5461f")
+
+
+class _ReportCanvas(Canvas):  # type: ignore[misc]  # reportlab ships no type information
+    """The document canvas that paints the standard footer on every page.
+
+    ``Page X of Y`` cannot be drawn while a page is being laid out: the total is only
+    known at ``save``. The states of the finished pages are kept, and each one is
+    replayed with its footer before the page is written — the standard ReportLab recipe.
+    """
+
+    def __init__(self, *args: Any, footer: tuple[str, str], **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self._footer_identity, self._footer_generated = footer
+        self._saved_page_states: list[dict[str, Any]] = []
+
+    def showPage(self) -> None:
+        self._saved_page_states.append(dict(self.__dict__))
+        self._startPage()
+
+    def save(self) -> None:
+        total = len(self._saved_page_states)
+        for state in self._saved_page_states:
+            self.__dict__.update(state)
+            self._draw_footer(total)
+            super().showPage()
+        super().save()
+
+    def _draw_footer(self, total: int) -> None:
+        self.saveState()
+        self.setStrokeColor(_BRAND_RED)
+        self.setLineWidth(_FOOTER_RULE_WIDTH)
+        self.line(_MARGIN, _FOOTER_RULE_Y, A4[0] - _MARGIN, _FOOTER_RULE_Y)
+        self.setFillColor(_FOOTER_GREY)
+        self.setFont(_BODY_FONT, _FOOTER_FONT_SIZE)
+        self.drawString(
+            _MARGIN,
+            _FOOTER_LINE_Y,
+            f"ConcreteInfo · {self._footer_identity} · Generated {self._footer_generated} IST",
+        )
+        page = int(getattr(self, "_pageNumber", 0))
+        self.drawRightString(A4[0] - _MARGIN, _FOOTER_LINE_Y, f"Page {page} of {total}")
+        self.setFillAlpha(_FOOTER_ALPHA)
+        self.setFont(_BODY_FONT, _FOOTER_FONT_SIZE - 0.5)
+        self.drawCentredString(A4[0] / 2, _FOOTER_Y, DISCLAIMER_TEXT)
+        self.restoreState()
+
+
+def _ist_display(iso_timestamp: str) -> str:
+    """An ISO 8601 IST timestamp as ``DD/MM/YYYY HH:MM`` — the report's display form."""
+    return datetime.fromisoformat(iso_timestamp).strftime("%d/%m/%Y %H:%M")
+
+
+def _report_number(iso_timestamp: str) -> str:
+    """The document number every page's footer carries: ``CS-YYYYMMDD-HHMMSS`` in IST."""
+    return f"CS-{datetime.fromisoformat(iso_timestamp).strftime('%Y%m%d-%H%M%S')}"
 
 
 def fit_to_pdf(
@@ -184,6 +265,8 @@ def fit_to_pdf(
     its red banner already says it.
     """
     shown = byline_text(byline)
+    generated = generated_at()
+    report_no = _report_number(generated)
     filename: str | BinaryIO = str(target) if isinstance(target, Path) else target
     document = SimpleDocTemplate(
         filename,
@@ -192,7 +275,7 @@ def fit_to_pdf(
         rightMargin=_MARGIN,
         topMargin=_MARGIN,
         bottomMargin=_MARGIN,
-        title="CurveStudio fit report",
+        title=f"CurveStudio fit report {report_no}",
         author=TOOL_NAME if shown is None else shown,
         # read at call time so a caller can flip rl_config.pageCompression
         pageCompression=rl_config.pageCompression,
@@ -200,9 +283,10 @@ def fit_to_pdf(
     # reportlab 5 builds one page template per callback; passing them to build() is the
     # supported hook (the constructor ignores unknown keyword arguments such as these)
     document.build(
-        _flowables(bundle, shown, audit=audit, methods=methods),
+        _flowables(bundle, shown, generated=generated, audit=audit, methods=methods),
         onFirstPage=_decorate_page,
         onLaterPages=_decorate_page,
+        canvasmaker=partial(_ReportCanvas, footer=(report_no, _ist_display(generated))),
     )
 
 
@@ -210,6 +294,7 @@ def _flowables(
     bundle: FitBundle,
     byline: str | None = None,
     *,
+    generated: str | None = None,
     audit: FitAudit | None = None,
     methods: MethodsText | None = None,
 ) -> list[Flowable]:
@@ -251,7 +336,7 @@ def _flowables(
     if (note := subsampled_note(bundle.data)) is not None:
         observations = f"{observations} — {note}"
     identification = [
-        ["generated_at", generated_at()],
+        ["generated_at", generated if generated is not None else generated_at()],
         ["tool", f"{TOOL_NAME} ({versions})"],
         ["x column", bundle.data.x_name],
         ["y column", bundle.data.y_name],
@@ -302,6 +387,8 @@ def _flowables(
             _figure_paragraph(bundle, residual_figure),
         ]
 
+    story += _data_points_section(styles, bundle)
+
     convention = convention_of(bundle)
     if convention is not None:
         convention_text = convention
@@ -324,7 +411,69 @@ def _flowables(
     if diagnostics_notes:
         story.append(Spacer(1, 8))
         story.append(Paragraph(escape(diagnostics_notes), styles["BodyText"]))
+    story += [
+        Spacer(1, 14),
+        Paragraph("Disclaimer", styles["Heading2"]),
+        Spacer(1, 4),
+        Paragraph(escape(DISCLAIMER_PARAGRAPH), styles["BodyText"]),
+    ]
     return story
+
+
+def _short_name(name: str) -> str:
+    """A column name for prose: at most 60 characters, ending in an ellipsis if cut."""
+    return name if len(name) <= 60 else f"{name[:59]}…"
+
+
+def _data_points_section(styles: StyleSheet1, bundle: FitBundle) -> list[Flowable]:
+    """The data appendix: the rows the fit was given, in fitting order.
+
+    A long dataset prints its first and last hundred rows with a count of those omitted;
+    the full set is what the report's CSV export carries.
+    """
+    data = bundle.data
+    total = len(data.x)
+    header = [data.x_name, data.y_name]
+    if data.weights is not None:
+        header.append("weight")
+
+    def row(index: int) -> list[str]:
+        values = [repr(data.x[index]), repr(data.y[index])]
+        if data.weights is not None:
+            values.append(repr(data.weights[index]))
+        return values
+
+    rows = [header]
+    omitted = 0
+    if total <= _MAX_DATA_ROWS:
+        rows += [row(index) for index in range(total)]
+    else:
+        omitted = total - _DATA_HEAD_ROWS - _DATA_TAIL_ROWS
+        rows += [row(index) for index in range(_DATA_HEAD_ROWS)]
+        rows.append(["…", f"{omitted} rows omitted …"] + ([] if len(header) == 2 else ["…"]))
+        rows += [row(index) for index in range(total - _DATA_TAIL_ROWS, total)]
+
+    intro = (
+        f"The {total} input row(s) for {_short_name(data.x_name)} → "
+        f"{_short_name(data.y_name)}, in the order fitted."
+    )
+    if (note := subsampled_note(data)) is not None:
+        intro += f" {note} The stored sample is for plotting; {data.n_total} rows were fitted."
+    if omitted:
+        intro += (
+            f" {omitted} row(s) are not printed here; export the report's CSV for the full set."
+        )
+    widths = [
+        fraction * _WIDTH for fraction in ((0.40, 0.40, 0.20) if len(header) == 3 else (0.5, 0.5))
+    ]
+    return [
+        PageBreak(),
+        Paragraph("Data points", styles["Heading2"]),
+        Spacer(1, 4),
+        Paragraph(escape(intro), styles["BodyText"]),
+        Spacer(1, 6),
+        _data_table(rows, widths),
+    ]
 
 
 def _methods_section(
