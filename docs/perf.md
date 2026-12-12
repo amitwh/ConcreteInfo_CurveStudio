@@ -909,3 +909,26 @@ worker, not three, and on Windows none at launch.
   the old exponential-only check could not.
 - The install record is sent five seconds after a window appears instead of on the next
   event-loop turn.
+
+## 2026-12-13 — a vendor chunk: the entry stops re-downloading React on every deploy
+
+`apps/web/vite.config.ts` splits React, the router and TanStack Query into one `vendor`
+chunk (Rolldown `advancedChunks`), so the entry chunk holds only the app's own code. The
+vendor file's name does not change when app code does, and the server sends
+`cache-control: public, max-age=31536000, immutable`, so a returning visit after a
+deployment re-downloads the entry alone.
+
+Measured with `node /home/amith/tmp/cs-verify/perf/bundles.mjs apps/web/dist`, build of
+this date (vite 8.4.2, rolldown), raw / gzip:
+
+| Asset | Before | After |
+| --- | ---: | ---: |
+| `assets/index-*.js` (entry) | 397,364 / 128,197 | 113,213 / 34,956 |
+| `assets/vendor-*.js` | — | 324,416 / 100,494 |
+| first visit, total JS | 128,197 | 135,450 (+7.3 KB, +5.7 %) |
+| a returning visit after a deploy (entry only) | 128,197 | 34,956 (−72.7 %) |
+
+The first visit pays the chunk-boundary overhead; every visit after a deployment saves
+the vendor bytes. The public-page JS budget (≤100 KB gzip) is unchanged in kind: it was
+already over before this change (route split, 25/11/2026) and the vendor chunk makes the
+overrun explicit at 135 KB.
