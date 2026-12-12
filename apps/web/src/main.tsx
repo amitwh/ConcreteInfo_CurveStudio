@@ -57,6 +57,12 @@ createRoot(root).render(
   </StrictMode>,
 );
 
+// A tab opened before a deployment holds the old index, whose lazy chunks the new
+// build has replaced: the next `import()` fails with "Failed to fetch dynamically
+// imported module". Reload onto the new document instead of showing that error. This
+// does not need a service worker, so it is installed whatever the browser supports.
+if (import.meta.env.PROD) installPreloadRecovery(window);
+
 // The installable app: register the shell service worker in production builds only, so
 // development is never served from a cache. The worker itself is network-first for
 // navigations and never touches /api.
@@ -69,11 +75,6 @@ if (import.meta.env.PROD && "serviceWorker" in navigator) {
     reloaded = true;
     window.location.reload();
   });
-
-  // A tab opened before a deployment holds the old index, whose lazy chunks the new
-  // build has replaced: the next `import()` fails with "Failed to fetch dynamically
-  // imported module". Reload onto the new document instead of showing that error.
-  installPreloadRecovery(window);
 
   window.addEventListener("load", () => {
     void navigator.serviceWorker.register("/sw.js").catch(() => {
