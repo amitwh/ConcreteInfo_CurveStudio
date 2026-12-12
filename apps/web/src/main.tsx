@@ -60,6 +60,14 @@ createRoot(root).render(
 // development is never served from a cache. The worker itself is network-first for
 // navigations and never touches /api.
 if (import.meta.env.PROD && "serviceWorker" in navigator) {
+  // A new deployment replaces the worker behind the open page: reload once, so the tab
+  // never mixes a new document with chunks (or a form) from the build before it.
+  let reloaded = false;
+  navigator.serviceWorker.addEventListener("controllerchange", () => {
+    if (reloaded) return;
+    reloaded = true;
+    window.location.reload();
+  });
   window.addEventListener("load", () => {
     void navigator.serviceWorker.register("/sw.js").catch(() => {
       // A blocked registration (private mode, an old browser) leaves the app fully usable.

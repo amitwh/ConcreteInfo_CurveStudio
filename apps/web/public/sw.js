@@ -8,7 +8,7 @@
  * error from the app.
  */
 
-const CACHE = "curvestudio-shell-v1";
+const CACHE = "curvestudio-shell-v2";
 const SHELL = ["/", "/manifest.webmanifest", "/favicon-32.png", "/icon-192.png"];
 
 self.addEventListener("install", (event) => {
@@ -38,8 +38,11 @@ self.addEventListener("fetch", (event) => {
   if (url.pathname === "/sw.js") return;
 
   if (request.mode === "navigate") {
+    // Bypass the HTTP cache for the document: a deployment must be seen on the next
+    // navigation, not whenever the browser decides the HTML is old enough. The cached
+    // shell is only the offline fallback.
     event.respondWith(
-      fetch(request).catch(() => caches.match("/")),
+      fetch(new Request(request, { cache: "no-store" })).catch(() => caches.match("/")),
     );
     return;
   }
