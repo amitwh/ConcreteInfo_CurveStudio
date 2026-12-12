@@ -1,14 +1,13 @@
 /**
- * The options disclosure's layout contract: opening it must never move the layout
- * around it (the open content is an out-of-flow, height-capped, internally scrolled
- * dropdown panel) and must not scroll the page or move focus off the toggle.
+ * The Auto-fit options in the side rail: a compact form, always visible, that changes
+ * the next run's configuration. The fields are grouped (families, exhaustive, a
+ * two-column grid of numbers), so the rail reads as one panel rather than a long stack.
  */
 
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { render, screen } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { ModelInfo } from "../../api/client";
 import { DEFAULT_AUTOFIT_OPTIONS } from "./useAutofit";
@@ -34,78 +33,74 @@ const MODELS: ModelInfo[] = [
     assumptions: "",
     is_family: false,
   },
+  {
+    id: "poly",
+    name: "Polynomial",
+    category: "polynomial",
+    equation: "y = b0 + b1*x",
+    latex: "",
+    parameters: [],
+    variables: ["x"],
+    references: [],
+    assumptions: "",
+    is_family: true,
+  },
 ];
 
-function renderOptions(): void {
-  render(
-    <AutofitOptions
-      models={MODELS}
-      options={DEFAULT_AUTOFIT_OPTIONS}
-      onChange={() => {}}
-    />,
-  );
+function renderOptions(onChange = vi.fn()): ReturnType<typeof vi.fn> {
+  render(<AutofitOptions models={MODELS} options={DEFAULT_AUTOFIT_OPTIONS} onChange={onChange} />);
+  return onChange;
 }
 
 describe("AutofitOptions", () => {
-  it("toggling open does not scroll the page or move focus off the summary", async () => {
-    // jsdom has no scrollIntoView; a browser-shaped no-op lets the spy prove the
-    // toggle path never calls it.
-    if (typeof Element.prototype.scrollIntoView !== "function") {
-      Object.defineProperty(Element.prototype, "scrollIntoView", {
-        value: () => {},
-        writable: true,
-        configurable: true,
-      });
-    }
-    const user = userEvent.setup();
+  it("shows every option directly, without a disclosure to open", () => {
     renderOptions();
-    const summary = screen.getByText("Options").closest("summary") as HTMLElement;
-    const scroller = document.documentElement;
-    scroller.scrollTop = 120;
-
-    const scrollIntoView = vi.spyOn(Element.prototype, "scrollIntoView");
-    const windowScroll = vi.spyOn(window, "scroll");
-    const windowScrollTo = vi.spyOn(window, "scrollTo");
-
-    await user.click(summary);
-
-    expect(scrollIntoView).not.toHaveBeenCalled();
-    expect(windowScroll).not.toHaveBeenCalled();
-    expect(windowScrollTo).not.toHaveBeenCalled();
-    expect(scroller.scrollTop).toBe(120);
-    expect(document.activeElement).toBe(summary);
+    expect(document.querySelector("details")).toBeNull();
+    expect(screen.getByText("Model families")).toBeTruthy();
+    expect(screen.getByText("Exponential")).toBeTruthy();
+    expect(screen.getByText("polynomial")).toBeTruthy();
+    expect(screen.getByLabelText(/Max parameters/)).toBeTruthy();
+    expect(screen.getByLabelText(/Multistarts/)).toBeTruthy();
+    expect(screen.getByLabelText(/CV folds/)).toBeTruthy();
+    expect(screen.getByLabelText("Seed")).toBeTruthy();
   });
 
-  it("keeps every option inside one wrapper, the details' only other child", () => {
-    renderOptions();
-    const details = document.querySelector("details.autofit-options") as HTMLDetailsElement;
-    const children = Array.from(details.children);
-    expect(children).toHaveLength(2);
-    expect(children[0]?.tagName).toBe("SUMMARY");
-    const body = children[1] as HTMLElement;
-    expect(body.className).toBe("autofit-options__body");
-    // Everything the disclosure reveals lives in the wrapper the stylesheet bounds.
-    expect(body.querySelector("fieldset")).not.toBeNull();
-    expect(screen.getByLabelText(/Max parameters/).closest("div")?.parentElement).toBe(body);
-    expect(screen.getByLabelText("Seed").closest("div")?.parentElement).toBe(body);
+  it("sends a family into and out of the run's family list", () => {
+    const onChange = renderOptions();
+    const exponential = screen.getByRole("checkbox", { name: "Exponential" });
+    fireEvent.click(exponential);
+    expect(onChange).toHaveBeenLastCalledWith({
+      ...DEFAULT_AUTOFIT_OPTIONS,
+      families: ["Exponential"],
+    });
   });
 
-  it("the stylesheet renders the open content as a height-capped scrollable overlay", () => {
-    // jsdom computes no layout and its CSS parser gives up on the full sheet, so the
-    // bounding rules are matched textually: out of flow (the section container's height
-    // cannot change on toggle), with a max-height and its own vertical scroll.
+  it("sends each number option under its own key", () => {
+    const onChange = renderOptions();
+    fireEvent.change(screen.getByLabelText(/Max parameters/), { target: { value: "6" } });
+    expect(onChange).toHaveBeenLastCalledWith({
+      ...DEFAULT_AUTOFIT_OPTIONS,
+      maxParameters: "6",
+    });
+    fireEvent.change(screen.getByLabelText(/Multistarts/), { target: { value: "5" } });
+    expect(onChange).toHaveBeenLastCalledWith({ ...DEFAULT_AUTOFIT_OPTIONS, nStarts: 5 });
+    fireEvent.change(screen.getByLabelText(/CV folds/), { target: { value: "10" } });
+    expect(onChange).toHaveBeenLastCalledWith({ ...DEFAULT_AUTOFIT_OPTIONS, cvFolds: 10 });
+    fireEvent.change(screen.getByLabelText("Seed"), { target: { value: "42" } });
+    expect(onChange).toHaveBeenLastCalledWith({ ...DEFAULT_AUTOFIT_OPTIONS, seed: "42" });
+  });
+
+  it("lays the numbers out two by two and caps the family list", () => {
     const ruleBody = (selector: string): string => {
       const start = STYLES_CSS.indexOf(`${selector} {`);
       if (start === -1) return "";
       const open = STYLES_CSS.indexOf("{", start);
       return STYLES_CSS.slice(open + 1, STYLES_CSS.indexOf("}", open));
     };
-
-    const body = ruleBody(".autofit-options__body");
-    expect(body).toContain("position: absolute");
-    expect(body).toContain("max-height:");
-    expect(body).toContain("overflow-y: auto");
-
-    expect(ruleBody(".autofit-options")).toContain("position: relative");
+    expect(ruleBody(".autofit-options__grid")).toContain("grid-template-columns: 1fr 1fr");
+    const families = ruleBody(".autofit-options__families");
+    expect(families).toContain("max-height:");
+    expect(families).toContain("overflow-y: auto");
+    expect(ruleBody(".autofit-options")).toContain("display: flex");
   });
 });

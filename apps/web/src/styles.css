@@ -2565,33 +2565,50 @@ th[aria-sort="descending"] .th-sort__caret {
   font-size: 0.85rem;
 }
 
+/* The options are the side rail's content, not a disclosure: they read as a compact
+   form, so nothing folds over the chart and no second scrollbar appears inside a panel
+   that already fits the viewport. */
+.autofit-options {
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+}
+
+.autofit-options .hint {
+  margin: 0;
+}
+
 .autofit-options__families {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr));
-  gap: 0.25rem 0.6rem;
-}
-
-/* The Auto-fit options disclosure never moves the layout around it: its open content is
-   a dropdown panel anchored under the summary — out of flow, so the <details> keeps its
-   collapsed height and the chart and ranking below stay put — with the panel's own
-   height capped and scrolled inside. */
-.autofit-options {
-  position: relative;
-}
-
-.autofit-options__body {
-  position: absolute;
-  top: calc(100% + 0.4rem);
-  left: 0;
-  right: 0;
-  z-index: 30;
-  max-height: min(60vh, 30rem);
+  grid-template-columns: repeat(auto-fill, minmax(6.5rem, 1fr));
+  gap: 0.2rem 0.6rem;
+  max-height: 9rem;
   overflow-y: auto;
-  padding: 0.35rem 0.75rem 0.75rem;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  box-shadow: 0 12px 32px rgba(13, 11, 9, 0.18);
+  padding: 0.15rem 0.2rem 0.15rem 0;
+}
+
+.autofit-options__exhaustive {
+  align-items: flex-start;
+}
+
+.autofit-options__exhaustive .hint {
+  display: block;
+  margin-top: 0.1rem;
+}
+
+.autofit-options__grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.55rem 0.75rem;
+}
+
+.autofit-options__grid .field {
+  margin: 0;
+}
+
+.autofit-options__grid .field > span {
+  font-size: 0.8rem;
+  color: var(--muted);
 }
 
 /* ---- Icons ---- */
