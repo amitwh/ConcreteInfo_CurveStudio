@@ -7,10 +7,11 @@ All notable changes are listed here. Dates are IST. Format: [Keep a Changelog](h
 ### Security
 - **Social sign-in binds to the provider's immutable subject, never the e-mail.** A
   Microsoft token from any tenant could previously carry a victim's address and be signed
-  in as that account (the nOAuth takeover class); an existing account's address is now
-  refused with `email_in_use` for any new identity, the identity table records
-  `(provider, subject)`, a pinned Microsoft tenant is enforced, and an unverified claim no
-  longer marks the account verified.
+  in as that account (the nOAuth takeover class); the identity table now records
+  `(provider, subject)` and signs a person in by it, a Microsoft address from the
+  unpinned "common" tenant is refused with `email_in_use`, only a verified address from a
+  trusted provider may link an existing account once (and is audited as a link), and an
+  unverified claim no longer marks the account verified.
 - **A job's stored result now honours the same limits as the synchronous route**: a
   fit-tool result over the 2 MB cap is refused, and every stored fit, Auto-fit run and
   statistical result counts against the bytes quota.

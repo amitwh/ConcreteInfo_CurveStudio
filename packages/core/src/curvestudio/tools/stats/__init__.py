@@ -37,7 +37,9 @@ from curvestudio.tools.stats._display import (
 )
 from curvestudio.tools.stats._size import assert_size, simulated_size
 from curvestudio.tools.stats._tables import (
+    bonferroni,
     confidence_interval,
+    fdr_bh,
     group_summary,
     group_table,
     holm,
@@ -81,11 +83,13 @@ __all__ = [
     "aligned",
     "assert_size",
     "assumption",
+    "bonferroni",
     "box_plot",
     "build_request",
     "catalogue",
     "check_level",
     "confidence_interval",
+    "fdr_bh",
     "group_summary",
     "group_table",
     "holm",

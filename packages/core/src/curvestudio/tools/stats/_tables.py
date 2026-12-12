@@ -170,6 +170,62 @@ def holm(tests: Sequence[HypothesisTest]) -> tuple[HypothesisTest, ...]:
     )
 
 
+def _with_adjustment(
+    tests: Sequence[HypothesisTest], adjusted: dict[int, float], name: str
+) -> tuple[HypothesisTest, ...]:
+    """``tests`` with the adjusted p-values in ``adjusted`` and ``name`` as the adjustment.
+
+    Only the indices ``adjusted`` names become new tests; every other test, and every test
+    that carries no p-value, comes back as it was given.
+    """
+    return tuple(
+        HypothesisTest(**{**test.model_dump(), "adjusted_p": adjusted[index], "adjustment": name})
+        if index in adjusted
+        else test
+        for index, test in enumerate(tests)
+    )
+
+
+def bonferroni(tests: Sequence[HypothesisTest]) -> tuple[HypothesisTest, ...]:
+    """``tests`` with Bonferroni adjusted p-values, in the order given.
+
+    Each p-value is multiplied by the number of tests that carry one and held at 1: the
+    family's error budget is divided equally among the tests, which is the most conservative
+    of the adjustments here. A test with no p-value is left as it is, and counts for nothing
+    in the family.
+    """
+    family = sum(1 for test in tests if test.p_value is not None)
+    adjusted = {
+        index: min(1.0, test.p_value * family)
+        for index, test in enumerate(tests)
+        if test.p_value is not None
+    }
+    return _with_adjustment(tests, adjusted, "Bonferroni")
+
+
+def fdr_bh(tests: Sequence[HypothesisTest]) -> tuple[HypothesisTest, ...]:
+    """``tests`` with Benjamini-Hochberg false-discovery-rate adjusted p-values.
+
+    The p-values are ordered, the largest scaled by the family size over its rank and each
+    smaller one by the family size over its own; each is then held at the smallest value found
+    at or above its rank, so the adjusted p-values never decrease as the raw ones grow. A test
+    with no p-value is left as it is, and counts for nothing in the family.
+    """
+    carrying: list[tuple[float, int]] = []
+    for index, test in enumerate(tests):
+        if test.p_value is not None:
+            carrying.append((test.p_value, index))
+    carrying.sort()
+    family = len(carrying)
+    running = 1.0
+    adjusted: dict[int, float] = {}
+    for rank in range(family, 0, -1):
+        p_value, index = carrying[rank - 1]
+        running = min(running, p_value * family / rank)
+        adjusted[index] = min(1.0, running)
+    return _with_adjustment(tests, adjusted, "Benjamini-Hochberg")
+
+
 def confidence_interval(estimate: float, se: float, df: float, level: float) -> tuple[float, float]:
     """The interval ``estimate - t * SE`` to ``estimate + t * SE`` at ``level``, with ``t``
     from the t distribution on ``df`` degrees of freedom.

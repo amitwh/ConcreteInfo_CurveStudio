@@ -34,7 +34,9 @@ import numpy as np
 import pytest
 from pydantic import ValidationError
 from scipy import stats as scipy_stats
+from statsmodels.regression.linear_model import OLS
 from statsmodels.stats.api import transform_corr_normal
+from statsmodels.stats.multitest import multipletests
 
 from curvestudio.data import Column
 from curvestudio.tools import ToolError
@@ -42,11 +44,15 @@ from curvestudio.tools._wording import claims_proof
 from curvestudio.tools.stats import (
     Counts,
     ExcludedRow,
+    HypothesisTest,
     ScatterPlot,
     ToolResult,
     Verdict,
     assert_size,
+    bonferroni,
     build_request,
+    fdr_bh,
+    holm,
     p_text,
     run_tool,
     simulated_size,
@@ -92,11 +98,52 @@ def _matrix(result: ToolResult) -> list[tuple[object, ...]]:
     return list(table.rows)
 
 
-def _fisher_interval(r: float, n: int, level: float) -> tuple[float, float]:
+def _fisher_interval(r: float, n: int, level: float, controls: int = 0) -> tuple[float, float]:
     """The Fisher z interval, written out from the transformation."""
     z = math.atanh(r)
-    half = float(scipy_stats.norm.ppf(1.0 - (1.0 - level) / 2.0)) / math.sqrt(n - 3)
+    half = float(scipy_stats.norm.ppf(1.0 - (1.0 - level) / 2.0)) / math.sqrt(n - 3 - controls)
     return math.tanh(z - half), math.tanh(z + half)
+
+
+def _residual(values: np.ndarray, controls: np.ndarray) -> np.ndarray:
+    """The residual of ``values`` after a least-squares regression on ``controls``."""
+    design = np.column_stack((np.ones(values.size), controls))
+    coefficients = np.linalg.lstsq(design, values, rcond=None)[0]
+    return values - design @ coefficients
+
+
+def _partial_reference(x: np.ndarray, y: np.ndarray, controls: np.ndarray) -> float:
+    """The partial correlation from the precision matrix, written out independently."""
+    inverse = np.linalg.inv(np.corrcoef(np.column_stack((x, y, controls)), rowvar=False))
+    return float(-inverse[0, 1] / math.sqrt(inverse[0, 0] * inverse[1, 1]))
+
+
+def _partial_closed_form(x: np.ndarray, y: np.ndarray, z: np.ndarray) -> float:
+    """The closed form of a partial correlation with one control."""
+    r_xy = float(scipy_stats.pearsonr(x, y).statistic)
+    r_xz = float(scipy_stats.pearsonr(x, z).statistic)
+    r_yz = float(scipy_stats.pearsonr(y, z).statistic)
+    return (r_xy - r_xz * r_yz) / math.sqrt((1.0 - r_xz**2) * (1.0 - r_yz**2))
+
+
+def _hypothesis(p: float | None) -> HypothesisTest:
+    """A toy test carrying ``p``, for the adjustments."""
+    return HypothesisTest(
+        name=f"p = {p}",
+        method="A toy test, two-sided",
+        null_hypothesis="no association",
+        statistic=None if p is None else 1.0,
+        p_value=p,
+        p_value_text=p_text(p),
+    )
+
+
+def _regression_test(y: np.ndarray, x: np.ndarray, controls: np.ndarray) -> tuple[float, float]:
+    """The t statistic and p-value of ``x`` in a least-squares regression of ``y`` on it and
+    the controls, from statsmodels."""
+    design = np.column_stack((np.ones(y.size), x, controls))
+    fit = OLS(y, design).fit()
+    return float(fit.tvalues[1]), float(fit.pvalues[1])
 
 
 # --------------------------------------------------------------------------- the references
@@ -209,6 +256,209 @@ def test_the_anscombe_quartet_reproduces_the_tabulated_correlation() -> None:
         assert coefficient == pytest.approx(
             float(scipy_stats.pearsonr(xs, ys).statistic), rel=STAT_RTOL
         ), name
+
+
+# --------------------------------------------------------------------------- control columns
+
+
+def test_the_partial_correlation_is_the_precision_matrix_formula() -> None:
+    rng = np.random.default_rng(30)
+    controls = rng.normal(size=(60, 2))
+    x = 0.5 * controls[:, 0] - 0.2 * controls[:, 1] + rng.normal(size=60)
+    y = 0.7 * x + 0.4 * controls[:, 0] + rng.normal(size=60)
+
+    result = _run(
+        columns=(_column("x", x), _column("y", y)),
+        control=(_column("z1", controls[:, 0]), _column("z2", controls[:, 1])),
+        part="partial",
+    )
+    test = result.tests[0]
+    reference = _partial_reference(x, y, controls)
+
+    assert test.statistic == pytest.approx(reference, rel=STAT_RTOL)
+    assert test.df == pytest.approx(56.0)
+    assert test.effect is not None
+    assert test.effect.label == "Partial correlation"
+    assert test.effect.value == pytest.approx(reference, rel=STAT_RTOL)
+    lower, upper = _fisher_interval(reference, 60, 0.95, controls=2)
+    assert test.effect.lower == pytest.approx(lower, rel=STAT_RTOL)
+    assert test.effect.upper == pytest.approx(upper, rel=STAT_RTOL)
+    # The t test of a partial correlation is the t test of the same coefficient in a
+    # regression, which statsmodels computes independently.
+    _t, p_value = _regression_test(y, x, controls)
+    assert test.p_value == pytest.approx(p_value, abs=P_ATOL)
+
+
+def test_one_control_reproduces_the_closed_form_of_a_partial_correlation() -> None:
+    rng = np.random.default_rng(31)
+    z = rng.normal(size=45)
+    x = 0.5 * z + rng.normal(size=45)
+    y = 0.6 * x + 0.4 * z + rng.normal(size=45)
+
+    result = _run(
+        columns=(_column("x", x), _column("y", y)), control=(_column("z", z),), part="partial"
+    )
+    test = result.tests[0]
+
+    assert test.statistic == pytest.approx(_partial_closed_form(x, y, z), rel=STAT_RTOL)
+    assert test.statistic == pytest.approx(_partial_reference(x, y, z[:, None]), rel=STAT_RTOL)
+
+
+def test_the_semipartial_correlation_is_the_residual_s_correlation_and_the_regression_t() -> None:
+    rng = np.random.default_rng(32)
+    controls = rng.normal(size=(80, 2))
+    x = 0.5 * controls[:, 0] + 0.3 * controls[:, 1] + rng.normal(size=80)
+    y = 0.6 * x - 0.3 * controls[:, 0] + rng.normal(size=80)
+
+    result = _run(
+        columns=(_column("x", x), _column("y", y)),
+        control=(_column("z1", controls[:, 0]), _column("z2", controls[:, 1])),
+        part="semipartial",
+    )
+    test = result.tests[0]
+    reference = float(scipy_stats.pearsonr(_residual(x, controls), y).statistic)
+
+    assert test.statistic == pytest.approx(reference, rel=STAT_RTOL)
+    assert test.df == pytest.approx(76.0)
+    assert test.effect is not None
+    assert test.effect.label == "Semipartial correlation"
+    _t, p_value = _regression_test(y, x, controls)
+    assert test.p_value == pytest.approx(p_value, abs=P_ATOL)
+
+
+def test_the_words_name_the_controls_the_degrees_of_freedom_and_the_correction() -> None:
+    rng = np.random.default_rng(33)
+    controls = rng.normal(size=(40, 2))
+    x = controls[:, 0] + rng.normal(size=40)
+    y = 0.6 * x + controls[:, 1] + rng.normal(size=40)
+
+    result = _run(
+        columns=(_column("x", x), _column("y", y)),
+        control=(_column("z1", controls[:, 0]), _column("z2", controls[:, 1])),
+        part="semipartial",
+        correction="fdr_bh",
+    )
+    test = result.tests[0]
+
+    assert "z1" in result.methods_fragment and "z2" in result.methods_fragment
+    assert "n - 2 - c" in result.methods_fragment
+    assert "Benjamini-Hochberg" in result.methods_fragment
+    assert "z1" in result.interpretation and "z2" in result.interpretation
+    assert "Benjamini-Hochberg" in result.interpretation
+    assert test.df is not None
+    assert f"{test.df:g} degrees of freedom" in result.interpretation
+    assert "Semipartial correlation" in test.method
+    assert "Benjamini-Hochberg" in test.method
+    assert "control" in test.null_hypothesis
+
+
+# --------------------------------------------------------------------------- corrections
+
+
+@pytest.mark.parametrize(
+    ("adjust", "method", "name"),
+    [
+        (bonferroni, "bonferroni", "Bonferroni"),
+        (fdr_bh, "fdr_bh", "Benjamini-Hochberg"),
+        (holm, "holm", "Holm"),
+    ],
+)
+def test_each_adjustment_agrees_with_statsmodels(
+    adjust: Callable[[list[HypothesisTest]], tuple[HypothesisTest, ...]],
+    method: str,
+    name: str,
+) -> None:
+    ps = [0.001, 0.02, 0.03, 0.2, 0.5]
+
+    adjusted = adjust([_hypothesis(p) for p in ps])
+    expected = multipletests(ps, method=method)[1]
+
+    assert [test.adjusted_p for test in adjusted] == pytest.approx(list(expected))
+    assert [test.adjustment for test in adjusted] == [name] * len(ps)
+    assert [test.p_value for test in adjusted] == ps
+
+
+def test_holm_is_the_hand_computed_step_down() -> None:
+    # Sorted, 0.01, 0.03 and 0.04 are scaled by 3, 2 and 1 to 0.03, 0.06 and 0.04; each is
+    # then held at the largest value found before it, so the last reads 0.06.
+    adjusted = holm([_hypothesis(p) for p in (0.01, 0.04, 0.03)])
+
+    assert [test.adjusted_p for test in adjusted] == pytest.approx([0.03, 0.06, 0.06])
+
+
+def test_an_adjustment_leaves_a_test_without_a_p_value_as_it_is() -> None:
+    missing = _hypothesis(None)
+
+    for adjust in (holm, bonferroni, fdr_bh):
+        adjusted = adjust([missing, _hypothesis(0.02)])
+        assert adjusted[0] == missing
+        assert adjusted[0].adjusted_p is None and adjusted[0].adjustment is None
+        assert adjusted[1].adjusted_p == pytest.approx(0.02)
+
+
+def test_the_tool_adjusts_each_pair_and_names_the_method_and_the_family() -> None:
+    rng = np.random.default_rng(34)
+    x = rng.normal(size=50)
+    y = 0.5 * x + rng.normal(size=50)
+    z = -0.3 * x + rng.normal(size=50)
+
+    result = _run(columns=(_column("x", x), _column("y", y), _column("z", z)), correction="holm")
+    raw = [
+        float(scipy_stats.pearsonr(x, y).pvalue),
+        float(scipy_stats.pearsonr(x, z).pvalue),
+        float(scipy_stats.pearsonr(y, z).pvalue),
+    ]
+    expected = multipletests(raw, method="holm")[1]
+
+    assert [test.p_value for test in result.tests] == pytest.approx(raw)
+    assert [test.adjusted_p for test in result.tests] == pytest.approx(list(expected))
+    assert all(test.adjustment == "Holm" for test in result.tests)
+    assert all("Holm" in test.method for test in result.tests)
+    note = next(table for table in result.tables if table.title == "Pairs").note
+    assert note is not None and "Holm" in note and "3 tests" in note
+    assert _pair_row(result, "x", "y")["p"] == pytest.approx(expected[0])
+
+
+def test_a_correction_changes_p_values_and_nothing_else() -> None:
+    rng = np.random.default_rng(35)
+    x = rng.normal(size=40)
+    columns = (
+        _column("a", x),
+        _column("b", 0.5 * x + rng.normal(size=40)),
+        _column("c", -0.3 * x + rng.normal(size=40)),
+    )
+
+    names = {"holm": "Holm", "bonferroni": "Bonferroni", "fdr_bh": "Benjamini-Hochberg"}
+    plain = _run(columns=columns)
+    for correction, name in names.items():
+        corrected = _run(columns=columns, correction=correction)
+        for before, after in zip(plain.tests, corrected.tests, strict=True):
+            assert after.statistic == before.statistic
+            assert after.effect == before.effect
+            assert after.p_value == before.p_value
+            assert after.adjusted_p is not None
+            assert after.adjusted_p >= before.p_value - 1e-12
+        for before_row, after_row in zip(
+            plain.tables[1].rows, corrected.tables[1].rows, strict=True
+        ):
+            assert before_row[:6] == after_row[:6]
+        assert name in corrected.interpretation
+
+
+def test_correction_none_keeps_the_default_numbers_byte_identical() -> None:
+    """The Anscombe fixture: asking for no correction changes nothing at all."""
+    xs = [10, 8, 13, 9, 11, 14, 6, 4, 12, 7, 5]
+    ys = [8.04, 6.95, 7.58, 8.81, 8.33, 9.96, 7.24, 4.26, 10.84, 4.82, 5.68]
+    columns = (_column("x", xs), _column("y", ys))
+
+    default = _run(columns=columns, method="pearson")
+    explicit = _run(columns=columns, method="pearson", correction="none")
+    reference = scipy_stats.pearsonr(xs, ys)
+
+    assert default.model_dump() == explicit.model_dump()
+    assert all(test.adjusted_p is None and test.adjustment is None for test in default.tests)
+    assert default.tests[0].statistic == pytest.approx(float(reference.statistic), rel=STAT_RTOL)
+    assert default.tests[0].p_value == pytest.approx(float(reference.pvalue), abs=P_ATOL)
 
 
 # --------------------------------------------------------------------------- size and power
@@ -550,6 +800,71 @@ def test_a_confidence_level_outside_zero_and_one_is_refused(level: float) -> Non
     assert refused.value.code == "INVALID_OPTION"
 
 
+def test_a_control_needs_a_part_and_a_part_needs_a_control() -> None:
+    x = _column("x", np.arange(10.0))
+    y = _column("y", np.arange(10.0) ** 2)
+    z = _column("z", np.cos(np.arange(10.0)))
+
+    with pytest.raises(ToolError) as refused:
+        _run(columns=(x, y), control=(z,))
+    assert refused.value.code == "INVALID_OPTION"
+    assert "partial" in refused.value.message and "semipartial" in refused.value.message
+
+    with pytest.raises(ToolError) as refused:
+        _run(columns=(x, y), part="partial")
+    assert refused.value.code == "INVALID_OPTION"
+    assert "control" in refused.value.message
+
+
+@pytest.mark.parametrize("method", ["spearman", "kendall"])
+def test_a_controlled_correlation_is_pearson_only(method: str) -> None:
+    rng = np.random.default_rng(36)
+    x = _column("x", rng.normal(size=30))
+    y = _column("y", rng.normal(size=30))
+    z = _column("z", rng.normal(size=30))
+
+    with pytest.raises(ToolError) as refused:
+        _run(columns=(x, y), method=method, control=(z,), part="partial")
+    assert refused.value.code == "INVALID_OPTION"
+    assert "Pearson" in refused.value.message
+
+
+def test_more_than_ten_controls_is_refused() -> None:
+    rng = np.random.default_rng(37)
+    x = _column("x", rng.normal(size=40))
+    y = _column("y", rng.normal(size=40))
+    controls = tuple(_column(f"z{index}", rng.normal(size=40)) for index in range(11))
+
+    with pytest.raises(ToolError) as refused:
+        _run(columns=(x, y), control=controls, part="partial")
+    assert refused.value.code == "INVALID_OPTION"
+    assert "10" in refused.value.message
+
+
+def test_a_constant_control_leaves_the_pair_without_a_coefficient() -> None:
+    x = _column("x", np.arange(8.0))
+    y = _column("y", np.arange(8.0) ** 2)
+    z = _column("z", [3.0] * 8)
+
+    result = _run(columns=(x, y), control=(z,), part="partial")
+    test = result.tests[0]
+
+    assert test.statistic is None and test.p_value is None and test.effect is None
+    assert test.reason is not None and "control column" in test.reason
+    assert result.warnings and "no coefficient" in result.warnings[0]
+
+
+def test_a_control_with_too_few_complete_rows_is_refused() -> None:
+    x = _column("x", np.arange(10.0))
+    y = _column("y", np.arange(10.0) ** 2)
+    z = _column("z", [1.0, 2.0, 4.0], rows=[0, 1, 2])
+
+    with pytest.raises(ToolError) as refused:
+        _run(columns=(x, y), control=(z,), part="partial")
+    assert refused.value.code == "TOO_FEW_ROWS"
+    assert "control" in refused.value.message
+
+
 def test_an_unknown_method_is_refused_by_the_model() -> None:
     x = _column("x", [1.0, 2.0, 3.0])
     y = _column("y", [2.0, 1.0, 4.0])
@@ -602,5 +917,14 @@ def test_the_registry_lists_and_runs_the_tool() -> None:
     assert "curvestudio.tools.stats.correlation" in TOOL_MODULES
     found = next(info for info in catalogue() if info.name == "correlation")
     assert found.family == "relationships"
-    assert [field.name for field in found.fields] == ["columns", "method", "level"]
+    assert [field.name for field in found.fields] == [
+        "columns",
+        "method",
+        "level",
+        "control",
+        "part",
+        "correction",
+    ]
     assert found.fields[0].kind == "columns"
+    assert found.fields[3].kind == "columns"
+    assert found.fields[4].kind == "option" and found.fields[5].kind == "option"

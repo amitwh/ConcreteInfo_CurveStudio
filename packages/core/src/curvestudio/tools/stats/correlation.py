@@ -7,11 +7,21 @@ with the t test and Fisher's z interval, Spearman's rank coefficient with the t 
 and Fisher's z applied to the coefficient as an approximation, or Kendall's tau-b with the
 normal approximation and its tie-corrected standard error.
 
+One to ten control columns can be held constant. A partial correlation reads the precision
+matrix of the pair's correlation matrix with the controls, ``-p_xy / sqrt(p_xx p_yy)``; a
+semi-partial (part) correlation regresses the pair's first column on the controls and
+correlates the residual with the second. Both are Pearson's coefficient only, and their t
+test and Fisher z interval carry ``n - 2 - c`` and ``n - 3 - c`` in place of ``n - 2`` and
+``n - 3``. The pairwise p-values can be adjusted for multiple comparisons with Holm's,
+Bonferroni's or Benjamini-Hochberg's method; an adjustment changes no coefficient and no
+interval.
+
 A p-value is a statement of evidence, never a statement of proof. A coefficient measures a
 linear association for Pearson and a monotone one for the rank methods, so a strong curved
 relationship can read near 0 and a scatter plot is the first thing to read. A pair with fewer
-than three complete rows, or with a column that does not vary, has no coefficient: its test
-carries no statistic, says why, and warns, and its cells are left empty.
+complete rows than its coefficient needs (three, one more for each control column), or with a
+column that does not vary, has no coefficient: its test carries no statistic, says why, and
+warns, and its cells are left empty.
 
 The result also carries the whole correlation matrix (with 1 on its diagonal) and the table of
 pairs; the pairs are drawn as scatter plots when there are at most four of them.
@@ -48,15 +58,19 @@ from curvestudio.tools.stats._display import (
     Table,
     stride,
 )
-from curvestudio.tools.stats._tables import table
+from curvestudio.tools.stats._tables import bonferroni, fdr_bh, holm, table
 from curvestudio.tools.stats.registry import TOOLS, ToolSpec
 
 Method = Literal["pearson", "spearman", "kendall"]
+Part = Literal["none", "partial", "semipartial"]
+Correction = Literal["none", "holm", "bonferroni", "fdr_bh"]
 
 MIN_COLUMNS = 2
 MAX_COLUMNS = 20
 MIN_PAIRS = 3
 """The fewest complete rows a coefficient is computed from."""
+MAX_CONTROLS = 10
+"""The most control columns a partial or semi-partial correlation holds constant."""
 
 METHODS: dict[str, str] = {
     "pearson": "Pearson correlation, t test, two-sided",
@@ -72,6 +86,12 @@ COEFFICIENT_LABELS: dict[str, str] = {
 }
 """Each coefficient's estimate label."""
 
+PART_LABELS: dict[str, str] = {
+    "partial": "Partial correlation",
+    "semipartial": "Semipartial correlation",
+}
+"""Each controlled coefficient's estimate label."""
+
 NULL_HYPOTHESES: dict[str, str] = {
     "pearson": "the two columns are not associated, so their Pearson correlation is 0",
     "spearman": "the two columns are not associated, so their Spearman correlation is 0",
@@ -79,12 +99,20 @@ NULL_HYPOTHESES: dict[str, str] = {
 }
 """Each test's null hypothesis, in words."""
 
+CORRECTION_NAMES: dict[str, str] = {
+    "none": "none",
+    "holm": "Holm",
+    "bonferroni": "Bonferroni",
+    "fdr_bh": "Benjamini-Hochberg",
+}
+"""Each correction's name in the words a person reads."""
+
 _UNIT_MARGIN = 1e-12
 """How far a coefficient is held from -1 and 1 before Fisher's z transformation."""
 
 
 class CorrelationRequest(BaseModel):
-    """The columns to correlate, the coefficient to compute and the confidence level."""
+    """The columns to correlate, the coefficient, the controls and the confidence level."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -101,6 +129,28 @@ class CorrelationRequest(BaseModel):
     level: float = Field(
         default=0.95,
         description="The confidence level of every interval, between 0 and 1.",
+    )
+    control: tuple[Column, ...] | None = Field(
+        default=None,
+        description=(
+            "One to ten numeric columns to hold constant; give part='partial' or "
+            "'semipartial' to say how they are held. None keeps the ordinary correlation."
+        ),
+    )
+    part: Part = Field(
+        default="none",
+        description=(
+            "What the control columns do: none keeps the ordinary correlation, partial "
+            "correlates the two columns once the controls are held constant, and semipartial "
+            "correlates the first column's residual with the second. Pearson only."
+        ),
+    )
+    correction: Correction = Field(
+        default="none",
+        description=(
+            "How the pairwise p-values are adjusted for multiple comparisons: none, holm, "
+            "bonferroni or fdr_bh (Benjamini-Hochberg)."
+        ),
     )
 
 
@@ -130,20 +180,25 @@ class _Pair(NamedTuple):
     se: float | None
     p_value: float | None
     reason: str | None
+    df: float | None
+    adjusted_p: float | None = None
 
 
-def _fisher_interval(r: float, n: int, level: float) -> tuple[float | None, float | None]:
-    """The Fisher z interval for a correlation coefficient, or none from three rows.
+def _fisher_interval(
+    r: float, n: int, level: float, controls: int = 0
+) -> tuple[float | None, float | None]:
+    """The Fisher z interval for a correlation coefficient, or none from too few rows.
 
     The coefficient is held just inside -1 and 1, so a perfect linear relationship still
     gives a finite interval. The transformation needs ``n - 3`` in its denominator, so a pair
-    of three complete rows has no interval.
+    of three complete rows has no interval; each control column held constant takes one more
+    from that denominator, so ``controls`` gives ``n - 3 - controls``.
     """
-    if n <= 3:
+    if n - controls <= 3:
         return None, None
     clipped = float(np.clip(r, -1.0 + _UNIT_MARGIN, 1.0 - _UNIT_MARGIN))
     z = math.atanh(clipped)
-    half = float(scipy_stats.norm.ppf(1.0 - (1.0 - level) / 2.0)) / math.sqrt(n - 3)
+    half = float(scipy_stats.norm.ppf(1.0 - (1.0 - level) / 2.0)) / math.sqrt(n - 3 - controls)
     return math.tanh(z - half), math.tanh(z + half)
 
 
@@ -222,6 +277,124 @@ def _coefficient(x: FloatArray, y: FloatArray, method: Method, level: float) -> 
     )
 
 
+def _precision(correlation: FloatArray) -> FloatArray:
+    """The inverse of a correlation matrix, refused as collinear when it has none.
+
+    Raises:
+        ToolError: ``COLLINEAR`` when the matrix is singular.
+    """
+    try:
+        inverse = np.linalg.inv(correlation)
+    except np.linalg.LinAlgError as exc:
+        raise ToolError(
+            "COLLINEAR",
+            "the correlation matrix of a pair with its control columns is singular, so the "
+            "correlation holding them constant is undefined",
+        ) from exc
+    return np.asarray(inverse, dtype=np.float64)
+
+
+def _residual(values: FloatArray, controls: FloatArray) -> FloatArray:
+    """The residual of ``values`` after a least-squares regression on ``controls`` and a
+    constant."""
+    design = np.column_stack((np.ones(values.size), controls))
+    coefficients = np.linalg.lstsq(design, values, rcond=None)[0]
+    return np.asarray(values - design @ coefficients, dtype=np.float64)
+
+
+def _partial(x: FloatArray, y: FloatArray, controls: FloatArray) -> float:
+    """The partial correlation of ``x`` and ``y`` given ``controls``.
+
+    It is read from the precision matrix of their correlation matrix:
+    ``-p_xy / sqrt(p_xx p_yy)``. With one control this equals
+    ``(r_xy - r_xz r_yz) / sqrt((1 - r_xz^2) (1 - r_yz^2))``.
+
+    Raises:
+        ToolError: ``COLLINEAR`` when the correlation matrix is singular or a precision
+            diagonal is not positive.
+    """
+    correlation = np.asarray(
+        np.corrcoef(np.column_stack((x, y, controls)), rowvar=False), dtype=np.float64
+    )
+    inverse = _precision(correlation)
+    scale = math.sqrt(float(inverse[0, 0]) * float(inverse[1, 1]))
+    if not math.isfinite(scale) or scale <= 0.0:
+        raise ToolError(
+            "COLLINEAR",
+            "the pair and its control columns are linearly dependent, so the correlation "
+            "holding them constant is undefined",
+        )
+    return float(-inverse[0, 1] / scale)
+
+
+def _semipartial(x: FloatArray, y: FloatArray, controls: FloatArray) -> float:
+    """The semi-partial (part) correlation of ``x`` with ``y``.
+
+    ``x`` is regressed on the controls and a constant, and the residual is correlated with
+    ``y``.
+
+    Raises:
+        ToolError: ``COLLINEAR`` when the controls reproduce ``x`` exactly.
+    """
+    residual = _residual(x, controls)
+    if float(np.ptp(residual)) == 0.0:
+        raise ToolError(
+            "COLLINEAR",
+            "the control columns reproduce the pair's first column exactly, so the "
+            "semi-partial correlation is undefined",
+        )
+    return float(scipy_stats.pearsonr(residual, y).statistic)
+
+
+def _t_p_value(coefficient: float, df: float, residual_fraction: float) -> float:
+    """The two-sided p-value of a coefficient's t test on ``df`` degrees of freedom.
+
+    ``residual_fraction`` is the share of the outcome's variance the test's model leaves
+    unexplained; the t statistic is ``coefficient * sqrt(df / residual_fraction)``.
+    """
+    if residual_fraction <= 0.0 or abs(coefficient) >= 1.0:
+        return 0.0
+    t = coefficient * math.sqrt(df / residual_fraction)
+    return float(2.0 * scipy_stats.t.sf(abs(t), df))
+
+
+def _full_r_squared(y: FloatArray, x: FloatArray, controls: FloatArray) -> float:
+    """The share of ``y``'s variance that ``x`` and the controls explain together."""
+    design = np.column_stack((np.ones(y.size), x, controls))
+    coefficients = np.linalg.lstsq(design, y, rcond=None)[0]
+    residual = y - design @ coefficients
+    total = float(np.sum((y - np.mean(y)) ** 2))
+    if total <= 0.0:
+        return 0.0
+    return 1.0 - float(np.sum(residual**2)) / total
+
+
+def _controlled(
+    x: FloatArray, y: FloatArray, controls: FloatArray, part: Part, level: float
+) -> _Measured:
+    """One pair's partial or semi-partial coefficient, with its interval and t test.
+
+    Both use ``n - 2 - c`` degrees of freedom and the Fisher z interval on ``n - 3 - c``,
+    where ``c`` is the number of control columns.
+    """
+    count = int(controls.shape[1])
+    df = float(x.size - 2 - count)
+    if part == "partial":
+        coefficient = _partial(x, y, controls)
+        residual_fraction = 1.0 - coefficient * coefficient
+    else:
+        coefficient = _semipartial(x, y, controls)
+        residual_fraction = 1.0 - _full_r_squared(y, x, controls)
+    lower, upper = _fisher_interval(coefficient, int(x.size), level, count)
+    return _Measured(
+        coefficient=coefficient,
+        lower=lower,
+        upper=upper,
+        se=None,
+        p_value=_t_p_value(coefficient, df, residual_fraction),
+    )
+
+
 def _constant(name: str, values: FloatArray) -> str | None:
     """``name`` when ``values`` does not vary, and ``None`` when it does."""
     return name if float(np.min(values)) == float(np.max(values)) else None
@@ -252,22 +425,42 @@ def _without_coefficient(
         se=None,
         p_value=None,
         reason=reason,
+        df=None,
+    )
+
+
+def _row_reason(name: str, n: int, controls: int) -> str:
+    """Why a pair with ``n`` complete rows has no coefficient when ``controls`` are held."""
+    if not controls:
+        return (
+            f"the pair {name} has {n} complete {'row' if n == 1 else 'rows'}, and a "
+            f"coefficient needs at least {MIN_PAIRS}"
+        )
+    needed = MIN_PAIRS + controls
+    return (
+        f"the pair {name} has {n} complete {'row' if n == 1 else 'rows'}, and a correlation "
+        f"holding {controls} control {'column' if controls == 1 else 'columns'} constant "
+        f"needs at least {needed}"
     )
 
 
 def _pair(
-    left_index: int, right_index: int, left: Column, right: Column, method: Method, level: float
+    left_index: int,
+    right_index: int,
+    left: Column,
+    right: Column,
+    method: Method,
+    level: float,
+    part: Part,
+    controls: Sequence[Column],
 ) -> _Pair:
     """One pair, aligned on its complete rows, with its coefficient or the reason it has none."""
-    pairing = pairs(left, right)
+    pairing = pairs(left, right, *controls)
     x = pairing.columns[0].values
     y = pairing.columns[1].values
     n = int(x.size)
-    if n < MIN_PAIRS:
-        reason = (
-            f"the pair {left.name!r} with {right.name!r} has {n} complete "
-            f"{'row' if n == 1 else 'rows'}, and a coefficient needs at least {MIN_PAIRS}"
-        )
+    if n < MIN_PAIRS + len(controls):
+        reason = _row_reason(f"{left.name!r} with {right.name!r}", n, len(controls))
         return _without_coefficient(left_index, right_index, left, right, n, x, y, reason)
     constant = _constant(left.name, x)
     if constant is None:
@@ -278,7 +471,22 @@ def _pair(
             "undefined"
         )
         return _without_coefficient(left_index, right_index, left, right, n, x, y, reason)
-    measured = _coefficient(x, y, method, level)
+    if controls:
+        for control, aligned in zip(controls, pairing.columns[2:], strict=True):
+            constant = _constant(control.name, aligned.values)
+            if constant is not None:
+                reason = (
+                    f"the control column {constant!r} holds one value repeated, so a "
+                    f"{PART_LABELS[part].lower()} holding it constant is undefined"
+                )
+                return _without_coefficient(left_index, right_index, left, right, n, x, y, reason)
+    if part == "none":
+        measured = _coefficient(x, y, method, level)
+        df = None if method == "kendall" else float(n - 2)
+    else:
+        control_values = np.column_stack([column.values for column in pairing.columns[2:]])
+        measured = _controlled(x, y, control_values, part, level)
+        df = float(n - 2 - len(controls))
     return _Pair(
         left_index=left_index,
         right_index=right_index,
@@ -293,15 +501,58 @@ def _pair(
         se=measured.se,
         p_value=measured.p_value,
         reason=None,
+        df=df,
     )
 
 
-def _test(pair: _Pair, method: Method) -> HypothesisTest:
+def _coefficient_label(method: Method, part: Part) -> str:
+    """The estimate's label for the coefficient the request asked for."""
+    return COEFFICIENT_LABELS[method] if part == "none" else PART_LABELS[part]
+
+
+def _sentence_label(method: Method, part: Part) -> str:
+    """The coefficient as a sentence names it: a proper name where the coefficient has one."""
+    if part == "partial":
+        return "partial correlation"
+    if part == "semipartial":
+        return "semipartial correlation"
+    return COEFFICIENT_LABELS[method]
+
+
+def _method_text(method: Method, part: Part, correction: Correction) -> str:
+    """The test's method, naming the controls it held and the adjustment it carries."""
+    if part == "none":
+        text = METHODS[method]
+    elif part == "partial":
+        text = "Partial correlation given the control columns, t test, two-sided"
+    else:
+        text = "Semipartial correlation given the control columns, t test, two-sided"
+    if correction != "none":
+        text = f"{text}, with {CORRECTION_NAMES[correction]} adjustment"
+    return text
+
+
+def _null_hypothesis(method: Method, part: Part) -> str:
+    """The test's null hypothesis, naming what was held constant where it was."""
+    if part == "partial":
+        return (
+            "the two columns are not associated once the control columns are held constant, "
+            "so their partial correlation is 0"
+        )
+    if part == "semipartial":
+        return (
+            "the two columns are not associated once the first column's control columns are "
+            "removed, so their semipartial correlation is 0"
+        )
+    return NULL_HYPOTHESES[method]
+
+
+def _test(pair: _Pair, method: Method, part: Part, correction: Correction) -> HypothesisTest:
     """One pair's test, with the coefficient and its interval beside the p-value."""
     effect = None
     if pair.coefficient is not None:
         effect = Estimate(
-            label=COEFFICIENT_LABELS[method],
+            label=_coefficient_label(method, part),
             value=pair.coefficient,
             se=pair.se,
             lower=pair.lower,
@@ -309,10 +560,10 @@ def _test(pair: _Pair, method: Method) -> HypothesisTest:
         )
     return HypothesisTest(
         name=f"{pair.left} with {pair.right}",
-        method=METHODS[method],
-        null_hypothesis=NULL_HYPOTHESES[method],
+        method=_method_text(method, part, correction),
+        null_hypothesis=_null_hypothesis(method, part),
         statistic=pair.coefficient,
-        df=None if method == "kendall" or pair.coefficient is None else float(pair.n - 2),
+        df=pair.df,
         p_value=pair.p_value,
         p_value_text=p_text(pair.p_value),
         effect=effect,
@@ -320,8 +571,28 @@ def _test(pair: _Pair, method: Method) -> HypothesisTest:
     )
 
 
-def _matrix(columns: Sequence[Column], measured: Sequence[_Pair]) -> Table:
-    """The correlation matrix: a text column of names, then one number column per column."""
+def _correct(
+    tests: tuple[HypothesisTest, ...], correction: Correction
+) -> tuple[HypothesisTest, ...]:
+    """The tests with the correction's adjusted p-values; ``none`` leaves them as they are."""
+    if correction == "holm":
+        return holm(tests)
+    if correction == "bonferroni":
+        return bonferroni(tests)
+    if correction == "fdr_bh":
+        return fdr_bh(tests)
+    return tests
+
+
+def _matrix(
+    columns: Sequence[Column], measured: Sequence[_Pair], part: Part, controls: Sequence[Column]
+) -> Table:
+    """The correlation matrix: a text column of names, then one number column per column.
+
+    A partial correlation and an ordinary one are symmetric, so a coefficient fills both
+    cells of its pair; a semi-partial one is directional, so it fills only the cell whose row
+    is the residualised column.
+    """
     keys: list[tuple[str, str, ColumnKind]] = [("column", "Column", "text")]
     keys.extend((f"c{index}", column.name, "number") for index, column in enumerate(columns))
     size = len(columns)
@@ -330,12 +601,31 @@ def _matrix(columns: Sequence[Column], measured: Sequence[_Pair]) -> Table:
     ]
     for pair in measured:
         grid[pair.left_index][pair.right_index] = pair.coefficient
-        grid[pair.right_index][pair.left_index] = pair.coefficient
+        if part != "semipartial":
+            grid[pair.right_index][pair.left_index] = pair.coefficient
+    note = None
+    if controls:
+        held = joined([column.name for column in controls])
+        if part == "partial":
+            note = (
+                f"Each cell is the partial correlation of its row column with its column "
+                f"column, holding {held} constant."
+            )
+        else:
+            note = (
+                f"Each cell in the upper triangle is the semipartial correlation of its row "
+                f"column, with {held} regressed out, against its column column."
+            )
     rows = [(column.name, *grid[index]) for index, column in enumerate(columns)]
-    return table("Correlation matrix", keys, rows)
+    return table("Correlation matrix", keys, rows, note=note)
 
 
-def _pairs_table(measured: Sequence[_Pair]) -> Table:
+def _reported_p(pair: _Pair) -> float | None:
+    """The p-value the result shows for a pair: the adjusted one where there is one."""
+    return pair.adjusted_p if pair.adjusted_p is not None else pair.p_value
+
+
+def _pairs_table(measured: Sequence[_Pair], correction: Correction, family: int) -> Table:
     """One row per pair: its two columns, its complete rows, its coefficient and p-value."""
     columns: tuple[tuple[str, str, ColumnKind], ...] = (
         ("x", "X", "text"),
@@ -346,13 +636,29 @@ def _pairs_table(measured: Sequence[_Pair]) -> Table:
         ("upper", "Upper", "number"),
         ("p", "p", "p_value"),
     )
+    note = None
+    if correction != "none":
+        noun = "test" if family == 1 else "tests"
+        note = (
+            f"The p-values carry the {CORRECTION_NAMES[correction]} adjustment over {family} "
+            f"{noun}; the coefficients and intervals are unadjusted."
+        )
     return table(
         "Pairs",
         columns,
         (
-            (pair.left, pair.right, pair.n, pair.coefficient, pair.lower, pair.upper, pair.p_value)
+            (
+                pair.left,
+                pair.right,
+                pair.n,
+                pair.coefficient,
+                pair.lower,
+                pair.upper,
+                _reported_p(pair),
+            )
             for pair in measured
         ),
+        note=note,
     )
 
 
@@ -416,18 +722,29 @@ def _defined_coefficient(pair: _Pair) -> float:
     return float(pair.coefficient)
 
 
-def _interpretation(measured: Sequence[_Pair], method: Method, level: float) -> str:
+def _interpretation(
+    measured: Sequence[_Pair],
+    method: Method,
+    level: float,
+    part: Part,
+    controls: Sequence[Column],
+    correction: Correction,
+    family: int,
+) -> str:
     """One to three sentences: the strongest pair, the rest, and the pairs with no coefficient."""
     defined = [pair for pair in measured if pair.coefficient is not None]
+    label = _sentence_label(method, part)
     if not defined:
         count = len(measured)
         return (
             f"None of the {count} {'pair has' if count == 1 else 'pairs have'} the "
-            f"{MIN_PAIRS} complete rows a coefficient needs, so no association is reported."
+            f"{MIN_PAIRS + len(controls)} complete rows a coefficient needs, so no association "
+            "is reported."
         )
     strongest = max(defined, key=lambda pair: abs(_defined_coefficient(pair)))
     coefficient = _defined_coefficient(strongest)
-    assert strongest.p_value is not None
+    p_value = _reported_p(strongest)
+    assert p_value is not None
     if strongest.lower is None or strongest.upper is None:
         interval = "with no interval from so few complete rows"
     else:
@@ -435,10 +752,13 @@ def _interpretation(measured: Sequence[_Pair], method: Method, level: float) -> 
             f"with a {num(level * 100)} % interval from {num(strongest.lower)} to "
             f"{num(strongest.upper)}"
         )
+    test = "the test"
+    if controls and strongest.df is not None:
+        test = f"the test on {num(strongest.df)} degrees of freedom"
     sentences = [
-        f"The {COEFFICIENT_LABELS[method]} of {strongest.left} with {strongest.right} is "
-        f"{num(coefficient)}, {interval}, and the test gives {p_text(strongest.p_value)}; "
-        f"{_evidence(strongest.p_value)}."
+        f"The {label} of {strongest.left} with {strongest.right} is "
+        f"{num(coefficient)}, {interval}, and {test} gives {p_text(p_value)}; "
+        f"{_evidence(p_value)}."
     ]
     others = [pair for pair in defined if pair is not strongest]
     if others:
@@ -446,6 +766,15 @@ def _interpretation(measured: Sequence[_Pair], method: Method, level: float) -> 
         sentences.append(
             f"The other {len(others)} {'pair gives' if len(others) == 1 else 'pairs give'} "
             f"coefficients from {num(min(values))} to {num(max(values))}."
+        )
+    if controls:
+        held = joined([column.name for column in controls])
+        sentences.append(f"The correlation holds {held} constant.")
+    if correction != "none":
+        noun = "test" if family == 1 else "tests"
+        sentences.append(
+            f"The p-values carry the {CORRECTION_NAMES[correction]} adjustment over {family} "
+            f"{noun}."
         )
     missing = len(measured) - len(defined)
     if missing:
@@ -458,12 +787,52 @@ def _interpretation(measured: Sequence[_Pair], method: Method, level: float) -> 
     return " ".join(sentences)
 
 
-def _methods(method: Method) -> str:
-    """One fragment a methods paragraph can carry as it stands."""
-    common = (
-        "Each pair is computed on the rows complete in both of its columns; the counts report "
-        "the rows complete in every selected column."
+def _control_methods(part: Part, controls: Sequence[Column]) -> str:
+    """The methods text for the control columns a controlled correlation holds constant."""
+    held = joined([column.name for column in controls])
+    count = len(controls)
+    if part == "partial":
+        how = (
+            "The partial correlation of a pair, on Pearson's coefficient, holds those columns "
+            "constant and is read from the precision matrix of the pair's correlation matrix "
+            "with them, as -p_xy / sqrt(p_xx p_yy); with one control this is "
+            "(r_xy - r_xz r_yz) / sqrt((1 - r_xz^2) (1 - r_yz^2))."
+        )
+    else:
+        how = (
+            "The semi-partial (part) correlation of a pair, on Pearson's coefficient, regresses "
+            "the pair's first column on those columns and correlates the residual with the "
+            "second column."
+        )
+    return (
+        f"It holds {held} constant. {how} The t test uses n - 2 - c degrees of freedom and "
+        f"the Fisher z interval uses n - 3 - c, where c is the number of control columns "
+        f"({count}); the interval needs at least c + 4 complete pairs."
     )
+
+
+def _correction_methods(correction: Correction, family: int) -> str:
+    """The methods text for the adjustment the pairwise p-values carry."""
+    subject = "test that carries" if family == 1 else "tests that carry"
+    return (
+        f"The pairwise p-values carry the {CORRECTION_NAMES[correction]} adjustment over the "
+        f"{family} {subject} one; the adjustment changes no coefficient and no interval."
+    )
+
+
+def _methods(request: CorrelationRequest, controls: Sequence[Column], family: int) -> str:
+    """One fragment a methods paragraph can carry as it stands."""
+    if controls:
+        common = (
+            "Each pair is computed on the rows complete in both of its columns and every "
+            "control column; the counts report the rows complete in every selected column and "
+            "control column."
+        )
+    else:
+        common = (
+            "Each pair is computed on the rows complete in both of its columns; the counts "
+            "report the rows complete in every selected column."
+        )
     texts = {
         "pearson": (
             "Pearson's product-moment correlation is tested with the t statistic on n - 2 "
@@ -481,7 +850,51 @@ def _methods(method: Method) -> str:
             "minus the normal quantile times that standard error, held within -1 and 1."
         ),
     }
-    return f"{common} {texts[method]}"
+    if controls:
+        fragment = f"{common} {_control_methods(request.part, controls)}"
+    else:
+        fragment = f"{common} {texts[request.method]}"
+    if request.correction != "none":
+        fragment = f"{fragment} {_correction_methods(request.correction, family)}"
+    return fragment
+
+
+def _controls(request: CorrelationRequest) -> tuple[Column, ...]:
+    """The control columns, refusing an inconsistent request before anything is measured.
+
+    Raises:
+        ToolError: ``INVALID_OPTION`` when controls are given with ``part="none"``, when a
+            controlled correlation is asked for without controls, when more than
+            :data:`MAX_CONTROLS` controls are given, or when a controlled correlation is asked
+            for with a rank method.
+    """
+    controls = request.control or ()
+    if request.part == "none":
+        if controls:
+            raise ToolError(
+                "INVALID_OPTION",
+                "control columns are given, but part='none' would ignore them; choose "
+                "part='partial' or part='semipartial'",
+            )
+        return ()
+    if not controls:
+        raise ToolError(
+            "INVALID_OPTION",
+            f"part={request.part!r} holds control columns constant, and none was given",
+        )
+    if len(controls) > MAX_CONTROLS:
+        raise ToolError(
+            "INVALID_OPTION",
+            f"correlation holds at most {MAX_CONTROLS} control columns constant, not "
+            f"{len(controls)}",
+        )
+    if request.method != "pearson":
+        raise ToolError(
+            "INVALID_OPTION",
+            "partial and semi-partial correlations are Pearson's coefficient only, not "
+            f"{request.method}",
+        )
+    return tuple(controls)
 
 
 def run_correlation(request: BaseModel) -> ToolResult:
@@ -504,14 +917,41 @@ def _analyse(request: CorrelationRequest) -> ToolResult:
             "INVALID_OPTION",
             f"correlation takes between {MIN_COLUMNS} and {MAX_COLUMNS} columns, not {size}",
         )
+    controls = _controls(request)
+    complete = pairs(*columns, *controls)
+    used = int(complete.columns[0].values.size)
+    excluded = len(complete.excluded)
+    if controls and used < MIN_PAIRS + len(controls):
+        raise ToolError(
+            "TOO_FEW_ROWS",
+            f"holding the {len(controls)} control "
+            f"{'column' if len(controls) == 1 else 'columns'} constant leaves {used} complete "
+            f"{'row' if used == 1 else 'rows'}, and the correlation needs at least "
+            f"{MIN_PAIRS + len(controls)}",
+        )
     measured = [
-        _pair(index, other, columns[index], columns[other], request.method, request.level)
+        _pair(
+            index,
+            other,
+            columns[index],
+            columns[other],
+            request.method,
+            request.level,
+            request.part,
+            controls,
+        )
         for index in range(size)
         for other in range(index + 1, size)
     ]
-    complete = pairs(*columns)
-    used = int(complete.columns[0].values.size)
-    excluded = len(complete.excluded)
+    family = sum(1 for pair in measured if pair.p_value is not None)
+    tests = tuple(
+        _test(pair, request.method, request.part, request.correction) for pair in measured
+    )
+    adjusted = _correct(tests, request.correction)
+    measured = [
+        pair._replace(adjusted_p=test.adjusted_p)
+        for pair, test in zip(measured, adjusted, strict=True)
+    ]
     listed, unlisted = list_excluded(complete.excluded)
     names = [column.name for column in columns]
     title = f"Correlation of {joined(names)}" if size <= 4 else f"Correlation of {size} columns"
@@ -524,15 +964,26 @@ def _analyse(request: CorrelationRequest) -> ToolResult:
         tool="correlation",
         title=title,
         level=request.level,
-        tests=tuple(_test(pair, request.method) for pair in measured),
+        tests=adjusted,
         assumptions=_assumptions(request.method),
         warnings=warnings,
-        interpretation=_interpretation(measured, request.method, request.level),
-        methods_fragment=_methods(request.method),
+        interpretation=_interpretation(
+            measured,
+            request.method,
+            request.level,
+            request.part,
+            controls,
+            request.correction,
+            family,
+        ),
+        methods_fragment=_methods(request, controls, family),
         counts=Counts(n_offered=used + excluded, n_used=used, n_excluded=excluded),
         excluded=listed,
         excluded_unlisted=unlisted,
-        tables=(_matrix(columns, measured), _pairs_table(measured)),
+        tables=(
+            _matrix(columns, measured, request.part, controls),
+            _pairs_table(measured, request.correction, family),
+        ),
         plots=_plots(measured),
     )
 
