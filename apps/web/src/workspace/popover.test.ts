@@ -76,4 +76,25 @@ describe("placePopoverWithin", () => {
     expect(left).toBe(0);
     expect(top).toBe(0);
   });
+
+  // The app's sticky footer and header are chrome the menu must open above, not over:
+  // the insets are what the ranking table reads from those two bars before placing it.
+  const INSETS = { top: 64, right: 0, bottom: 42, left: 0 };
+
+  it("flips above a bottom row rather than opening over the sticky footer", () => {
+    // 1440×900 with a 42px footer: the kebab's bottom is 20px above the footer.
+    const trigger = { top: 759, bottom: 785, left: 1246, right: 1323 };
+    const viewport = { width: 1440, height: 900 };
+    const { top, left } = placePopoverWithin(trigger, MENU, viewport, INSETS);
+    expect(top).toBe(667); // 759 - 4 - 88 — above the trigger, clear of the footer
+    expect(top + MENU.height).toBeLessThanOrEqual(900 - INSETS.bottom);
+    expect(left).toBe(1115);
+  });
+
+  it("never opens above into the sticky header", () => {
+    const trigger = { top: 70, bottom: 102, left: 1246, right: 1323 };
+    const viewport = { width: 1440, height: 900 };
+    const { top } = placePopoverWithin(trigger, MENU, viewport, INSETS);
+    expect(top).toBeGreaterThanOrEqual(INSETS.top);
+  });
 });

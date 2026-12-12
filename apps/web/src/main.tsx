@@ -10,6 +10,7 @@ import { API_BASE, api } from "./api/client";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { ErrorReportConsent } from "./components/ErrorReportConsent";
 import { installErrorReporter, reportApiError } from "./lib/errorReporter";
+import { installPreloadRecovery } from "./lib/preloadRecovery";
 // Self-hosted variable fonts: the API serves a strict `default-src 'self'` CSP, so no
 // CDN (Google Fonts etc.) may be used. Vite fingerprints and emits the woff2 files.
 // Inter carries the home page's display voice as well as its body voice; JetBrains
@@ -68,9 +69,27 @@ if (import.meta.env.PROD && "serviceWorker" in navigator) {
     reloaded = true;
     window.location.reload();
   });
+
+  // A tab opened before a deployment holds the old index, whose lazy chunks the new
+  // build has replaced: the next `import()` fails with "Failed to fetch dynamically
+  // imported module". Reload onto the new document instead of showing that error.
+  installPreloadRecovery(window);
+
   window.addEventListener("load", () => {
     void navigator.serviceWorker.register("/sw.js").catch(() => {
       // A blocked registration (private mode, an old browser) leaves the app fully usable.
     });
+  });
+
+  // The browser only looks for a new worker on navigation (and rarely on its own), so
+  // a tab left open across deployments would never learn one exists. Check when the tab
+  // is brought back, which is when someone is about to click something.
+  const checkForUpdate = (): void => {
+    void navigator.serviceWorker.getRegistration().then((registration) => {
+      void registration?.update();
+    });
+  };
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") checkForUpdate();
   });
 }

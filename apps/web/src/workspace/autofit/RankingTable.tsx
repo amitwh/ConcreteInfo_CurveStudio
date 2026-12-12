@@ -74,6 +74,24 @@ const SORT_KEYS: Record<string, SortKey<RankedFit>> = {
 /** The menu's stylesheet size (13rem wide) for the first, pre-measurement placement. */
 const MENU_ESTIMATE = { width: 208, height: 88 };
 
+/**
+ * The sticky header and footer along the viewport edges, in viewport coordinates.
+ * The menu is placed inside what is left, so a bottom row's menu opens upwards into
+ * the table instead of over — or behind — the footer band.
+ */
+function chromeInsets(): { top: number; right: number; bottom: number; left: number } {
+  const header = document.querySelector<HTMLElement>(".app-header");
+  const footer = document.querySelector<HTMLElement>(".app-footer");
+  const headerBottom = header?.getBoundingClientRect().bottom ?? 0;
+  const footerTop = footer?.getBoundingClientRect().top ?? window.innerHeight;
+  return {
+    top: Math.max(0, headerBottom),
+    right: 0,
+    bottom: Math.max(0, window.innerHeight - footerTop),
+    left: 0,
+  };
+}
+
 function RowActionMenu({
   row,
   onOpen,
@@ -106,10 +124,12 @@ function RowActionMenu({
     const rect = buttonRef.current?.getBoundingClientRect();
     if (rect !== undefined) {
       setAnchor(
-        placePopoverWithin(rect, MENU_ESTIMATE, {
-          width: window.innerWidth,
-          height: window.innerHeight,
-        }),
+        placePopoverWithin(
+          rect,
+          MENU_ESTIMATE,
+          { width: window.innerWidth, height: window.innerHeight },
+          chromeInsets(),
+        ),
       );
     }
     setOpen(true);
@@ -131,6 +151,7 @@ function RowActionMenu({
       buttonRect,
       { width: menuRect.width, height: menuRect.height },
       { width: window.innerWidth, height: window.innerHeight },
+      chromeInsets(),
     );
     if (next.top !== anchor.top || next.left !== anchor.left) setAnchor(next);
   }, [open, anchor]);
