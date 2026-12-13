@@ -15,6 +15,7 @@ export default tseslint.config(
         fetch: "readonly",
         clients: "readonly",
         Promise: "readonly",
+        Request: "readonly",
         URL: "readonly",
       },
     },
