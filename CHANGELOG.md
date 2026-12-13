@@ -4,6 +4,8 @@ All notable changes are listed here. Dates are IST. Format: [Keep a Changelog](h
 
 ## [Unreleased]
 
+## [1.14.0] - 2026-12-13
+
 ### Security
 - **Social sign-in binds to the provider's immutable subject, never the e-mail.** A
   Microsoft token from any tenant could previously carry a victim's address and be signed
@@ -47,6 +49,13 @@ All notable changes are listed here. Dates are IST. Format: [Keep a Changelog](h
   instead of presenting the loadings as settled.
 - **Control-chart capability indices carry a failed stability check** and a warning when
   the chart flags special causes.
+- **The Auto-fit row's Actions menu is no longer painted under the sticky header and
+  rows**: it renders through a portal on the document body and clamps to the chrome's
+  insets, flipping above the trigger near the footer.
+- **A tab left open across a deployment recovers itself**: a failed dynamic import reloads
+  once (at most once per ten seconds), the service worker updates on visibility change,
+  and the offline shell caches the assets its own page references.
+- **Run the tool is themed** with the primary button style on the Statistics page.
 
 ### Added
 - **Equivalence test (TOST)**: asks whether a difference is small enough to call equivalent,
@@ -60,6 +69,14 @@ All notable changes are listed here. Dates are IST. Format: [Keep a Changelog](h
 - **Every statistical tool now explains itself**: the catalogue carries a one-sentence
   summary, shown above the form on the desktop and the web, and the controls are grouped
   under Data and Options. The desktop gains a top-level Statistics menu (page and help).
+- **Both reports carry the house chrome**: every page of the fit report and the statistics
+  report ends with the standard footer — identity, report number, generation time in IST
+  and `Page X of Y` above a brand rule — and the report closes with a disclaimer. The fit
+  report also gains the appendix of the data points the fit was given, at full precision,
+  capped at 200 rows (first and last hundred, with the omitted count stated).
+- **Statistics results export as a PDF** on the web and the desktop: the inputs as
+  recorded, estimates, hypothesis tests, assumption checks, warnings, tables, the plot as
+  drawn, interpretation and methods, in the same report chrome.
 
 ### Changed
 - **The Windows desktop starts lighter**: no Auto-fit worker is pre-warmed at launch on
@@ -70,6 +87,10 @@ All notable changes are listed here. Dates are IST. Format: [Keep a Changelog](h
   projects are pruned off the GUI thread; `--startup-timing` writes to a file for windowed
   builds; the frozen selftest fails below 190 catalogue models; and the install record is
   sent five seconds after the window appears.
+- **The web app downloads less on every deployment**: React and the router sit in a vendor
+  chunk whose address survives a deploy, and TanStack Query moved into the admin-only
+  chunk. First-visit JavaScript is 117.3 KB gzip (from 128.2 KB); a returning visit after
+  a deployment re-fetches 35 KB instead of 128 KB.
 
 ## [1.13.0] - 2026-11-27
 

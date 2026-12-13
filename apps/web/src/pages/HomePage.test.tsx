@@ -543,7 +543,7 @@ describe("HomePage", () => {
       expect(scoped.getByText(asset.file)).toBeTruthy();
       const download = scoped.getByRole("link", { name: `Download ${asset.file}` });
       expect(download.getAttribute("href")).toBe(
-        `${RELEASES_URL}/download/v1.13.0/${asset.file}`,
+        `${RELEASES_URL}/download/v1.14.0/${asset.file}`,
       );
       expect(download.getAttribute("href")).toBe(releaseAssetUrl(asset.file));
     }
