@@ -6,7 +6,8 @@ already configured in `config.json`.
 
 Runtime input: set `LICENSING_KEY` (serial key) in the environment, or
 `LICENSING_API_KEY` for server-side API-key mode. Both are optional when
-a user-entered key is activated at runtime.
+a user-entered key is activated at runtime. Set
+`LICENSING_CALL_HOME_ENFORCED=true` to override `call_home.enforced`.
 
 ```python
 from curvestudio_api.licensing import check_state, activate, require_licensed, status

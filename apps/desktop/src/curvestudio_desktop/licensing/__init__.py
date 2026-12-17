@@ -14,6 +14,7 @@ the credential for the chosen auth path:
 - ``LICENSING_SERVER_URL``  override the baked server URL
 - ``LICENSING_APP_SLUG``    override the baked app slug
 - ``LICENSING_PUBLIC_KEY``  override the pinned public key (PEM)
+- ``LICENSING_CALL_HOME_ENFORCED`` boolean override for ``call_home.enforced``
 - ``LICENSING_STORAGE_PATH`` cache file location (default ~/.applicense/<slug>.json)
 - ``LICENSING_DEVICE_FINGERPRINT`` override the derived device fingerprint
 """
@@ -70,6 +71,26 @@ class LicensingError(RuntimeError):
         self.reason = reason or message
 
 
+_BOOL_ENV_NAMES = (
+    "LICENSING_CALL_HOME_ENFORCED",
+    "CALL_HOME_ENFORCED",
+    "call_home.enforced",
+)
+
+
+def _env_bool(names: tuple[str, ...]) -> Optional[bool]:
+    for name in names:
+        raw = os.environ.get(name)
+        if raw is None or not raw.strip():
+            continue
+        value = raw.strip().lower()
+        if value in ("1", "true", "yes", "on"):
+            return True
+        if value in ("0", "false", "no", "off"):
+            return False
+    return None
+
+
 def config() -> dict[str, Any]:
     """Return the baked integration config with environment overrides applied."""
     cfg = json.loads(json.dumps(_DEFAULT_CONFIG))
@@ -79,6 +100,11 @@ def config() -> dict[str, Any]:
         cfg["app_slug"] = os.environ["LICENSING_APP_SLUG"]
     if os.environ.get("LICENSING_PUBLIC_KEY"):
         cfg["public_key"] = os.environ["LICENSING_PUBLIC_KEY"]
+    enforced = _env_bool(_BOOL_ENV_NAMES)
+    if enforced is not None:
+        call_home = dict(cfg.get("call_home") or {})
+        call_home["enforced"] = enforced
+        cfg["call_home"] = call_home
     return cfg
 
 
