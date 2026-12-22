@@ -138,6 +138,8 @@ export interface BrochureCoverPage {
   lede: string;
   stats: readonly BrochureStatCard[];
   canonicalUrl: string;
+  contactEmail: string;
+  contactPhone: string;
   licence: string;
   productLine: string;
   generatedAt: string;
@@ -247,11 +249,15 @@ export function buildBrochureModel(meta: BrochureMeta): BrochureModel {
     {
       kind: "cover",
       eyebrow: HERO_EYEBROW,
-      headline: [HERO_HEADLINE.lead, HERO_HEADLINE.middle],
+      /* the middle headline line is broken by hand: at the cover's display size the
+         full sentence wraps alone, and "and ranked." reads worse than a clean break */
+      headline: [HERO_HEADLINE.lead, "Every curve fitted", "and ranked."],
       headlineAccent: HERO_HEADLINE.accent,
       lede: HERO_LEDE,
       stats: statCards(),
       canonicalUrl: meta.canonicalUrl,
+      contactEmail: meta.contactEmail,
+      contactPhone: meta.contactPhone,
       licence: LICENCE_LINE,
       productLine: PRODUCT_LINE,
       generatedAt: generatedLabel,

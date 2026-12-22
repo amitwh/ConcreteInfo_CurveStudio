@@ -51,8 +51,17 @@ const MUTED = "#6e6c6c";
 const RULE = "#e3e3e3";
 const BAND = "#f1f1f1";
 const ACCENT = "#e5461f";
+const ACCENT_TINT = "#fbeae4";
 const TEAL = "#0f7d80";
 const AMBER = "#c07d05";
+
+/** The contact line every page's footer carries: brand, e-mail, phone, site. */
+const FOOTER_CONTACT =
+  "ConcreteInfo CurveStudio · amit@concreteinfo.in · +91 99309 54848 · curvestudio.concreteinfo.online";
+
+/** How far the contact line starts right of the page margin: the footer logo's width
+ *  plus a gap. When the logo cannot load, the line starts at the margin itself. */
+const WITH_FOOTER_LOGO_INDENT = 41;
 
 /* ---- the styles -------------------------------------------------------------------- */
 
@@ -116,11 +125,18 @@ const styles = StyleSheet.create({
   },
   coverStats: {
     flexDirection: "row",
-    marginTop: 44,
+    marginTop: 0,
+  },
+  coverStatsPanel: {
+    backgroundColor: ACCENT_TINT,
+    borderRadius: 6,
+    paddingTop: 16,
+    paddingBottom: 14,
+    paddingHorizontal: 18,
   },
   coverStat: {
     borderTopWidth: 0.9,
-    borderTopColor: RULE,
+    borderTopColor: ACCENT,
     paddingTop: 9,
   },
   coverStatValue: {
@@ -133,28 +149,42 @@ const styles = StyleSheet.create({
   },
   coverStatCaption: {
     fontSize: 8.5,
-    color: MUTED,
+    color: BODY,
     marginTop: 5,
     lineHeight: 1.35,
   },
-  coverFoot: {
+  /* the cover's bottom band: the contact block, filled, edge to edge */
+  coverBand: {
     position: "absolute",
-    bottom: PAGE_MARGIN,
-    left: PAGE_MARGIN,
-    right: PAGE_MARGIN,
-    borderTopWidth: 0.7,
-    borderTopColor: RULE,
-    paddingTop: 12,
+    bottom: 0,
+    left: 0,
+    right: 0,
+    backgroundColor: BAND,
+    paddingTop: 16,
+    paddingBottom: 18,
+    paddingHorizontal: PAGE_MARGIN,
+    flexDirection: "row",
+    justifyContent: "space-between",
   },
-  coverFootUrl: {
+  coverBandUrl: {
     fontFamily: BROCHURE_FONT_FAMILIES.numeric,
-    fontSize: 9,
-    color: INK,
+    fontSize: 10,
+    color: ACCENT,
   },
-  coverFootLine: {
+  coverBandLine: {
     fontSize: 8.5,
+    color: BODY,
+    marginTop: 5,
+  },
+  coverBandRight: {
+    alignItems: "flex-end",
+    justifyContent: "flex-end",
+  },
+  coverBandNote: {
+    fontSize: 8,
     color: MUTED,
     marginTop: 4,
+    textAlign: "right",
   },
   sectionTitle: {
     fontFamily: BROCHURE_FONT_FAMILIES.display,
@@ -521,7 +551,7 @@ const styles = StyleSheet.create({
   columnsRow: {
     flexDirection: "row",
   },
-  /* ---- the footer ---- */
+  /* ---- the footer: the logo, the contact line and the page number, on every page ---- */
   footerRule: {
     position: "absolute",
     bottom: PAGE_MARGIN,
@@ -530,16 +560,25 @@ const styles = StyleSheet.create({
     height: 0.7,
     backgroundColor: RULE,
   },
-  footerBrand: {
+  footerLogo: {
     position: "absolute",
-    bottom: PAGE_MARGIN - 13,
+    bottom: PAGE_MARGIN - 16,
     left: PAGE_MARGIN,
-    fontSize: 7.5,
+    width: 34,
+    height: 9,
+    objectFit: "contain",
+  },
+  footerContact: {
+    position: "absolute",
+    bottom: PAGE_MARGIN - 14,
+    left: PAGE_MARGIN + (WITH_FOOTER_LOGO_INDENT as number),
+    right: PAGE_MARGIN + 40,
+    fontSize: 7,
     color: MUTED,
   },
   footerPage: {
     position: "absolute",
-    bottom: PAGE_MARGIN - 13,
+    bottom: PAGE_MARGIN - 14,
     right: PAGE_MARGIN,
     fontFamily: BROCHURE_FONT_FAMILIES.numeric,
     fontSize: 7.5,
@@ -1060,45 +1099,98 @@ function CoverPage({
       <Text {...NO_HYPHENATION} style={styles.coverLede}>
         {page.lede}
       </Text>
-      <View style={styles.coverStats}>
-        {page.stats.map((stat) => (
-          <View
-            key={stat.caption}
-            style={[styles.gridCell, { width, marginRight: CARD_GAP }]}
-          >
-            <View style={styles.coverStat}>
-              <Text {...NO_HYPHENATION} style={styles.coverStatValue}>
-                {stat.value}
-              </Text>
-              <Text {...NO_HYPHENATION} style={styles.coverStatCaption}>
-                {stat.caption}
-              </Text>
+      {/* the stats sit in the lower half, so the cover reads head → proof → contact */}
+      <View style={{ flexGrow: 1 }} />
+      <View style={styles.coverStatsPanel}>
+        <View style={styles.coverStats}>
+          {page.stats.map((stat) => (
+            <View
+              key={stat.caption}
+              style={[styles.gridCell, { width, marginRight: CARD_GAP }]}
+            >
+              <View style={styles.coverStat}>
+                <Text {...NO_HYPHENATION} style={styles.coverStatValue}>
+                  {stat.value}
+                </Text>
+                <Text {...NO_HYPHENATION} style={styles.coverStatCaption}>
+                  {stat.caption}
+                </Text>
+              </View>
             </View>
-          </View>
-        ))}
+          ))}
+        </View>
       </View>
-      <View style={styles.coverFoot}>
-        <Text {...NO_HYPHENATION} style={styles.coverFootUrl}>
-          {page.canonicalUrl}
-        </Text>
-        <Text {...NO_HYPHENATION} style={styles.coverFootLine}>
-          {page.licence}
-        </Text>
-        <Text {...NO_HYPHENATION} style={styles.coverFootLine}>
-          {page.productLine}
-        </Text>
-        <Text {...NO_HYPHENATION} style={styles.coverFootLine}>
-          {`Generated ${page.generatedAt} · CurveStudio v${page.version}`}
-        </Text>
+      <View style={{ height: 30 }} />
+      <View style={styles.coverBand}>
+        <View>
+          <Text {...NO_HYPHENATION} style={styles.coverBandUrl}>
+            {page.canonicalUrl}
+          </Text>
+          <Text {...NO_HYPHENATION} style={styles.coverBandLine}>
+            {page.contactEmail}
+          </Text>
+          <Text {...NO_HYPHENATION} style={styles.coverBandLine}>
+            {page.contactPhone}
+          </Text>
+        </View>
+        <View style={styles.coverBandRight}>
+          <Text {...NO_HYPHENATION} style={styles.coverBandNote}>
+            {page.licence}
+          </Text>
+          <Text {...NO_HYPHENATION} style={styles.coverBandNote}>
+            {page.productLine}
+          </Text>
+          <Text {...NO_HYPHENATION} style={styles.coverBandNote}>
+            {`Generated ${page.generatedAt} · CurveStudio v${page.version}`}
+          </Text>
+        </View>
       </View>
     </Page>
   );
 }
 
+/** The footer every page except the cover carries: the logo, the contact line and the
+ *  page number, above one hairline rule. The number is passed in as a literal because
+ *  every page of this document is exactly one react-pdf Page, so the model knows it —
+ *  the render-prop text refuses to render from inside a nested component. */
+function PageFooter({
+  logoDataUrl,
+  pageNumber,
+}: {
+  logoDataUrl: string | null;
+  pageNumber?: string;
+}): ReactElement {
+  return (
+    <>
+      <View fixed style={styles.footerRule} />
+      {logoDataUrl !== null ? <Image fixed src={logoDataUrl} style={styles.footerLogo} /> : null}
+      <Text
+        fixed
+        {...NO_HYPHENATION}
+        style={[
+          styles.footerContact,
+          ...(logoDataUrl === null ? [{ left: PAGE_MARGIN }] : []),
+        ]}
+      >
+        {FOOTER_CONTACT}
+      </Text>
+      {pageNumber !== undefined ? (
+        <Text fixed {...NO_HYPHENATION} style={styles.footerPage}>
+          {pageNumber}
+        </Text>
+      ) : null}
+    </>
+  );
+}
+
 function SectionPage({
   page,
+  logoDataUrl,
+  pageNumber,
 }: {
   page: Extract<BrochurePage, { kind: "section" }>;
+  logoDataUrl: string | null;
+  pageNumber: string;
 }): ReactElement {
   return (
     <Page size={[A4_WIDTH, A4_HEIGHT]} style={styles.page}>
@@ -1121,26 +1213,21 @@ function SectionPage({
           {renderBlock(block, CONTENT_WIDTH)}
         </View>
       ))}
-      <View fixed style={styles.footerRule} />
-      <Text fixed {...NO_HYPHENATION} style={styles.footerBrand}>
-        ConcreteInfo · CurveStudio
-      </Text>
-      <Text
-        fixed
-        {...NO_HYPHENATION}
-        style={styles.footerPage}
-        render={({ pageNumber, totalPages }) => `${pageNumber} / ${totalPages}`}
-      />
+      <PageFooter logoDataUrl={logoDataUrl} pageNumber={pageNumber} />
     </Page>
   );
 }
 
 function BackPage({
   page,
+  logoDataUrl,
   concreteInfoLogoDataUrl,
+  pageNumber,
 }: {
   page: Extract<BrochurePage, { kind: "back" }>;
+  logoDataUrl: string | null;
   concreteInfoLogoDataUrl: string | null;
+  pageNumber: string;
 }): ReactElement {
   return (
     <Page size={[A4_WIDTH, A4_HEIGHT]} style={styles.page}>
@@ -1155,10 +1242,13 @@ function BackPage({
           Contact
         </Text>
         <Text {...NO_HYPHENATION} style={styles.backContact}>
-          {page.contactEmail}
+          {`Write to us — ${page.contactEmail}`}
         </Text>
         <Text {...NO_HYPHENATION} style={styles.backContact}>
-          {page.contactPhone}
+          {`Call — ${page.contactPhone}`}
+        </Text>
+        <Text {...NO_HYPHENATION} style={styles.backContact}>
+          {`Online — ${page.canonicalUrl}`}
         </Text>
         <Text {...NO_HYPHENATION} style={styles.backLine}>
           {page.productLine}
@@ -1175,16 +1265,7 @@ function BackPage({
           </Text>
         </View>
       </View>
-      <View fixed style={styles.footerRule} />
-      <Text fixed {...NO_HYPHENATION} style={styles.footerBrand}>
-        ConcreteInfo · CurveStudio
-      </Text>
-      <Text
-        fixed
-        {...NO_HYPHENATION}
-        style={styles.footerPage}
-        render={({ pageNumber, totalPages }) => `${pageNumber} / ${totalPages}`}
-      />
+      <PageFooter logoDataUrl={logoDataUrl} pageNumber={pageNumber} />
     </Page>
   );
 }
@@ -1211,11 +1292,20 @@ export function Brochure({
             <BackPage
               key="back"
               page={page}
+              logoDataUrl={logoDataUrl}
               concreteInfoLogoDataUrl={concreteInfoLogoDataUrl}
+              pageNumber={`${model.pages.length} / ${model.pages.length}`}
             />
           );
         }
-        return <SectionPage key={`section-${index}`} page={page} />;
+        return (
+          <SectionPage
+            key={`section-${index}`}
+            page={page}
+            logoDataUrl={logoDataUrl}
+            pageNumber={`${index + 1} / ${model.pages.length}`}
+          />
+        );
       })}
     </Document>
   );
