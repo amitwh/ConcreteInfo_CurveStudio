@@ -1031,6 +1031,8 @@ runs offline.
 The hosted web app is free to use until 26 January 2027. From 27 January 2027 it costs ₹99 a
 month, which covers hosting. Your datasets stay in your account either way, and they are not
 sold or shared for advertising.
+Subscriptions are handled by Razorpay's own checkout page (UPI, cards, netbanking): the
+profile's manage-subscription page hands you the link and reads the subscription's state.
 Self-hosting the web app under the same AGPL licence costs nothing; the fee applies only to
 the hosted service.
 

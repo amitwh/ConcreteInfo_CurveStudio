@@ -48,12 +48,14 @@ The full home page, end to end: [![Full page](docs/screenshots/home-full.png)](d
 | OAuth sign-in (e-mail, Google, Microsoft) | Done |
 | Standard PDF reports: footer, report number, data appendix, disclaimer — fits and statistics results | Done |
 | Licensing integration groundwork (vendored, not yet wired into either app) | Landed; no user-facing effect yet |
-| Billing enforcement, multivariable fitting, optimisation studio | Planned |
+| Razorpay subscriptions for the hosted web app (₹99/month): subscription page, webhooks,
+  plan gating — shipped dormant, opening 27 January 2027 | Done, gated until 27 Jan 2027 |
+| Multivariable fitting, optimisation studio | Planned |
 
 ## Costs
 
 - **The desktop app is free, and it stays free.** No account, no fee, works fully offline. On first launch and after an upgrade it sends one anonymous install record (version, operating system, package type) so we know how many installations exist; turn it off under Edit → Preferences → Privacy. Nothing else ever leaves your computer.
-- **The hosted web app is free to use until 26 January 2027.** From 27 January 2027 it costs ₹99 a month, which covers hosting. Your datasets stay in your account either way, and they are not sold or shared for advertising.
+- **The hosted web app is free to use until 26 January 2027.** From 27 January 2027 it costs ₹99 a month, which covers hosting, paid through Razorpay's checkout (UPI, cards, netbanking). Your datasets stay in your account either way, and they are not sold or shared for advertising.
 - **Self-hosting is free** under the same AGPL licence — a one-command Docker Compose stack, see [`deploy/README.md`](deploy/README.md). Billing is off by default, so a self-hosted install has no limits and never contacts a payment provider.
 
 ## Architecture

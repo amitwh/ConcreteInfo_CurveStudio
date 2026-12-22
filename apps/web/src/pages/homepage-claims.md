@@ -272,7 +272,7 @@ about page, the help's costs subsection and the README — reads it from this re
 | "The desktop app is free, and it stays free" / "Free, permanently" | The desktop About dialog, `apps/desktop/src/curvestudio_desktop/views/dialogs.py` ("use it at no cost … the desktop app stays free"); no licensing or billing code is wired into the desktop app (the vendored `licensing/` packages have no importers yet) |
 | "Self-host it under the same licence and the fee never applies" | `README.md`, "Free, and self-hostable": billing is off by default, a self-hosted install has no limits and never contacts a payment provider |
 | "Your datasets stay in your account either way, and they are not sold or shared for advertising" | As the desktop/web split's row above |
-| Enforcement note | The copy states the price; nothing enforces it yet. Turning the fee on is separate work (the web-side `apps/api/src/curvestudio_api/licences.py` connector exists but refuses with `BILLING_OFF` while unconfigured). This ledger entry states copy, not a working paywall |
+| Enforcement note | The copy states the price and the enforcement now exists: Razorpay subscriptions (`apps/api/src/curvestudio_api/modules/billing/`, 22/12/2026) refuse any sale before 27 January 2027 IST (`CURVESTUDIO_BILLING_ENABLED_AT`) and while unconfigured (`BILLING_OFF`). The fee takes effect when the Razorpay keys and plan id are set in the deployment's environment; until then the subscription page renders its quiet state |
 
 ## Claims that are not yet fully backed
 
