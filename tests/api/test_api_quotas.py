@@ -293,7 +293,7 @@ def test_migration_0006_can_be_rolled_back_and_reapplied(
         columns = {c["name"] for c in inspect(connection).get_columns("users")}
         plan_names = {row[0] for row in connection.execute(text("SELECT name FROM plans"))}
     assert "plan_override" in columns
-    assert plan_names == {"free", "self-hosted"}
+    assert plan_names == {"free", "hosted", "self-hosted"}  # hosted is the 0020 subscription row
 
 
 # -- plan override setter --------------------------------------------------------------------------

@@ -4,6 +4,28 @@ All notable changes are listed here. Dates are IST. Format: [Keep a Changelog](h
 
 ## [Unreleased]
 
+### Added
+- **The Razorpay subscription backend for the hosted plan.** A signed-in account can start a
+  ₹99/month subscription (`POST /billing/subscribe`) through Razorpay's hosted subscription
+  page — the API returns the page's `short_url`, and the account moves to the new seeded
+  `hosted` plan (200 datasets, 500 MB, 2000 fits, 100 Auto-fits a day) only when Razorpay's
+  `subscription.activated`/`subscription.charged` webhook confirms the money. Cancellation
+  (`POST /billing/subscription/cancel`) is at the cycle's end and the plan override falls
+  away when the `subscription.cancelled` webhook arrives; a housekeeping pass lapses
+  subscriptions whose paid cycle ended more than three days ago without a renewing webhook
+  (Razorpay retries failed charges for a while first). Webhook deliveries are verified with
+  HMAC-SHA256 over the raw body (`X-Razorpay-Signature`), de-duplicated on Razorpay's
+  per-event id (`X-Razorpay-Event-Id`, stored uniquely in the new `billing_events` table),
+  and answered 200 even when they name a subscription this server has never seen. The new
+  `subscriptions` table mirrors Razorpay's status per account; the whole connector is gated
+  by `CURVESTUDIO_BILLING_ENABLED_AT` (default 27 January 2027 IST) and stays off until all
+  four `CURVESTUDIO_RAZORPAY_*` key values are configured — the `billing_enabled` switch is
+  untouched by it. New settings: `CURVESTUDIO_RAZORPAY_KEY_ID`, `CURVESTUDIO_RAZORPAY_KEY_SECRET`,
+  `CURVESTUDIO_RAZORPAY_WEBHOOK_SECRET`, `CURVESTUDIO_RAZORPAY_PLAN_ID`,
+  `CURVESTUDIO_RAZORPAY_URL` (API base), `CURVESTUDIO_RAZORPAY_TOTAL_CYCLES` (12 by default;
+  Razorpay allows at most 1,200 monthly cycles), `CURVESTUDIO_BILLING_ENABLED_AT`, plus
+  migration 0020.
+
 ## [1.14.0] - 2026-12-13
 
 ### Security

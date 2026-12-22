@@ -1,6 +1,7 @@
 """Settings read from the environment (prefix ``CURVESTUDIO_``); secrets never have defaults."""
 
 import json
+from datetime import datetime
 from functools import cached_property
 from pathlib import Path
 from typing import Annotated, Literal, Self, cast
@@ -74,6 +75,22 @@ class Settings(BaseSettings):
     # JSON object mapping the portal's plan codes (a plan's feature flags) to plan names here.
     licence_plan_map: str = ""
     licence_portal_url: str = ""
+    # The Razorpay subscription connector (``modules/billing``). Empty key_id, key_secret,
+    # webhook_secret or plan_id means the connector is off (see ``razorpay_configured``); the
+    # global billing_enabled switch is NOT flipped by it — that one stays manual.
+    razorpay_key_id: str = ""
+    razorpay_key_secret: SecretStr | None = None
+    razorpay_webhook_secret: SecretStr | None = None
+    # The Razorpay plan the subscription sells (``plan_...`` in the Razorpay dashboard).
+    razorpay_plan_id: str = ""
+    # The API base; the Razorpay test server substitutes for it in a staging install.
+    razorpay_url: str = "https://api.razorpay.com/v1"
+    # Billing cycles (months) one subscription runs for. The Razorpay API allows 100 years of
+    # monthly cycles; the owner tunes this without a code change.
+    razorpay_total_cycles: int = Field(default=12, ge=1)
+    # The first instant (IST) subscriptions may be sold. Empty means 27 January 2027 IST — the
+    # launch date — so a blank env value keeps the default rather than disabling the gate.
+    billing_enabled_at: datetime | None = None
     web_dist: Path | None = None
     # Public address of the web app, used in the links of transactional email.
     app_url: str = "http://localhost:5173"
@@ -174,11 +191,21 @@ class Settings(BaseSettings):
         "oauth_google_client_secret",
         "oauth_microsoft_client_secret",
         "oauth_linkedin_client_secret",
+        "razorpay_key_secret",
+        "razorpay_webhook_secret",
         mode="before",
     )
     @classmethod
     def _empty_oauth_secret_is_unset(cls, value: object) -> object:
-        """``CURVESTUDIO_OAUTH_..._CLIENT_SECRET=`` (as in ``.env.example``) means not set."""
+        """``CURVESTUDIO_OAUTH_..._CLIENT_SECRET=`` (and the Razorpay secrets likewise) means
+        not set."""
+        return None if isinstance(value, str) and not value.strip() else value
+
+    @field_validator("billing_enabled_at", mode="before")
+    @classmethod
+    def _empty_billing_enabled_at_is_default(cls, value: object) -> object:
+        """``CURVESTUDIO_BILLING_ENABLED_AT=`` (as in ``.env.example``) means the default date,
+        not a disabled gate; the default itself lives in ``modules/billing/service.py``."""
         return None if isinstance(value, str) and not value.strip() else value
 
     @model_validator(mode="after")

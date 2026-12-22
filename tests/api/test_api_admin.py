@@ -1072,9 +1072,11 @@ def test_plans_update_validates_limits(
     listed = client.get(f"{ADMIN}/plans", headers=admin)
     assert listed.status_code == 200, listed.text
     plans = {plan["name"]: plan for plan in listed.json()}
-    assert list(plans) == ["free", "self-hosted"]  # by name
+    assert list(plans) == ["free", "hosted", "self-hosted"]  # by name
     assert plans["free"] == {"name": "free", "limits": FREE_LIMITS}
-    # The self-hosted row stores no Auto-fit allowance: the default is what applies and is shown.
+    # The hosted row (0020) starts at the same generous limits; the self-hosted row stores no
+    # Auto-fit allowance: the default is what applies and is shown.
+    assert plans["hosted"]["limits"] == FREE_LIMITS
     assert plans["self-hosted"]["limits"] == FREE_LIMITS
 
     url = f"{ADMIN}/plans/free"

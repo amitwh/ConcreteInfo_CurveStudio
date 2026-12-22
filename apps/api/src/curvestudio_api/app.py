@@ -35,6 +35,7 @@ from curvestudio_api.migrations import upgrade_to_head
 from curvestudio_api.modules import register_models
 from curvestudio_api.modules.admin import router as admin
 from curvestudio_api.modules.admin.requeststats import RequestStats
+from curvestudio_api.modules.billing import router as billing
 from curvestudio_api.modules.errors import router as error_events
 from curvestudio_api.modules.errors.capture import (
     install_error_log_handler,
@@ -171,6 +172,7 @@ def create_app(
         autofits,
         stat_routes,
         installs,
+        billing,
         error_events,
         admin,
     ):

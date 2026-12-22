@@ -13,6 +13,7 @@ from curvestudio_api.db import SessionFactory
 from curvestudio_api.logging_setup import get_logger, log_fields
 from curvestudio_api.modules.admin.models import RequestStatDaily
 from curvestudio_api.modules.admin.requeststats import RequestStats, merge_into_daily
+from curvestudio_api.modules.billing import service as subscriptions
 from curvestudio_api.modules.errors.capture import bind_error_capture_sink
 from curvestudio_api.modules.errors.models import ErrorEvent
 from curvestudio_api.modules.errors.service import CLOSED_STATUSES
@@ -100,15 +101,16 @@ def purge(session_factory: SessionFactory, now: datetime | None = None) -> Purge
 
 
 class Housekeeper:
-    """Runs :func:`purge`, the request-statistics merge and the licence re-check every
-    ``interval_s`` seconds on a daemon thread.
+    """Runs :func:`purge`, the request-statistics merge, the licence re-check and the
+    subscription lapse pass every ``interval_s`` seconds on a daemon thread.
 
     The merge sums what the middleware counted since the previous run into the current IST
     day's ``request_stats_daily`` rows. The counters are emptied first, so a merge that then
     cannot reach the database loses that run's counts; the purge has nothing to lose and simply
     runs again next time. The re-check runs only while the licence connector is configured,
     at most once an hour of wall clock (``RECHECK_INTERVAL_S``), and a portal it cannot reach
-    is logged and waited for, never raised past the loop.
+    is logged and waited for, never raised past the loop. The lapse pass runs on the same
+    hourly clock while the Razorpay connector is configured and open.
     """
 
     def __init__(
@@ -119,13 +121,16 @@ class Housekeeper:
         settings: Settings,
         stats: RequestStats,
         recheck: Recheck = licences.recheck,
+        lapse: Recheck = subscriptions.lapse_overdue,
     ) -> None:
         self._sessions = session_factory
         self._interval_s = interval_s
         self._settings = settings
         self._stats = stats
         self._recheck = recheck
+        self._lapse = lapse
         self._last_recheck: float | None = None
+        self._last_lapse: float | None = None
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
 
@@ -144,10 +149,11 @@ class Housekeeper:
 
     def run_once(self) -> PurgeResult:
         """One run: purge, merge the request statistics into today's rows (by IST), then
-        re-check the licences when their hour is up."""
+        re-check the licences and lapse overdue subscriptions when their hour is up."""
         result = purge(self._sessions)
         merged = self._merge_stats()
         checked = self._recheck_licences()
+        lapsed = self._lapse_subscriptions()
         _log.info(
             "purged",
             extra=log_fields(
@@ -158,9 +164,26 @@ class Housekeeper:
                 request_stats=result.request_stats,
                 stats_merged=merged,
                 **({} if checked is None else {"licences_checked": checked}),
+                **({} if lapsed is None else {"subscriptions_lapsed": lapsed}),
             ),
         )
         return result
+
+    def _lapse_subscriptions(self) -> int | None:
+        """The subscription lapse pass, when the connector is configured, open and its hour is
+        up; how many subscriptions were lapsed, or ``None`` when it did not run."""
+        if not subscriptions.open_at(self._settings):
+            return None
+        now = time.monotonic()
+        if self._last_lapse is not None and now - self._last_lapse < RECHECK_INTERVAL_S:
+            return None
+        self._last_lapse = now
+        try:
+            with self._sessions() as db:
+                return int(self._lapse(db, self._settings))
+        except Exception:
+            _log.exception("the subscription lapse pass failed")
+            return None
 
     def _recheck_licences(self) -> int | None:
         """The licence re-check, when the connector is on and its hour is up; how many

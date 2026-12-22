@@ -448,7 +448,7 @@ def test_group_labels_match_the_core_accessor(shared_client: TestClient, tmp_pat
 def test_migration_0015_round_trip(tmp_path: Path) -> None:
     engine: Engine = create_app(make_settings(tmp_path)).state.ctx.engine
     upgrade_to_head(engine)
-    assert current_revision(engine) == "0019"
+    assert current_revision(engine) == "0020"
     assert "stat_results" in inspect(engine).get_table_names()
 
     command.downgrade(_config(engine), "0014")
@@ -456,7 +456,7 @@ def test_migration_0015_round_trip(tmp_path: Path) -> None:
     assert "stat_results" not in inspect(engine).get_table_names()
 
     upgrade_to_head(engine)
-    assert current_revision(engine) == "0019"
+    assert current_revision(engine) == "0020"
     assert "stat_results" in inspect(engine).get_table_names()
     columns = {column["name"]: column for column in inspect(engine).get_columns("stat_results")}
     assert set(columns) == {
@@ -504,7 +504,7 @@ def test_the_history_listing_reads_no_result_body(shared_client: TestClient) -> 
 def test_migration_0017_round_trip(tmp_path: Path) -> None:
     engine: Engine = create_app(make_settings(tmp_path)).state.ctx.engine
     upgrade_to_head(engine)
-    assert current_revision(engine) == "0019"
+    assert current_revision(engine) == "0020"
     columns = {column["name"]: column for column in inspect(engine).get_columns("stat_results")}
     assert "title" in columns and columns["title"]["nullable"] is True
 
@@ -513,4 +513,4 @@ def test_migration_0017_round_trip(tmp_path: Path) -> None:
     assert "title" not in columns
 
     upgrade_to_head(engine)
-    assert current_revision(engine) == "0019"
+    assert current_revision(engine) == "0020"

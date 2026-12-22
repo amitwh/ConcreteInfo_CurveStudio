@@ -986,6 +986,63 @@
         "title": "BillingOut",
         "type": "object"
       },
+      "BillingStatusOut": {
+        "description": "What the billing page draws: the connector's state, the plan it sells and the\naccount's subscription, if any. ``enabled_at`` is ``None`` while unconfigured.",
+        "properties": {
+          "configured": {
+            "title": "Configured",
+            "type": "boolean"
+          },
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          },
+          "enabled_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Enabled At"
+          },
+          "open": {
+            "title": "Open",
+            "type": "boolean"
+          },
+          "plan": {
+            "title": "Plan",
+            "type": "string"
+          },
+          "price_paise": {
+            "title": "Price Paise",
+            "type": "integer"
+          },
+          "subscription": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SubscriptionOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "configured",
+          "open",
+          "enabled_at",
+          "price_paise",
+          "currency",
+          "plan",
+          "subscription"
+        ],
+        "title": "BillingStatusOut",
+        "type": "object"
+      },
       "Body_create_dataset_api_v1_datasets_post": {
         "properties": {
           "file": {
@@ -6520,6 +6577,71 @@
         "title": "StatsToolsOut",
         "type": "object"
       },
+      "SubscribeOut": {
+        "description": "A started subscription and the link to its hosted Razorpay page, which the web app\nopens in a new tab.",
+        "properties": {
+          "checkout_url": {
+            "title": "Checkout Url",
+            "type": "string"
+          },
+          "subscription": {
+            "$ref": "#/components/schemas/SubscriptionOut"
+          }
+        },
+        "required": [
+          "subscription",
+          "checkout_url"
+        ],
+        "title": "SubscribeOut",
+        "type": "object"
+      },
+      "SubscriptionOut": {
+        "description": "The account's subscription row (Razorpay's status mirrored on it).",
+        "properties": {
+          "cancel_at_cycle_end": {
+            "title": "Cancel At Cycle End",
+            "type": "boolean"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "current_period_end": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Period End"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "plan": {
+            "title": "Plan",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "plan",
+          "current_period_end",
+          "cancel_at_cycle_end",
+          "created_at"
+        ],
+        "title": "SubscriptionOut",
+        "type": "object"
+      },
       "SystemOut": {
         "properties": {
           "current_release": {
@@ -8822,6 +8944,145 @@
         "summary": "Open Row",
         "tags": [
           "autofit"
+        ]
+      }
+    },
+    "/api/v1/billing/status": {
+      "get": {
+        "description": "The connector's state, the plan it sells and the account's subscription, if any.\nAnswers 200 whether the connector is configured or not.",
+        "operationId": "billing_status_api_v1_billing_status_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BillingStatusOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Billing Status",
+        "tags": [
+          "billing",
+          "billing"
+        ]
+      }
+    },
+    "/api/v1/billing/subscribe": {
+      "post": {
+        "description": "Start a subscription: Razorpay creates it and the answer carries the link to its\nhosted subscription page, which the web app opens in a new tab. The plan moves to\n``hosted`` only when Razorpay's webhook confirms the first charge.\n\n503 ``BILLING_OFF`` while the connector is unconfigured, 403 ``BILLING_NOT_ENABLED``\nbefore the opening date, 409 ``BILLING_INVALID`` for an account already subscribed, 502\nwhen Razorpay refuses or cannot be reached.",
+        "operationId": "subscribe_api_v1_billing_subscribe_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubscribeOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Subscribe",
+        "tags": [
+          "billing",
+          "billing"
+        ]
+      }
+    },
+    "/api/v1/billing/subscription": {
+      "get": {
+        "description": "The account's subscription. 404 while the account holds none.",
+        "operationId": "get_subscription_api_v1_billing_subscription_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubscriptionOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Subscription",
+        "tags": [
+          "billing",
+          "billing"
+        ]
+      }
+    },
+    "/api/v1/billing/subscription/cancel": {
+      "post": {
+        "description": "Cancel the account's subscription at the end of the paid cycle; the plan override\nstays until Razorpay's ``subscription.cancelled`` webhook confirms the cycle ended.\n\n409 ``BILLING_INVALID`` when the account holds no cancellable subscription.",
+        "operationId": "cancel_subscription_api_v1_billing_subscription_cancel_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubscriptionOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Cancel Subscription",
+        "tags": [
+          "billing",
+          "billing"
+        ]
+      }
+    },
+    "/api/v1/billing/webhook": {
+      "post": {
+        "description": "Apply one webhook delivery Razorpay posts when a subscription changes.\n\nAnonymous: the signature over the raw body, HMAC-SHA256 with the webhook secret, is the\nauthentication — a body whose signature does not verify is answered 400. A verified event\nis always answered 200 (Razorpay retries anything else for a day), even when it names an\nunknown subscription or cannot be applied: the event is stored, and the ``event_id``\nunique constraint makes a redelivery a no-op.\n\nThe body is read off the ``Request`` and not through a ``Body`` parameter because a\n``bytes`` parameter makes FastAPI parse an ``application/json`` body first — Razorpay's\nown content type — and refuse the delivery as unparseable before the signature ever ran.",
+        "operationId": "webhook_api_v1_billing_webhook_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "boolean"
+                  },
+                  "title": "Response Webhook Api V1 Billing Webhook Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Webhook",
+        "tags": [
+          "billing",
+          "billing"
         ]
       }
     },

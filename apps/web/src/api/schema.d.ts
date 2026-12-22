@@ -559,6 +559,126 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/billing/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Billing Status
+         * @description The connector's state, the plan it sells and the account's subscription, if any.
+         *     Answers 200 whether the connector is configured or not.
+         */
+        get: operations["billing_status_api_v1_billing_status_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/billing/subscribe": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Subscribe
+         * @description Start a subscription: Razorpay creates it and the answer carries the link to its
+         *     hosted subscription page, which the web app opens in a new tab. The plan moves to
+         *     ``hosted`` only when Razorpay's webhook confirms the first charge.
+         *
+         *     503 ``BILLING_OFF`` while the connector is unconfigured, 403 ``BILLING_NOT_ENABLED``
+         *     before the opening date, 409 ``BILLING_INVALID`` for an account already subscribed, 502
+         *     when Razorpay refuses or cannot be reached.
+         */
+        post: operations["subscribe_api_v1_billing_subscribe_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/billing/subscription": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Subscription
+         * @description The account's subscription. 404 while the account holds none.
+         */
+        get: operations["get_subscription_api_v1_billing_subscription_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/billing/subscription/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cancel Subscription
+         * @description Cancel the account's subscription at the end of the paid cycle; the plan override
+         *     stays until Razorpay's ``subscription.cancelled`` webhook confirms the cycle ended.
+         *
+         *     409 ``BILLING_INVALID`` when the account holds no cancellable subscription.
+         */
+        post: operations["cancel_subscription_api_v1_billing_subscription_cancel_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/billing/webhook": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Webhook
+         * @description Apply one webhook delivery Razorpay posts when a subscription changes.
+         *
+         *     Anonymous: the signature over the raw body, HMAC-SHA256 with the webhook secret, is the
+         *     authentication — a body whose signature does not verify is answered 400. A verified event
+         *     is always answered 200 (Razorpay retries anything else for a day), even when it names an
+         *     unknown subscription or cannot be applied: the event is stored, and the ``event_id``
+         *     unique constraint makes a redelivery a no-op.
+         *
+         *     The body is read off the ``Request`` and not through a ``Body`` parameter because a
+         *     ``bytes`` parameter makes FastAPI parse an ``application/json`` body first — Razorpay's
+         *     own content type — and refuse the delivery as unparseable before the signature ever ran.
+         */
+        post: operations["webhook_api_v1_billing_webhook_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/datasets": {
         parameters: {
             query?: never;
@@ -1748,6 +1868,26 @@ export interface components {
         BillingOut: {
             /** Portal Url */
             portal_url: string;
+        };
+        /**
+         * BillingStatusOut
+         * @description What the billing page draws: the connector's state, the plan it sells and the
+         *     account's subscription, if any. ``enabled_at`` is ``None`` while unconfigured.
+         */
+        BillingStatusOut: {
+            /** Configured */
+            configured: boolean;
+            /** Currency */
+            currency: string;
+            /** Enabled At */
+            enabled_at: string | null;
+            /** Open */
+            open: boolean;
+            /** Plan */
+            plan: string;
+            /** Price Paise */
+            price_paise: number;
+            subscription: components["schemas"]["SubscriptionOut"] | null;
         };
         /** Body_create_dataset_api_v1_datasets_post */
         Body_create_dataset_api_v1_datasets_post: {
@@ -3977,6 +4117,37 @@ export interface components {
             /** Tools */
             tools: components["schemas"]["ToolInfo"][];
         };
+        /**
+         * SubscribeOut
+         * @description A started subscription and the link to its hosted Razorpay page, which the web app
+         *     opens in a new tab.
+         */
+        SubscribeOut: {
+            /** Checkout Url */
+            checkout_url: string;
+            subscription: components["schemas"]["SubscriptionOut"];
+        };
+        /**
+         * SubscriptionOut
+         * @description The account's subscription row (Razorpay's status mirrored on it).
+         */
+        SubscriptionOut: {
+            /** Cancel At Cycle End */
+            cancel_at_cycle_end: boolean;
+            /** Created At */
+            created_at: string;
+            /** Current Period End */
+            current_period_end: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Plan */
+            plan: string;
+            /** Status */
+            status: string;
+        };
         /** SystemOut */
         SystemOut: {
             /** Current Release */
@@ -5224,6 +5395,108 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    billing_status_api_v1_billing_status_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BillingStatusOut"];
+                };
+            };
+        };
+    };
+    subscribe_api_v1_billing_subscribe_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SubscribeOut"];
+                };
+            };
+        };
+    };
+    get_subscription_api_v1_billing_subscription_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SubscriptionOut"];
+                };
+            };
+        };
+    };
+    cancel_subscription_api_v1_billing_subscription_cancel_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SubscriptionOut"];
+                };
+            };
+        };
+    };
+    webhook_api_v1_billing_webhook_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: boolean;
+                    };
                 };
             };
         };

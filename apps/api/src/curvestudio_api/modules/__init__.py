@@ -15,5 +15,5 @@ def register_models() -> None:
     model-versus-migration test compare with the database. Every place that makes that
     comparison must call this first.
     """
-    for domain in ("admin", "errors", "installs"):
+    for domain in ("admin", "errors", "installs", "billing"):
         import_module(f"curvestudio_api.modules.{domain}.models")
