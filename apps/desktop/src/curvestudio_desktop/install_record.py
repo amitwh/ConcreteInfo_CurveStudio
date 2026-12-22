@@ -19,10 +19,11 @@ The rules, all enforced by :func:`maybe_send_install_record`:
 * A failure is silent. No dialog, no log line: an install record must never be a reason
   for the app to misbehave.
 
-This is the only module of the package that imports ``PySide6.QtNetwork``.
-``tests/desktop/test_desktop_offline.py`` pins that, and that this module names no second
-destination; Python's own network stacks (``http``, ``urllib``, ``socket``) stay forbidden
-there. Settings are read on the GUI thread, as everywhere else in the app.
+This is one of the two modules of the package that import ``PySide6.QtNetwork`` — the
+other is ``feedback.py``, which posts a report only when the user asks it to.
+``tests/desktop/test_desktop_offline.py`` pins the pair, and that each module names no
+second destination; Python's own network stacks (``http``, ``urllib``, ``socket``) stay
+forbidden there. Settings are read on the GUI thread, as everywhere else in the app.
 """
 
 import json

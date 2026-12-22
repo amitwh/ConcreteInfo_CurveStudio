@@ -421,6 +421,11 @@ class MainWindow(QMainWindow):
         )
         self.action_shortcuts.triggered.connect(lambda: self.open_help("Keyboard shortcuts"))
 
+        self.action_send_feedback = self._action(
+            "Send &feedback…", None, "Tell the team what works, what is wrong, or what to add"
+        )
+        self.action_send_feedback.triggered.connect(self.show_feedback)
+
         self.action_about = self._action("&About", None, "Licence and version")
         self.action_about.triggered.connect(self.show_about)
 
@@ -543,6 +548,7 @@ class MainWindow(QMainWindow):
         self.help_menu = bar.addMenu("&Help")
         self.help_menu.addAction(self.action_help_contents)
         self.help_menu.addAction(self.action_shortcuts)
+        self.help_menu.addAction(self.action_send_feedback)
         self.help_menu.addSeparator()
         self.help_menu.addAction(self.action_about)
         self.help_menu.addAction(self.action_about_qt)
@@ -1799,6 +1805,12 @@ class MainWindow(QMainWindow):
         self.help_dialog.show()
         self.help_dialog.raise_()
         self.help_dialog.activateWindow()
+
+    def show_feedback(self) -> None:
+        """Open the modal feedback dialog: what works, what is wrong, what to add."""
+        from curvestudio_desktop.views.feedback_dialog import FeedbackDialog
+
+        FeedbackDialog(self).exec()
 
     # -- Qt events ---------------------------------------------------------------------------
 

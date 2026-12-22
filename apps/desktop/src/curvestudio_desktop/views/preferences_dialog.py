@@ -46,7 +46,8 @@ HINT_TEXT = (
 PRIVACY_TEXT = (
     "On first launch, and again after an upgrade, CurveStudio sends one anonymous record "
     "(version, operating system, package type) so we know how many installations exist. "
-    "It holds no account, no name and no project. Nothing else ever leaves this computer."
+    "It holds no account, no name and no project. Nothing else ever leaves this "
+    "computer — except the feedback you choose to send."
 )
 
 

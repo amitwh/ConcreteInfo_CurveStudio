@@ -160,6 +160,9 @@ def run_frozen_selftest() -> None:
     # A build is not an installation: the smoke test must never post an install record
     # (an empty destination means "never send" to the app).
     env["CURVESTUDIO_INSTALL_RECORD_URL"] = ""
+    # ... and never a feedback report either: a build has nothing to say, and the smoke
+    # test never answers the dialog's Send (an empty destination means "never send").
+    env["CURVESTUDIO_FEEDBACK_URL"] = ""
     if log.exists():
         log.unlink()
     print(f"+ {exe} --selftest", flush=True)

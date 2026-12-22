@@ -45,10 +45,10 @@ FREE_AND_OPEN_TEXT = (
     " change it and share it. The AGPL is deliberate — anyone who offers a modified"
     " CurveStudio as a hosted service must publish their changes too, so the fitting method"
     " stays inspectable instead of becoming a black box, and improvements flow back to"
-    " everyone. The web application is the same engine behind a browser interface and is"
-    " free to use today. If hosting costs grow, a small subscription may be introduced for"
-    " the hosted service only: the desktop app stays free, and the numbers you can already"
-    " compute from your own data will not move behind a paywall."
+    " everyone. The web application is the same engine behind a browser interface: free to use"
+    " until 26 January 2027, then ₹99 a month to cover hosting. The desktop app stays"
+    " free, and the numbers you can already compute from your own data will not move"
+    " behind a paywall."
 )
 DISCLAIMER_HTML = """
 <p><b>CurveStudio fits models to data; it does not decide what the data mean.</b>
@@ -71,7 +71,8 @@ POLICY_HTML = """
 files you create. On first launch, and again after an upgrade, the app sends one anonymous
 install record (version, operating system, package type) so we know how many installations
 exist; turn it off under Edit → Preferences → Privacy. Nothing else ever leaves your
-computer, and no error report is ever sent.</p>
+computer — the one exception is feedback you send yourself from Help → Send feedback…,
+which goes out only when you press Send.</p>
 <p><b>Web:</b> to run a fit for you the service has to hold your data. It stores your email
 address, a password hash (Argon2 — never the password itself), the datasets you upload and
 the fits you run, so your workspace and history are there when you return. A dataset is kept
