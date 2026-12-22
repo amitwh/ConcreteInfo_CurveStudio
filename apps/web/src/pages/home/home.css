@@ -1067,7 +1067,8 @@ html[data-theme="dark"] {
 
 /* The pricing note under the closing actions: quieter than the lede above it. */
 .hp-cta p.hp-cta__note {
-  margin: -8px 0 0;
+  margin: 16px auto 0;
+  max-width: 640px;
   font-size: 0.8rem;
   color: color-mix(in srgb, var(--hp-on-accent) 78%, transparent);
 }
