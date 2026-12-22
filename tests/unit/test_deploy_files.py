@@ -162,7 +162,8 @@ def test_caddyfile_redirects_both_old_hosts_preserving_uri() -> None:
     caddyfile = (DEPLOY / "redirect" / "Caddyfile").read_text(encoding="utf-8")
     assert "curvestudio.concreteinfo.net" in caddyfile
     assert "curvestudio.concreteinfo.co.in" in caddyfile
-    assert "redir https://curvestudio.concreteinfo.cloud{uri} permanent" in caddyfile
+    # the primary address from late December 2026 is concreteinfo.online (owner, 22/12/2026)
+    assert "redir https://curvestudio.concreteinfo.online{uri} permanent" in caddyfile
 
 
 def test_dockerfile_serves_the_caddyfile() -> None:

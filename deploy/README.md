@@ -140,8 +140,13 @@ Every variable is documented inline in [`deploy/.env.example`](.env.example) and
 
 The app used to live at `curvestudio.concreteinfo.net` and `curvestudio.concreteinfo.co.in`.
 `deploy/redirect/` is a small Caddy image for those retired addresses: it answers both old
-domains with a permanent (301) redirect to `https://curvestudio.concreteinfo.cloud`,
-preserving the path and query, so old links keep working after the move. It deploys as its
-**own Coolify application on the old host** with both old domains attached - Dockerfile build
-pack pointing at `deploy/redirect/Dockerfile`, base directory `/` - put up once the old
+domains with a permanent (301) redirect to the primary address, preserving the path and
+query, so old links keep working after the move. It deploys as its **own Coolify
+application on the old host** with both old domains attached - Dockerfile build pack
+pointing at `deploy/redirect/Dockerfile`, base directory `/` - put up once the old
 application on that host has stopped.
+
+The primary address from late December 2026 is `https://curvestudio.concreteinfo.online`
+(owner, 22/12/2026): the app answers on both `concreteinfo.online` and `concreteinfo.cloud`,
+with `.online` the canonical one and the redirect image's target. When the primary moves
+again, change the target in `deploy/redirect/` and redeploy that small app.

@@ -25,8 +25,10 @@ import {
 
 /* ---- where the product lives and how to reach it ----------------------------------- */
 
-/** The site's own address: the canonical link, and the one the brochure prints. */
-export const CANONICAL_URL = "https://curvestudio.concreteinfo.cloud/";
+/** The site's own address: the canonical link, and the one the brochure prints. The app
+ *  answers on concreteinfo.cloud and concreteinfo.online; from late December 2026 the
+ *  .online address is the primary one (owner, 22/12/2026). */
+export const CANONICAL_URL = "https://curvestudio.concreteinfo.online/";
 
 /** Who to write to. */
 export const CONTACT_EMAIL = "amit@concreteinfo.in";

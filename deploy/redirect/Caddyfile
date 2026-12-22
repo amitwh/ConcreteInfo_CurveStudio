@@ -1,3 +1,4 @@
+# The retired addresses redirect to the primary address (see deploy/README.md).
 curvestudio.concreteinfo.net, curvestudio.concreteinfo.co.in {
-	redir https://curvestudio.concreteinfo.cloud{uri} permanent
+	redir https://curvestudio.concreteinfo.online{uri} permanent
 }

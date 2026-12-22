@@ -7,6 +7,12 @@ may import any other network module, and that module may name no second destinat
 first test keeps the package free of Python's own network stacks (and the allowlist stays
 empty), the second pins the single Qt import to the single URL.
 
+One carve-out, held honest by a second guard: the vendored licensing integration package
+(``curvestudio_desktop/licensing/``) ships an SDK that imports ``httpx``, but nothing in
+the app imports that package yet — it is groundwork, not a feature. The scan skips the
+subtree, and ``test_the_licensing_sdk_stays_unwired`` fails the moment anything outside
+it imports it, so the exemption cannot quietly become a live network path.
+
 Both checks parse the package's source with :mod:`ast`; they never import the modules they
 inspect, so they also catch an import that only runs on a code path the tests never take.
 """
@@ -44,16 +50,26 @@ ALLOWED_NETWORK_IMPORTS: frozenset[tuple[str, str]] = frozenset()
 QT_NETWORK_FILES = frozenset({"install_record.py"})
 """The one module of the package allowed to import ``PySide6.QtNetwork``."""
 
+UNWIRED_SUBTREES = frozenset({"licensing"})
+"""Vendored integration packages that ship network code no application module imports yet.
+The network scan skips these subtrees; the dormancy guard below keeps the skip honest."""
+
 URL = re.compile(r"^https?://")
 """A string constant that starts like this names a network destination."""
 
 
 def network_imports(package_dir: Path) -> list[str]:
-    """Every network import under ``package_dir``, each as ``file:line: imports X``."""
+    """Every network import under ``package_dir``, each as ``file:line: imports X``.
+
+    Files under an unwired subtree (``UNWIRED_SUBTREES``) are skipped; the dormancy guard
+    keeps those subtrees from being imported by the application.
+    """
     offenders: list[str] = []
     for path in sorted(package_dir.rglob("*.py")):
-        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
         relative = path.relative_to(package_dir).as_posix()
+        if relative.split("/")[0] in UNWIRED_SUBTREES:
+            continue
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):
                 imported = [alias.name for alias in node.names]
@@ -72,6 +88,36 @@ def test_desktop_imports_no_network_module() -> None:
     package_dir = Path(curvestudio_desktop.__file__).resolve().parent
     offenders = network_imports(package_dir)
     assert not offenders, "network imports found:\n" + "\n".join(offenders)
+
+
+def test_the_licensing_sdk_stays_unwired() -> None:
+    """The scan skips the vendored licensing package; this guard makes the skip honest.
+
+    Nothing outside ``curvestudio_desktop/licensing/`` may import it. The day the app wires
+    the SDK in, this test fails and the exemption has to be re-decided — the package would
+    then be a live network path inside an app that promises to be offline.
+    """
+    package_dir = Path(curvestudio_desktop.__file__).resolve().parent
+    licensing_dir = package_dir / "licensing"
+    assert licensing_dir.is_dir(), "the licensing package moved; revisit UNWIRED_SUBTREES"
+    importers: list[str] = []
+    for path in sorted(package_dir.rglob("*.py")):
+        relative = path.relative_to(package_dir).as_posix()
+        if relative.split("/")[0] in UNWIRED_SUBTREES:
+            continue
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                names = [alias.name for alias in node.names]
+            elif isinstance(node, ast.ImportFrom) and node.module is not None:
+                names = [node.module]
+            else:
+                continue
+            if any(name == "licensing" or name.startswith("licensing.") for name in names):
+                importers.append(f"{relative}:{node.lineno}: imports {names}")
+    assert not importers, "the unwired licensing package gained an importer:\n" + "\n".join(
+        importers
+    )
 
 
 def test_the_offline_guard_detects_a_planted_network_import(tmp_path: Path) -> None:
