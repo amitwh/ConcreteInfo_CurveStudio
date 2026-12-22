@@ -1024,6 +1024,13 @@ and `example-kinetics.csv` (enzyme kinetics), so no single discipline leads. In 
   removes them. Activating a licence sends the account id and the licence key to
   ConcreteInfo's licensing service, which stores nothing else about the account.
 
+### Feedback
+
+Help → Send feedback… (desktop) and Give feedback in the web app's profile open a short
+form: what works, what is wrong or missing, and an optional contact address. Sending it
+e-mails the message to the team — nothing else leaves your machine or your account, and
+the app keeps working offline without it.
+
 ### Costs
 
 The desktop app is free, and it stays free. It is AGPL-3.0-licensed, needs no account, and
