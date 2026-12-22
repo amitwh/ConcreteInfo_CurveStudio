@@ -12,8 +12,8 @@ a user-entered key is activated at runtime. Set
 ```python
 from curvestudio_desktop.licensing import check_state, activate, require_licensed, status
 
-state = check_state()        # signed call-home state, cached per cadence
-if not state.licensed:       # activate a serial key entered by the user
+state = check_state()  # signed call-home state, cached per cadence
+if not state.licensed:  # activate a serial key entered by the user
     activate(entered_key)
-require_licensed()           # raises LicensingError when unlicensed
+require_licensed()  # raises LicensingError when unlicensed
 ```

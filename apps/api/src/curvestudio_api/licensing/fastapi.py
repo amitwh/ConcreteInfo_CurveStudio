@@ -9,21 +9,24 @@ Usage inside an existing app::
     @app.get("/api/paid-feature", dependencies=[Depends(require_licensing)])
     async def paid_feature(): ...
 """
+
 from __future__ import annotations
 
-from typing import Any, Optional
+from typing import Any
 
-from fastapi import APIRouter, HTTPException, status as http_status
+from fastapi import APIRouter, HTTPException
+from fastapi import status as http_status
 from pydantic import BaseModel
 
-from . import activate, config, status as license_status
+from . import activate, config
+from . import status as license_status
 
 router = APIRouter(prefix="/api/licensing", tags=["licensing"])
 
 
 class ActivateRequest(BaseModel):
     license_key: str
-    device_name: Optional[str] = None
+    device_name: str | None = None
 
 
 @router.get("/status")

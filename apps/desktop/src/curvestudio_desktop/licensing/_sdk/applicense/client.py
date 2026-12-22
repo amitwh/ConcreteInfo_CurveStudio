@@ -1,15 +1,14 @@
 import base64
-import json
 import hashlib
+import json
 import os
 import platform
 import threading
 import time
 import uuid
 from dataclasses import dataclass, field, fields, replace
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Optional
 
 import httpx
 
@@ -97,7 +96,7 @@ def _now_ms() -> int:
     return int(time.time() * 1000)
 
 
-def _parse_iso_datetime(value: object) -> Optional[datetime]:
+def _parse_iso_datetime(value: object) -> datetime | None:
     """Parse an ISO-8601 timestamp (trailing "Z" accepted) to an aware datetime, or None."""
     if not isinstance(value, str) or not value:
         return None
@@ -106,7 +105,7 @@ def _parse_iso_datetime(value: object) -> Optional[datetime]:
     except ValueError:
         return None
     if parsed.tzinfo is None:
-        parsed = parsed.replace(tzinfo=timezone.utc)
+        parsed = parsed.replace(tzinfo=UTC)
     return parsed
 
 
@@ -131,13 +130,13 @@ class LicenseClient:
         self,
         app_slug: str,
         server_url: str,
-        storage_path: Optional[str] = None,
+        storage_path: str | None = None,
         *,
         public_key_pem: str,
-        api_key: Optional[str] = None,
-        license_key: Optional[str] = None,
+        api_key: str | None = None,
+        license_key: str | None = None,
         call_home_grace_seconds: int = 72 * 3600,
-        device_fingerprint: Optional[str] = None,
+        device_fingerprint: str | None = None,
     ):
         if api_key and license_key:
             raise ValueError("Configure exactly one of api_key or license_key")
@@ -149,12 +148,12 @@ class LicenseClient:
         self.call_home_grace_seconds = call_home_grace_seconds
         self.device_fingerprint = device_fingerprint or self.get_device_fingerprint()
         self.storage_path = Path(storage_path or Path.home() / ".applicense" / f"{app_slug}.json")
-        self._token: Optional[str] = None
-        self._last_seen_at: Optional[int] = None
-        self._state_token: Optional[str] = None
-        self._state_checked_at: Optional[int] = None
-        self._state: Optional[dict] = None
-        self._heartbeat_thread: Optional[threading.Thread] = None
+        self._token: str | None = None
+        self._last_seen_at: int | None = None
+        self._state_token: str | None = None
+        self._state_checked_at: int | None = None
+        self._state: dict | None = None
+        self._heartbeat_thread: threading.Thread | None = None
         self._heartbeat_stop: threading.Event = threading.Event()
         self._load_stored_token()
         if self._token:
@@ -174,24 +173,28 @@ class LicenseClient:
                 if isinstance(state_token, str):
                     self._state_token = state_token
                 state_checked_at = data.get("state_checked_at")
-                if isinstance(state_checked_at, (int, float)) and not isinstance(state_checked_at, bool):
+                if isinstance(state_checked_at, (int, float)) and not isinstance(
+                    state_checked_at, bool
+                ):
                     self._state_checked_at = int(state_checked_at)
                 state = data.get("state")
                 if isinstance(state, dict):
                     self._state = state
-            except (json.JSONDecodeError, OSError):
+            except json.JSONDecodeError, OSError:
                 pass
 
     def _persist(self):
         """Write all cached state with owner-only (0600) permissions."""
         self.storage_path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-        payload = json.dumps({
-            "token": self._token,
-            "last_seen_at": self._last_seen_at,
-            "state_token": self._state_token,
-            "state_checked_at": self._state_checked_at,
-            "state": self._state,
-        })
+        payload = json.dumps(
+            {
+                "token": self._token,
+                "last_seen_at": self._last_seen_at,
+                "state_token": self._state_token,
+                "state_checked_at": self._state_checked_at,
+                "state": self._state,
+            }
+        )
         fd = os.open(self.storage_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         try:
             os.write(fd, payload.encode("utf-8"))
@@ -199,7 +202,7 @@ class LicenseClient:
             os.close(fd)
         os.chmod(self.storage_path, 0o600)
 
-    def _save_state(self, token: Optional[str] = None):
+    def _save_state(self, token: str | None = None):
         """Persist token + last_seen_at with owner-only permissions.
 
         Called after every successful verification (online or offline) and on
@@ -215,7 +218,7 @@ class LicenseClient:
         raw = f"{platform.system()}{platform.processor()}{hex(uuid.getnode())}"
         return hashlib.sha256(raw.encode()).hexdigest()
 
-    def activate(self, license_key: str, device_name: Optional[str] = None) -> bool:
+    def activate(self, license_key: str, device_name: str | None = None) -> bool:
         """Activate a license key on this device. Returns True on success."""
         resp = httpx.post(
             f"{self.server_url}/api/verify/activate",
@@ -237,7 +240,7 @@ class LicenseClient:
             return True
         return False
 
-    def verify(self) -> "VerifyResult":
+    def verify(self) -> VerifyResult:
         """Check license validity. Falls back to offline JWT check if server is unreachable."""
         if not self._token:
             return VerifyResult(valid=False, reason="No license token stored")
@@ -261,7 +264,7 @@ class LicenseClient:
         # Offline grace period check
         return self._verify_offline()
 
-    def _verify_offline(self) -> "VerifyResult":
+    def _verify_offline(self) -> VerifyResult:
         """Verify locally against the application-pinned public key. No network access.
 
         Checks: clock rollback, exact RS256 algorithm, RS256 signature over the
@@ -292,7 +295,7 @@ class LicenseClient:
         grace_until = _parse_iso_datetime(payload.get("grace_until"))
         if grace_until is None:
             return VerifyResult(valid=False, reason="No grace period in token")
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         if now >= grace_until:
             return VerifyResult(valid=False, reason="Offline grace period expired")
 
@@ -375,7 +378,7 @@ class LicenseClient:
             return "/api/v1/licensing", {"Authorization": f"Bearer {self.api_key}"}
         return "/api/verify", {"X-License-Key": self.license_key}
 
-    def _store_call_home_state(self, data: dict) -> "LicenseState":
+    def _store_call_home_state(self, data: dict) -> LicenseState:
         self._state_token = data.get("state_token")
         self._state_checked_at = _now_ms()
         self._state = data
@@ -386,14 +389,14 @@ class LicenseClient:
         self,
         action: str,
         subject_type: str,
-        subject_value: Optional[str],
-        device_fingerprint: Optional[str],
-        app_version: Optional[str],
+        subject_value: str | None,
+        device_fingerprint: str | None,
+        app_version: str | None,
         *,
-        license_key: Optional[str] = None,
+        license_key: str | None = None,
         timeout: float = 10,
         error_label: str,
-    ) -> "LicenseState":
+    ) -> LicenseState:
         prefix, headers = self._call_home_auth()
         if subject_value is None:
             if subject_type == "device":
@@ -425,12 +428,12 @@ class LicenseClient:
     def get_state(
         self,
         subject_type: str = "device",
-        subject_value: Optional[str] = None,
-        device_fingerprint: Optional[str] = None,
-        app_version: Optional[str] = None,
+        subject_value: str | None = None,
+        device_fingerprint: str | None = None,
+        app_version: str | None = None,
         *,
         timeout: float = 10,
-    ) -> "LicenseState":
+    ) -> LicenseState:
         """Fetch current licensing state from the server and cache it."""
         return self._call_home(
             "state",
@@ -445,13 +448,13 @@ class LicenseClient:
     def bind(
         self,
         subject_type: str = "device",
-        subject_value: Optional[str] = None,
-        device_fingerprint: Optional[str] = None,
-        app_version: Optional[str] = None,
-        license_key: Optional[str] = None,
+        subject_value: str | None = None,
+        device_fingerprint: str | None = None,
+        app_version: str | None = None,
+        license_key: str | None = None,
         *,
         timeout: float = 10,
-    ) -> "LicenseState":
+    ) -> LicenseState:
         """Bind a subject (optionally redeeming a licence key) and cache the new state."""
         return self._call_home(
             "bind",
@@ -464,7 +467,7 @@ class LicenseClient:
             error_label="bind",
         )
 
-    def verify_state_token(self, token: Optional[str] = None) -> dict:
+    def verify_state_token(self, token: str | None = None) -> dict:
         """Verify a signed state token offline against the pinned public key."""
         token = token or self._state_token
         if not token:
@@ -483,7 +486,7 @@ class LicenseClient:
             raise ValueError("State token issued for a different application")
         return claims
 
-    def _verified_cache(self) -> Optional[tuple["LicenseState", int]]:
+    def _verified_cache(self) -> tuple[LicenseState, int] | None:
         """Return (cached state, age in ms) when the cache verifies, else None.
 
         The state is reconstructed solely from the verified token claims and
@@ -506,7 +509,7 @@ class LicenseClient:
         age_ms = max(0, now_ms - iat_ms)
         return LicenseState.from_claims(claims, self._state_token), age_ms
 
-    def _effective_cached_state(self, cached: "LicenseState", age_ms: int) -> "LicenseState":
+    def _effective_cached_state(self, cached: LicenseState, age_ms: int) -> LicenseState:
         next_ms = cached.next_check_seconds * 1000
         if age_ms < next_ms:
             return cached
@@ -519,16 +522,16 @@ class LicenseClient:
     def check_state(
         self,
         subject_type: str = "device",
-        subject_value: Optional[str] = None,
-        device_fingerprint: Optional[str] = None,
-        app_version: Optional[str] = None,
+        subject_value: str | None = None,
+        device_fingerprint: str | None = None,
+        app_version: str | None = None,
         *,
         force: bool = False,
-    ) -> "LicenseState":
+    ) -> LicenseState:
         """Return cached state while fresh, refresh when due, degrade offline via grace."""
         if subject_type != "device" and subject_value is None:
             raise ValueError("subject_value is required for non-device subjects")
-        cached: Optional["LicenseState"] = None
+        cached: LicenseState | None = None
         age_ms = 0
         cache = self._verified_cache()
         if cache is not None:
@@ -542,14 +545,14 @@ class LicenseClient:
                 device_fingerprint,
                 app_version,
             )
-        except (httpx.HTTPError, RuntimeError):
+        except httpx.HTTPError, RuntimeError:
             if cached is not None:
                 return self._effective_cached_state(cached, age_ms)
             raise
 
     def fetch_integration(
         self,
-        slug: Optional[str] = None,
+        slug: str | None = None,
         *,
         timeout: float = 10,
     ) -> dict:
@@ -566,9 +569,11 @@ class LicenseClient:
         if self._heartbeat_thread and self._heartbeat_thread.is_alive():
             return
         self._heartbeat_stop.clear()
+
         def _heartbeat():
             while not self._heartbeat_stop.wait(86400):  # Returns True when stop is set
                 self.verify()
+
         self._heartbeat_thread = threading.Thread(target=_heartbeat, daemon=True)
         self._heartbeat_thread.start()
 
@@ -576,7 +581,7 @@ class LicenseClient:
 class VerifyResult:
     """Result of a license verification check."""
 
-    def __init__(self, valid: bool, reason: Optional[str] = None, offline: bool = False):
+    def __init__(self, valid: bool, reason: str | None = None, offline: bool = False):
         self.valid = valid
         self.reason = reason
         self.offline = offline
@@ -597,31 +602,28 @@ class LicenseState:
     app_slug: str = ""
     subject_type: str = ""
     subject_value: str = ""
-    plan: Optional[str] = None
+    plan: str | None = None
     features: list = field(default_factory=list)
     seats_used: int = 0
-    seat_limit: Optional[int] = None
-    expires_at: Optional[str] = None
-    grace_until: Optional[str] = None
+    seat_limit: int | None = None
+    expires_at: str | None = None
+    grace_until: str | None = None
     next_check_seconds: int = 0
     reason: str = ""
-    entitlement_id: Optional[str] = None
-    license_id: Optional[str] = None
+    entitlement_id: str | None = None
+    license_id: str | None = None
     state_token: str = ""
 
     def to_dict(self) -> dict:
-        return {
-            item.name: getattr(self, item.name)
-            for item in fields(self)
-        }
+        return {item.name: getattr(self, item.name) for item in fields(self)}
 
     @classmethod
-    def from_dict(cls, data: dict) -> "LicenseState":
+    def from_dict(cls, data: dict) -> LicenseState:
         known = {item.name for item in fields(cls)}
         return cls(**{key: value for key, value in data.items() if key in known})
 
     @classmethod
-    def from_claims(cls, claims: dict, token: str) -> "LicenseState":
+    def from_claims(cls, claims: dict, token: str) -> LicenseState:
         """Build cached state from verified state-token claims only."""
         licensed = claims.get("licensed")
         status = claims.get("status")

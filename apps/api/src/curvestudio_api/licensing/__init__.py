@@ -18,42 +18,44 @@ the credential for the chosen auth path:
 - ``LICENSING_STORAGE_PATH`` cache file location (default ~/.applicense/<slug>.json)
 - ``LICENSING_DEVICE_FINGERPRINT`` override the derived device fingerprint
 """
+
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import threading
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any
 
 from ._sdk.applicense import LicenseClient, LicenseState, VerifyResult
 
 __all__ = [
     "LicenseClient",
     "LicenseState",
-    "VerifyResult",
     "LicensingError",
-    "config",
-    "get_client",
-    "reset_client",
+    "VerifyResult",
     "activate",
-    "deactivate",
-    "verify",
     "check_state",
+    "config",
+    "deactivate",
+    "get_client",
+    "has_feature",
+    "require_licensed",
+    "reset_client",
+    "set_license_key",
     "state",
     "status",
-    "require_licensed",
-    "has_feature",
-    "set_license_key",
+    "verify",
 ]
 
 _CONFIG_PATH = Path(__file__).with_name("config.json")
 _DEFAULT_CONFIG: dict[str, Any] = json.loads(_CONFIG_PATH.read_text(encoding="utf-8"))
 
 _lock = threading.RLock()
-_client: Optional[LicenseClient] = None
-_client_signature: Optional[tuple] = None
-_runtime_license_key: Optional[str] = None
+_client: LicenseClient | None = None
+_client_signature: tuple | None = None
+_runtime_license_key: str | None = None
 
 
 class LicensingError(RuntimeError):
@@ -63,8 +65,8 @@ class LicensingError(RuntimeError):
         self,
         message: str,
         *,
-        state: Optional[LicenseState] = None,
-        reason: Optional[str] = None,
+        state: LicenseState | None = None,
+        reason: str | None = None,
     ):
         super().__init__(message)
         self.state = state
@@ -78,7 +80,7 @@ _BOOL_ENV_NAMES = (
 )
 
 
-def _env_bool(names: tuple[str, ...]) -> Optional[bool]:
+def _env_bool(names: tuple[str, ...]) -> bool | None:
     for name in names:
         raw = os.environ.get(name)
         if raw is None or not raw.strip():
@@ -108,7 +110,7 @@ def config() -> dict[str, Any]:
     return cfg
 
 
-def _resolve_credentials() -> tuple[Optional[str], Optional[str]]:
+def _resolve_credentials() -> tuple[str | None, str | None]:
     api_key = os.environ.get("LICENSING_API_KEY") or None
     license_key = os.environ.get("LICENSING_KEY") or _runtime_license_key
     if api_key and license_key:
@@ -138,10 +140,8 @@ def get_client() -> LicenseClient:
         if _client is not None and _client_signature == signature:
             return _client
         if _client is not None:
-            try:
+            with contextlib.suppress(Exception):
                 _client.stop_heartbeat()
-            except Exception:
-                pass
         _client = LicenseClient(
             app_slug=cfg["app_slug"],
             server_url=cfg["server_url"],
@@ -161,10 +161,8 @@ def reset_client() -> None:
     global _client, _client_signature, _runtime_license_key
     with _lock:
         if _client is not None:
-            try:
+            with contextlib.suppress(Exception):
                 _client.stop_heartbeat()
-            except Exception:
-                pass
         _client = None
         _client_signature = None
         _runtime_license_key = None
@@ -178,7 +176,7 @@ def set_license_key(license_key: str) -> None:
         _client_signature = None
 
 
-def activate(license_key: str, device_name: Optional[str] = None) -> bool:
+def activate(license_key: str, device_name: str | None = None) -> bool:
     """Activate a serial key on this device and cache the resulting token."""
     global _runtime_license_key, _client_signature
     try:
@@ -213,9 +211,9 @@ def verify() -> VerifyResult:
 def check_state(
     *,
     subject_type: str = "device",
-    subject_value: Optional[str] = None,
-    device_fingerprint: Optional[str] = None,
-    app_version: Optional[str] = None,
+    subject_value: str | None = None,
+    device_fingerprint: str | None = None,
+    app_version: str | None = None,
     refresh: bool = False,
 ) -> LicenseState:
     """Return the signed call-home state, refreshing when due or forced."""

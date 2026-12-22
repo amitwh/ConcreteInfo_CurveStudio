@@ -3,9 +3,11 @@
 Add ``"licensing.django.LicensingMiddleware"`` to ``MIDDLEWARE`` to make the
 current licence state available on every request as ``request.licensing``.
 """
+
 from __future__ import annotations
 
-from typing import Any, Callable
+from collections.abc import Callable
+from typing import Any
 
 from . import status as license_status
 
