@@ -643,7 +643,7 @@ describe("HomePage", () => {
     // One sentence says what the tools are for and where they run.
     expect(
       scoped.getByText(
-        "Twenty-nine statistical tools, from summarising the columns of a dataset to planning " +
+        "Thirty-six statistical tools, from summarising the columns of a dataset to planning " +
           "the sample a study needs, compare means and ranks, trace relationships, count " +
           "associations, compare two methods, check a score's discrimination, a scale's " +
           "consistency and a process's stability, combine the effects of several studies, " +

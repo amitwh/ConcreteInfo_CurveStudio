@@ -427,7 +427,8 @@ export const MODEL_LIBRARY_SENTENCE =
 /** The thirty-six statistical tools that have shipped, by family, in the catalogue's order.
  *  Titles are the catalogue's own (`packages/core/src/curvestudio/tools/stats/registry.py`,
  *  `FAMILIES` and each registered tool's `title`); the count and titles are pinned by the
- *  "lists the thirty-one statistical tools by family" test in `HomePage.test.tsx`. */
+ *  "lists the thirty-six statistical tools by family" test in `HomePage.test.tsx`. Bump this
+ *  list, `STATISTICS_TOOLS_SENTENCE` and the hero's "statistical tools" card together. */
 export const STATISTICS_FAMILIES: ReadonlyArray<{ title: string; tools: readonly string[] }> = [
   { title: "Summarise", tools: ["Descriptive statistics", "Distribution analysis"] },
   {
@@ -490,7 +491,7 @@ export const STATISTICS_TOOLS_TITLE = "The statistical tools";
 /** What the tools are for, one sentence: each family's purpose in turn, and the three
  *  surfaces that run the same catalogue. Pinned verbatim by `HomePage.test.tsx`. */
 export const STATISTICS_TOOLS_SENTENCE =
-  "Twenty-nine statistical tools, from summarising the columns of a dataset to planning the " +
+  "Thirty-six statistical tools, from summarising the columns of a dataset to planning the " +
   "sample a study needs, compare means and ranks, trace relationships, count associations, " +
   "compare two methods, check a score's discrimination, a scale's consistency and a " +
   "process's stability, combine the effects of several studies, weigh a hypothesis against " +
@@ -634,15 +635,17 @@ export const EXPORT_NOTE =
   "Reports in CSV, JSON, XLSX and PDF; plots as PNG, SVG and PDF. Each export carries the " +
   "input data, the fitted parameters, the statistics and the residual diagnostics in one report.";
 
-/** The desktop app's three points. */
+/** The desktop app's four points. */
 export const DESKTOP_APP_POINTS = [
+  "Free, permanently",
   "Runs completely offline",
   "AGPL-3.0 source available",
   "Datasets stay on your machine",
 ] as const;
 
-/** The web app's three points. */
+/** The web app's four points. The price is an owner statement (22/12/2026). */
 export const WEB_APP_POINTS = [
+  "Free until 26 January 2027, then ₹99 a month",
   "Same fitting engine",
   "Your data stays in your account",
   "Nothing is sold or shared for advertising",
@@ -656,10 +659,13 @@ export const SPLIT_HEADINGS = {
 
 /* ---- the FAQ ---------------------------------------------------------------------------- */
 
-/** The licence, as the FAQ states it and the brochure's back cover repeats it. */
+/** The licence, as the FAQ states it and the brochure's back cover repeats it. The pricing
+ *  is an owner statement (22/12/2026): the hosted web app is free until 26 January 2027,
+ *  then ₹99 a month. The desktop app and self-hosting stay free. */
 export const OPEN_SOURCE_NOTE =
-  "CurveStudio is AGPL-3.0 open source. Create an account to use the hosted web app, or " +
-  "build and run the desktop app yourself.";
+  "The desktop app is free, and it stays free: AGPL-3.0 source, no account, runs offline. " +
+  "The hosted web app is free to use until 26 January 2027; from 27 January 2027 it costs " +
+  "₹99 a month to cover hosting. Self-host it under the same licence and the fee never applies.";
 
 export const FAQ = [
   {

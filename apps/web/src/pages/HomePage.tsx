@@ -1419,6 +1419,10 @@ export function HomePage(): ReactElement {
               </Link>
               <BrochureButton variant="accent" />
             </div>
+            <p className="hp-cta__note">
+              The web app is free until 26 January 2027, then ₹99 a month to cover hosting.
+              The desktop app is free for good.
+            </p>
           </div>
         </section>
       </main>

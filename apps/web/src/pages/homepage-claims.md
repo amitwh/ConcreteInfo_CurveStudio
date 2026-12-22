@@ -168,7 +168,7 @@ section, and the page's source, say none of "nowhere else", "unique" or "only to
 | "A methods text writes the fit up for you: the model, the estimator, the estimates with their standard errors and the citations, as plain text, Markdown or LaTeX." | `packages/core/src/curvestudio/tools/methods.py` (`methods_text` and `all_methods_texts`: the paragraph, the equation, the table and the citations, in the three styles); `GET /fits/{fit_id}/methods` in the same router |
 | "We looked for these two in the public documentation of CurveExpert and CurveExpert Pro, Origin, GraphPad Prism, LabPlot, SciDAVis, QtiPlot, jamovi and JASP in November 2026, and did not find either offered in its own right; those tools offer residual plots and tests, rankings, pairwise comparisons and equation export." | `docs/prior-art.md`, checked on 2026-11-24. No cell of its summary reads "Has" for fit audit or methods text in any of the nine products, and its "What this check supports" section names the nearest neighbours the last clause lists |
 | "How we checked" (the link) | `docs/prior-art.md` on the repository's `main` branch, under the repository address the footer's "CurveStudio source" link uses |
-| "Twenty-nine statistical tools, from summarising the columns of a dataset to planning the sample a study needs, compare means and ranks, trace relationships, count associations, compare two methods, check a score's discrimination, a scale's consistency and a process's stability, combine the effects of several studies, weigh a hypothesis against its alternative under a stated prior, and model grouped or time-to-event data — in the web app, the desktop app and the command line." | `packages/core/src/curvestudio/tools/stats/registry.py` (`FAMILIES` names the eleven families in the order the page lists them; each registered tool carries its title, and every tool but sample size and power declares `needs_data=True`). The web runs them in `apps/web/src/workspace/stats/StatsPanel.tsx` and keeps every result in `StatsHistory.tsx`; the desktop has a Statistics page in `apps/desktop/src/curvestudio_desktop/views/stats_view.py`; the command line is `packages/core/src/curvestudio/cli.py` (`curvestudio stats <tool>`, one subcommand per catalogue tool) |
+| "Thirty-six statistical tools, from summarising the columns of a dataset to planning the sample a study needs, compare means and ranks, trace relationships, count associations, compare two methods, check a score's discrimination, a scale's consistency and a process's stability, combine the effects of several studies, weigh a hypothesis against its alternative under a stated prior, and model grouped or time-to-event data — in the web app, the desktop app and the command line." | `packages/core/src/curvestudio/tools/stats/registry.py` (`FAMILIES` names the eleven families in the order the page lists them; each registered tool carries its title, and every tool but sample size and power declares `needs_data=True`). The web runs them in `apps/web/src/workspace/stats/StatsPanel.tsx` and keeps every result in `StatsHistory.tsx`; the desktop has a Statistics page in `apps/desktop/src/curvestudio_desktop/views/stats_view.py`; the command line is `packages/core/src/curvestudio/cli.py` (`curvestudio stats <tool>`, one subcommand per catalogue tool) |
 | The eleven family titles and thirty-six tool titles, in the catalogue's order | `packages/core/src/curvestudio/tools/stats/registry.py` (`FAMILIES`, and each tool spec's `title`); pinned against the page by the "lists the thirty-six statistical tools by family" test in `HomePage.test.tsx` |
 | "Three more tools start from a fit: a model discernibility report, an experiment feasibility simulator and a next-measurement advisor — in the web app, the desktop app and the command line." | The three core tools live in `packages/core/src/curvestudio/tools/{discernibility,feasibility,advisor}.py`, start from a fit's More tools tab in both apps, and run as `curvestudio discern`, `curvestudio simulate` and `curvestudio advise`; the help's section 12 explains them. They are deliberately not added to the catalogue list, whose count stays at the catalogue's exact thirty-six. Pinned by the "says three more tools start from a fit, outside the catalogue" test in `HomePage.test.tsx`. No absence claim is made: `docs/prior-art.md` now records the state of the check for the three capabilities and publishes no "available nowhere else" claim |
 
@@ -260,12 +260,22 @@ repository.
 | "Back to top" | In-page anchor to `<main id="top">` in `HomePage.tsx` |
 | Open source column | CurveStudio source (`REPO_URL`), issue tracker (`ISSUES_URL`), licence (`LICENCE_URL`) and the `open-source` entries of `other-projects.json`, pinned by the two footer tests in `HomePage.test.tsx` |
 
+## Costs and pricing
+
+The pricing is an owner statement, recorded here once; every surface that prints it — the
+FAQ's "Is it free?" answer, the desktop/web split, the closing call to action's note, the
+about page, the help's costs subsection and the README — reads it from this record.
+
+| Claim | Backing |
+|---|---|
+| "The hosted web app is free to use until 26 January 2027; from 27 January 2027 it costs ₹99 a month to cover hosting" | `owner: web app free until 26/01/2027, then ₹99/month to cover server hosting costs (22/12/2026)` |
+| "The desktop app is free, and it stays free" / "Free, permanently" | The desktop About dialog, `apps/desktop/src/curvestudio_desktop/views/dialogs.py` ("use it at no cost … the desktop app stays free"); no licensing or billing code is wired into the desktop app (the vendored `licensing/` packages have no importers yet) |
+| "Self-host it under the same licence and the fee never applies" | `README.md`, "Free, and self-hostable": billing is off by default, a self-hosted install has no limits and never contacts a payment provider |
+| "Your datasets stay in your account either way, and they are not sold or shared for advertising" | As the desktop/web split's row above |
+| Enforcement note | The copy states the price; nothing enforces it yet. Turning the fee on is separate work (the web-side `apps/api/src/curvestudio_api/licences.py` connector exists but refuses with `BILLING_OFF` while unconfigured). This ledger entry states copy, not a working paywall |
+
 ## Claims that are not yet fully backed
 
 - "174 candidates" is the gallery demo run's candidate count and has no pinning test.
-- "6 export formats", the requirements row "Publish and archive" and the FAQ export
-  answer count XLSX and SVG, which the web app serves only after Task 3 wires the
-  server-side export; the desktop already offers both today. Task 3 has landed, so
-  both formats are live; this note stays until the deploy that carries them.
 - The Privacy footer link targets the page, not a section anchor, because `/about`
   has no anchor on its privacy section yet.

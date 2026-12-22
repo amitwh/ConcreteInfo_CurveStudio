@@ -1065,6 +1065,13 @@ html[data-theme="dark"] {
   font-size: 0.92rem;
 }
 
+/* The pricing note under the closing actions: quieter than the lede above it. */
+.hp-cta p.hp-cta__note {
+  margin: -8px 0 0;
+  font-size: 0.8rem;
+  color: color-mix(in srgb, var(--hp-on-accent) 78%, transparent);
+}
+
 /* ---- the footer ---- */
 
 .hp-footer {

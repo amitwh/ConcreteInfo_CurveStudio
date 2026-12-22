@@ -3,7 +3,10 @@
 __pycache__/
 .venv/
 .superpowers/
-docs/
+# Working notes stay out of git (a few docs files are tracked as exceptions);
+# the README's screenshots are tracked on purpose.
+docs/*
+!docs/screenshots/
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/

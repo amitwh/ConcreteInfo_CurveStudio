@@ -142,11 +142,19 @@ export function AboutPage(): ReactElement {
           : use it at no cost, read the source, change it and share it. The AGPL is
           deliberate — anyone who offers a modified CurveStudio as a hosted service must
           publish their changes too, so the fitting method stays inspectable instead of
-          becoming a black box, and improvements flow back to everyone. This web
-          application is the same engine behind a browser interface and is free to use
-          today. If hosting costs grow, a small subscription may be introduced for the
-          hosted service only: the desktop app stays free, and the numbers you can
-          already compute from your own data will not move behind a paywall.
+          becoming a black box, and improvements flow back to everyone. The desktop app
+          stays free, and the numbers you can already compute from your own data will not
+          move behind a paywall.
+        </p>
+
+        <h2>What the hosted web app costs</h2>
+        <p>
+          This web application is the same engine behind a browser interface. It is free
+          to use until <strong>26 January 2027</strong>. From <strong>27 January 2027</strong>{" "}
+          it costs <strong>₹99 a month</strong>, which covers hosting. Your datasets stay
+          in your account either way, and they are not sold or shared for advertising.
+          Self-hosting the web app under the same AGPL licence costs nothing: the fee
+          applies only to the hosted service.
         </p>
 
         <h2>Disclaimer</h2>
