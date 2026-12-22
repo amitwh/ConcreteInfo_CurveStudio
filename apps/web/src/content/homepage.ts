@@ -59,14 +59,14 @@ export interface ReleaseAsset {
 }
 
 /** The release's tag, shared by the tag line and the download addresses. */
-const RELEASE_TAG = "v1.14.0";
+const RELEASE_TAG = "v1.15.0";
 
 /** The release the page advertises. Bump the tag and these files together. */
 export const LATEST_RELEASE = {
   /** The tag of the release the page advertises. */
   tag: RELEASE_TAG,
   /** The day the release was published, written out. */
-  releasedOn: "13 December 2026",
+  releasedOn: "22 December 2026",
   /** The release's own page on GitHub. */
   url: `${RELEASES_URL}/tag/${RELEASE_TAG}`,
   /** The downloadable files that release carries: five builds, then two checksum files. */
@@ -74,27 +74,27 @@ export const LATEST_RELEASE = {
     {
       platform: "Windows",
       kind: "installer",
-      file: "curvestudio-desktop-1.14.0-windows-x86_64-setup.exe",
+      file: "curvestudio-desktop-1.15.0-windows-x86_64-setup.exe",
     },
     {
       platform: "Windows",
       kind: "portable zip",
-      file: "curvestudio-desktop-1.14.0-windows-x86_64.zip",
+      file: "curvestudio-desktop-1.15.0-windows-x86_64.zip",
     },
     {
       platform: "Linux",
       kind: "AppImage",
-      file: "curvestudio-desktop-1.14.0-linux-x86_64.AppImage",
+      file: "curvestudio-desktop-1.15.0-linux-x86_64.AppImage",
     },
     {
       platform: "Linux",
       kind: "tarball",
-      file: "curvestudio-desktop-1.14.0-linux-x86_64.tar.gz",
+      file: "curvestudio-desktop-1.15.0-linux-x86_64.tar.gz",
     },
     {
       platform: "Linux",
       kind: "Debian package",
-      file: "curvestudio-desktop_1.14.0_amd64.deb",
+      file: "curvestudio-desktop_1.15.0_amd64.deb",
     },
     {
       platform: "Windows",
