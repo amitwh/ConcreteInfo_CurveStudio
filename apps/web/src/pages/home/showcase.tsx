@@ -138,14 +138,15 @@ const SHOWCASE_CHIPS: readonly ShowcaseChip[] = SHOWCASE_SLIDES.flatMap((slide, 
  * than the chips' exact pixels; every figure below keeps them clear anyway.
  */
 
-/** The ranked candidates: the name, its R² and the length of its bar. The bars start
- *  far enough right that the longest name ("exp + offset") clears its R² number. */
+/** The ranked candidates: the name, its R² and the length of its bar. The names render
+ *  wider than the mono face's nominal advance suggests (a fallback face is wider still),
+ *  so the numbers are anchored far enough right to clear the longest name at any width. */
 const RANKED_CANDIDATES = [
-  { form: "exponential", r2: "0.9964", width: 164 },
-  { form: "exp + offset", r2: "0.9949", width: 158 },
-  { form: "logistic", r2: "0.9912", width: 144 },
-  { form: "power law", r2: "0.9871", width: 128 },
-  { form: "gaussian", r2: "0.9738", width: 78 },
+  { form: "exponential", r2: "0.9964", width: 148 },
+  { form: "exp + offset", r2: "0.9949", width: 142 },
+  { form: "logistic", r2: "0.9912", width: 128 },
+  { form: "power law", r2: "0.9871", width: 112 },
+  { form: "gaussian", r2: "0.9738", width: 62 },
 ] as const;
 
 const FIT_CURVE = "M40 138 C 96 130 148 104 196 72 C 244 40 286 26 322 22";
@@ -218,7 +219,7 @@ const SLIDE_ART: readonly ReactElement[] = [
   /* 1 — the candidates, ranked by AICc. The rows start below the top-left corner,
      where this slide's first chip lands, and the R² sits just left of the axis. */
   <svg key="ranking" viewBox="0 0 340 190" role="img" aria-label="Five candidate models ranked by AICc; the best fit is highlighted">
-    <line x1="76" y1="34" x2="76" y2="158" stroke="var(--border-strong)" strokeWidth="1" />
+    <line x1="92" y1="34" x2="92" y2="158" stroke="var(--border-strong)" strokeWidth="1" />
     {RANKED_CANDIDATES.map((row, index) => {
       const y = 34 + index * 27;
       const best = index === 0;
@@ -234,7 +235,7 @@ const SLIDE_ART: readonly ReactElement[] = [
             {row.form}
           </text>
           <rect
-            x="80"
+            x="96"
             y={y}
             width={row.width}
             height="12"
@@ -243,7 +244,7 @@ const SLIDE_ART: readonly ReactElement[] = [
             opacity={best ? 1 : 0.55}
           />
           <text
-            x="70"
+            x="88"
             y={y + 9.5}
             fontSize="6"
             textAnchor="end"
