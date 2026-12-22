@@ -377,6 +377,58 @@ def _selftest_autofit(xy: XY) -> tuple[bool, str]:
     return True, f"autofit ({len(result.outcomes)} candidates, 2-worker pool, best {best.model_id})"
 
 
+def _selftest_exports(bundle: object, xy: object) -> tuple[bool, str]:
+    """Write every report format through the frozen bundle's own writers.
+
+    The installers promise the reports the help documents — the fit's PDF, XLSX, JSON
+    and CSV (its three tables) and one statistics result as the standard PDF report —
+    so the smoke test produces each one here and checks the bytes, not merely the
+    existence: a font or a template that never landed in the bundle fails the build
+    instead of surfacing at a user's desk.
+
+    Returns ``(ok, summary)``; the summary is printed in the SELFTEST OK line.
+    """
+    import numpy as np
+
+    from curvestudio.data import Column
+    from curvestudio.tools.stats.descriptives import DescriptivesRequest
+    from curvestudio.tools.stats.registry import run_tool
+    from curvestudio_desktop.controllers.exports import export_fit, export_stats
+
+    with tempfile.TemporaryDirectory(prefix="curvestudio-exports-") as directory:
+        out = Path(directory)
+        export_fit(out / "fit.json", bundle)
+        export_fit(out / "fit.xlsx", bundle)
+        export_fit(out / "fit.pdf", bundle)
+        export_fit(out / "fit.csv", bundle)
+        column = Column(
+            name=xy.y_name,
+            values=np.asarray(xy.y, dtype=np.float64),
+            rows=np.arange(xy.y.size),
+        )
+        tool_result = run_tool("descriptives", DescriptivesRequest(values=column))
+        export_stats(out / "stats.pdf", tool_result, dataset_name="selftest")
+        wrote = {
+            name: (out / name).read_bytes()
+            for name in (
+                "fit.json",
+                "fit.xlsx",
+                "fit.pdf",
+                "fit.csv",
+                "fit_statistics.csv",
+                "fit_observations.csv",
+                "stats.pdf",
+            )
+        }
+        if any(size == 0 for size in (len(data) for data in wrote.values())):
+            return False, "exports (a report wrote no bytes)"
+        if not wrote["fit.pdf"].startswith(b"%PDF-") or not wrote["stats.pdf"].startswith(b"%PDF-"):
+            return False, "exports (a PDF report is not a PDF)"
+        if not wrote["fit.xlsx"].startswith(b"PK"):
+            return False, "exports (the workbook is not an XLSX container)"
+    return True, "exports (fit pdf, xlsx, csv + stats pdf wrote and verified)"
+
+
 def run_selftest(argv: list[str] | None = None) -> int:
     """Run the smoke test, optionally logging to ``CURVESTUDIO_SELFTEST_OUT``.
 
@@ -396,7 +448,7 @@ def run_selftest(argv: list[str] | None = None) -> int:
 
 
 def _run_selftest(argv: list[str] | None = None) -> int:
-    """Headless smoke test: window + bundled example + one fit + one Auto-fit.
+    """Headless smoke test: window + bundled example + one fit + one Auto-fit + the reports.
 
     Exit 0 is pass. Used by CI and the packaging build. Prints each step so a failure
     says where. Runs against throwaway settings with Auto-fit forced on: the user's
@@ -486,6 +538,10 @@ def _run_selftest(argv: list[str] | None = None) -> int:
         if not pool_ok:
             print(f"SELFTEST FAIL: {pool_summary}", file=sys.stderr)
             return 1
+        exports_ok, exports_summary = _selftest_exports(bundle, xy)
+        if not exports_ok:
+            print(f"SELFTEST FAIL: {exports_summary}", file=sys.stderr)
+            return 1
         summary_r2 = bundle.summary.result_summary.get("r2") if bundle.summary else None
         r2 = format_precise(summary_r2) if isinstance(summary_r2, float) else "n/a"
 
@@ -517,6 +573,6 @@ def _run_selftest(argv: list[str] | None = None) -> int:
         print(
             f"SELFTEST OK window, table ({model.rowCount()} rows), plot "
             f"({len(x_plot)} points), fit ({bundle.result.status}, R² {r2}){top_text}, "
-            f"{pool_summary}"
+            f"{pool_summary}, {exports_summary}"
         )
         return 0
