@@ -49,7 +49,8 @@ const SECTION_IDS: Readonly<Record<string, string>> = {
   "22. Advanced models": "advanced-models",
   "23. Evidence synthesis": "evidence-synthesis",
   "24. Bayesian tests": "bayesian-tests",
-  "25. About, licence, projects and policy": "about-licence-credits",
+  "25. The command line": "command-line",
+  "26. About, licence, projects and policy": "about-licence-credits",
 };
 
 const HEADING = /^##\s+(.+?)\s*$/;

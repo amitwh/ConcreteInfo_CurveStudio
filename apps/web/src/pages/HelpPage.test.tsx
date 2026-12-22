@@ -59,8 +59,8 @@ describe("HelpPage", () => {
   it("renders the canonical document's section headings in order", () => {
     renderHelp();
     const expected = canonicalHeadings("## ");
-    expect(expected, "the canonical document no longer holds twenty-five sections").toHaveLength(
-      25,
+    expect(expected, "the canonical document no longer holds twenty-six sections").toHaveLength(
+      26,
     );
     const headings = screen.getAllByRole("heading", { level: 2 });
     expect(headings.map((heading) => heading.textContent)).toEqual(expected);
@@ -182,7 +182,7 @@ describe("HelpPage", () => {
     });
   });
 
-  // The timeout headroom: typing re-renders the whole twenty-five-section page per
+  // The timeout headroom: typing re-renders the whole twenty-six-section page per
   // keystroke, and on a CPU-starved runner (parallel suites on the same box) that
   // synchronous work stretches ~15× in wall clock — this test has measured 4.2 s
   // against the default 5 s budget. The budget, not the logic, is what fails.

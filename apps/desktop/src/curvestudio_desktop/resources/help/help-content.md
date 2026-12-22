@@ -26,6 +26,18 @@ in MPa), `example-decay.csv` (a first-order decay) and `example-kinetics.csv` (e
 
 ![The desktop main window: plot, equation caption, ranking and data table](images/workspace.png)
 
+### Accounts and signing in
+
+The web app needs an account. Create one with an e-mail address and a password, or use
+**Continue with Google** or **Continue with Microsoft**. Registration does not sign you in:
+a verification e-mail arrives, and the link in it confirms the address before you sign in.
+Forgot the password? The **Forgot password?** link on the sign-in panel e-mails you a
+reset link.
+
+The workspace tab bar on the web lets you add, rename and remove named workspaces, each
+keeping its own datasets and analyses; the last one is never removed, so there is always
+somewhere to work.
+
 ## 2. Importing data
 
 - **Accepted files:** `.csv`, `.tsv`, `.txt`, `.json`, `.xlsx`.
@@ -118,8 +130,11 @@ Choose a model from the catalogue, or write an equation.
   could not determine the value (hovering the cell says so); it is never shown as zero.
 - **Statistics tab:** fit statistics and the hypothesis tests the engine ran, each with a note
   saying what it tests.
-- **Diagnostics tab:** residual plots and the checks that reveal a systematic misfit — a curve
-  that passes through the middle of the residuals is doing less well than its R² suggests.
+- **Diagnostics tab** (called **Residuals** on the web): residual plots and the checks that
+  reveal a systematic misfit — a curve that passes through the middle of the residuals is
+  doing less well than its R² suggests.
+- **History tab (web):** every fit is kept in the **History** tab of the results area, where
+  you can reopen or delete a stored fit.
 - **R² close to 1** is not proof of a good model: with many parameters it can be reached by
   fitting noise. Compare adj. R², AICc and the residual plots.
 
@@ -136,13 +151,17 @@ A project holds its datasets, their fits and the Auto-fit results in one `.cstud
 (Ctrl+S saves, Ctrl+Shift+S saves a copy, Ctrl+O opens). Undo (Ctrl+Z) covers project edits.
 A project saved on one machine opens on another: it is a file on your computer, never uploaded.
 
+A dataset is renamed or removed from the project tree: right-click its row and choose
+**Rename…** or **Remove**. On the web, a dataset is deleted from the sidebar and the app asks
+first, because deleting a dataset deletes its fits too.
+
 ## 8. Exports
 
 | What | Formats |
 |---|---|
 | Fit report | `.json`, `.xlsx`, `.pdf`, `.csv` (the CSV export writes the three result tables) |
 | Statistics result | `.pdf` (**Export PDF** on the result; desktop and web) |
-| Auto-fit ranking | `.csv` |
+| Auto-fit ranking | `.csv`, `.json` |
 | Plot | `.png`, `.svg`, `.pdf` |
 
 The PDF reports share one standard layout: a brand rule under the header, every page's footer
@@ -403,6 +422,10 @@ run — the inputs it was given, the estimates, tests, assumption checks, warnin
 plot as drawn, the interpretation, the methods fragment and the excluded rows — with the same
 footer and disclaimer as the fit report. The web button is labelled **Export PDF** in the
 result panel; the desktop page has the same button above its result.
+
+**Keeping results.** On the web, statistics results are kept in a history list, newest first:
+a click reopens a stored result, and a delete asks before it removes anything. Each stored
+result exports as PDF.
 
 **Reading a verdict.** The assumption cards use four words. **Pass**: nothing in the data
 contradicts the assumption at the usual level. **Caution**: evidence that would turn up by
@@ -945,7 +968,42 @@ with it. A credible interval is a statement about the effect given these data an
 and the null region is a choice of what counts as no practical effect, not a fact found in the
 data.
 
-## 25. About, licence, projects and policy
+## 25. The command line
+
+The same engine runs as a command-line tool called `curvestudio`. It needs Python 3.14 and
+[uv](https://docs.astral.sh/uv/); from a checkout of the repository, `uv sync` installs the
+dependencies and `uv run curvestudio <command>` runs a command.
+
+The commands:
+
+- `fit` — fit one chosen model, by `--model` id from the catalogue or a `--poly` degree;
+  `--json OUT` also writes the full result to a file.
+- `autofit` — fit every applicable model and rank them.
+- `models` — list the catalogue.
+- `audit` — the fit audit: it fits a curve and prints the same checks as the apps, check by
+  check (`--cv` adds cross-validation, `--ranking` lets the simpler-model check run).
+- `methods` — the methods text.
+- `stats` — one subcommand per statistical tool; `curvestudio stats --list` lists them.
+- `discern`, `simulate`, `advise` — the three tools that start from a fit.
+
+The `autofit` options used most:
+
+| Option | Meaning |
+|---|---|
+| `--x` and `--y` | The columns to fit; both are required. |
+| `--top` | Show only the N best rows. |
+| `--rank-by` | The order of the ranking: `best_overall`, `r2`, `adj_r2`, `rmse`, `aicc`, `bic` or `cv_rmse`. |
+| `--weights` | A column of non-negative weights. |
+| `--seed` | The seed of the run; the same seed reproduces the same ranking. |
+| `--json` | Print the whole result as JSON instead of the table. |
+
+For example: `uv run curvestudio autofit examples/decay.csv --x x --y y --top 5`.
+
+`curvestudio --help` lists every command and its options. Each tool's options are generated
+from the same catalogue the apps use, so the command line, the desktop and the web take the
+same ones.
+
+## 26. About, licence, projects and policy
 
 CurveStudio is built by **ConcreteInfo** — <https://www.concreteinfo.in> · amit@concreteinfo.in.
 The About window and the About page list the other tools we build and maintain, in two groups —
@@ -955,8 +1013,6 @@ AGPL, and carry the disclaimer and the privacy/fair-use policy in full. Three ex
 ship with the app: `example.csv` (age against strength), `example-decay.csv` (first-order decay)
 and `example-kinetics.csv` (enzyme kinetics), so no single discipline leads. In short:
 
-- The desktop app is free software under AGPL-3.0-or-later; the web app is free today and may
-  gain a small hosting subscription later (the desktop stays free).
 - A fit describes agreement with *your* sample. It is not proof of a physical law, code
   compliance or safety — verify anything that matters against the standard and a second method.
 - Desktop data stays on your machine: the app works fully offline with no account, and on
@@ -968,6 +1024,24 @@ and `example-kinetics.csv` (enzyme kinetics), so no single discipline leads. In 
   removes them. Activating a licence sends the account id and the licence key to
   ConcreteInfo's licensing service, which stores nothing else about the account.
 
+### Costs
+
+The desktop app is free, and it stays free. It is AGPL-3.0-licensed, needs no account, and
+runs offline.
+The hosted web app is free to use until 26 January 2027. From 27 January 2027 it costs ₹99 a
+month, which covers hosting. Your datasets stay in your account either way, and they are not
+sold or shared for advertising.
+Self-hosting the web app under the same AGPL licence costs nothing; the fee applies only to
+the hosted service.
+
+### Your profile
+
+The profile page shows your plan and its quota meters — datasets, storage, stored fits and
+Auto-fit runs per day — and lets you activate or release a licence key. It also carries the
+error-report toggle that decides whether the web app sends captured error reports.
+
+### Licences
+
 - CurveStudio: AGPL-3.0-or-later.
 - Qt / PySide6 (desktop): LGPL-3.0.
 - NumPy, SciPy, SymPy, pandas: BSD-3-Clause.
@@ -978,3 +1052,9 @@ and `example-kinetics.csv` (enzyme kinetics), so no single discipline leads. In 
   report names the source for each family.
 
 Version and source-code links are on the About page.
+
+### The admin console
+
+A self-hosted or hosted deployment has an admin console at /admin for its operator: an
+overview of the service, the user and install records, the captured error reports, the audit
+log, the system settings and plan management.
