@@ -45,6 +45,11 @@ export type BillingStatusOut = Schemas["BillingStatusOut"];
 export type SubscribeOut = Schemas["SubscribeOut"];
 /** The account's subscription row, Razorpay's own status mirrored on it. */
 export type SubscriptionOut = Schemas["SubscriptionOut"];
+/** One message about the app to the team; anonymous is fine, everything but the category
+ *  and the message is optional, and an unknown field is refused. */
+export type FeedbackIn = Schemas["FeedbackIn"];
+/** The only thing the feedback endpoint says: the message is in. */
+export type FeedbackReceivedOut = Schemas["FeedbackReceivedOut"];
 /** The account's licence entitlement; what activating one answers, message included. */
 export type LicenceOut = Schemas["LicenceOut"];
 export type LicenceActivatedOut = Schemas["LicenceActivatedOut"];
@@ -569,6 +574,18 @@ class ApiClient {
   /** Cancel at the end of the period already paid for; the plan stays on until then. */
   async cancelSubscription(): Promise<SubscriptionOut> {
     return this.request<SubscriptionOut>("/billing/subscription/cancel", { method: "POST" });
+  }
+
+  /**
+   * Send one message about the app to the team, anonymous or signed in; the team receives
+   * it by e-mail, and the answer only says the message is in. Refused with RATE_LIMITED
+   * (429) past five messages in an hour, and with a 422 when the body does not validate.
+   */
+  async submitFeedback(input: FeedbackIn): Promise<FeedbackReceivedOut> {
+    return this.request<FeedbackReceivedOut>("/feedback", {
+      method: "POST",
+      body: JSON.stringify(input),
+    });
   }
 
   /** Change the displayed name (the server strips it; 1–100 characters). */

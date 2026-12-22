@@ -203,7 +203,8 @@ export function AboutPage(): ReactElement {
           only browser state the app relies on. Deleting a dataset, a fit, or your account
           removes the corresponding records. This web app can also send an anonymous error
           report when something goes wrong; the Error reports note below, with its switch,
-          says how that is turned off.
+          says how that is turned off. Sending feedback from the app submits the message
+          and the contact address you typed to the team by e-mail — nothing else.
         </p>
         {signedIn ? (
           <p>

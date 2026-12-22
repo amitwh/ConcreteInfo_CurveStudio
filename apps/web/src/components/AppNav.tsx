@@ -42,7 +42,7 @@ import { useInstallPrompt } from "./useInstallPrompt";
 import type { Workspace } from "../workspace/workspaces";
 
 /** The overlays the shell can open over the workspace; the URL names one of them. */
-export type Overlay = "help" | "about" | "profile" | "subscribe" | null;
+export type Overlay = "help" | "about" | "profile" | "subscribe" | "feedback" | null;
 
 export interface AppNavProps {
   workspaces: Workspace[];

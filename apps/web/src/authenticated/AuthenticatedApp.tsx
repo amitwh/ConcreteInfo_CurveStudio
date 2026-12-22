@@ -36,14 +36,16 @@ const HelpPage = lazy(() => import("../pages/HelpPage").then((m) => ({ default: 
 const AboutPage = lazy(() => import("../pages/AboutPage").then((m) => ({ default: m.AboutPage })));
 const ProfilePage = lazy(() => import("../pages/ProfilePage").then((m) => ({ default: m.ProfilePage })));
 const SubscribePanel = lazy(() => import("../pages/SubscribePanel").then((m) => ({ default: m.SubscribePanel })));
+const FeedbackPanel = lazy(() => import("../pages/FeedbackPanel").then((m) => ({ default: m.FeedbackPanel })));
 
-/** Which overlay the URL asks for (Help, About, the profile and the subscription open
- *  over the workspace). */
+/** Which overlay the URL asks for (Help, About, the profile, the subscription and the
+ *  feedback form open over the workspace). */
 export function overlayFor(pathname: string): Overlay {
   if (pathname === "/help") return "help";
   if (pathname === "/about") return "about";
   if (pathname === "/profile") return "profile";
   if (pathname === "/subscribe") return "subscribe";
+  if (pathname === "/feedback") return "feedback";
   return null;
 }
 
@@ -123,6 +125,13 @@ export function AuthenticatedApp(): ReactElement {
         <Modal title="Your subscription" variant="sheet" onClose={closeOverlay}>
           <LazyBoundary label="Opening your subscription…">
             <SubscribePanel />
+          </LazyBoundary>
+        </Modal>
+      )}
+      {overlay === "feedback" && (
+        <Modal title="Give feedback" variant="sheet" onClose={closeOverlay}>
+          <LazyBoundary label="Opening the feedback form…">
+            <FeedbackPanel />
           </LazyBoundary>
         </Modal>
       )}

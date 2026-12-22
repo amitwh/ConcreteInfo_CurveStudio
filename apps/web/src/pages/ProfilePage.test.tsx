@@ -168,12 +168,16 @@ describe("ProfilePage", () => {
     expect(api.me).toHaveBeenCalledTimes(2);
   });
 
-  it("links the plan section to the subscribe overlay", async () => {
+  it("links the plan section to the subscribe and feedback overlays", async () => {
     await opened();
-    const link = within(section("Plan and usage")).getByRole("link", {
+    const plan = section("Plan and usage");
+    const link = within(plan).getByRole("link", {
       name: "Manage subscription",
     });
     expect(link.getAttribute("href")).toBe("/subscribe");
+    expect(
+      within(plan).getByRole("link", { name: "Give feedback" }).getAttribute("href"),
+    ).toBe("/feedback");
   });
 });
 

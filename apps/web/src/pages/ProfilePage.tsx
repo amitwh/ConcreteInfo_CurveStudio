@@ -417,6 +417,9 @@ function PlanSection({ me }: { me: MeOut }): ReactElement {
       <p>
         <Link className="btn" to="/subscribe">
           Manage subscription
+        </Link>{" "}
+        <Link className="btn" to="/feedback">
+          Give feedback
         </Link>
       </p>
       {billing != null &&
