@@ -1183,15 +1183,26 @@ html[data-theme="dark"] {
   list-style: none;
 }
 
-.hp-footer a {
+.hp-footer a,
+.hp-footer ul button {
   color: var(--muted);
   font-size: 0.84rem;
   text-decoration: none;
   transition: color 0.15s ease;
 }
 
-.hp-footer a:hover {
+.hp-footer a:hover,
+.hp-footer ul button:hover {
   color: var(--accent);
+}
+
+.hp-footer ul button {
+  background: none;
+  border: 0;
+  padding: 0;
+  text-align: left;
+  cursor: pointer;
+  font-family: inherit;
 }
 
 .hp-footer__legal {

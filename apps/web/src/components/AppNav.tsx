@@ -26,6 +26,7 @@ import {
   Layers,
   LayoutDashboard,
   LogOut,
+  MessageSquareText,
   MonitorDown,
   Moon,
   Plus,
@@ -315,6 +316,10 @@ export function AppNav({
           <Link to="/help" aria-current={overlay === "help" ? "page" : undefined}>
             <BookOpen className="icon" aria-hidden="true" focusable="false" />
             <span className="nav__label">Help</span>
+          </Link>
+          <Link to="/feedback" aria-current={overlay === "feedback" ? "page" : undefined}>
+            <MessageSquareText className="icon" aria-hidden="true" focusable="false" />
+            <span className="nav__label">Feedback</span>
           </Link>
           <Link to="/about" aria-current={overlay === "about" ? "page" : undefined}>
             <Info className="icon" aria-hidden="true" focusable="false" />

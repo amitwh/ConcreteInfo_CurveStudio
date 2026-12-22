@@ -18,6 +18,7 @@ import {
 import { HomePage } from "./HomePage";
 
 const { loginMock } = vi.hoisted(() => ({ loginMock: vi.fn() }));
+const { submitFeedbackMock } = vi.hoisted(() => ({ submitFeedbackMock: vi.fn() }));
 
 /** Read once so source-level assertions (retired copy really gone) run against the file. */
 const HOME_PAGE_SOURCE = readFileSync(
@@ -44,6 +45,8 @@ vi.mock("../api/client", async (importOriginal) => {
       ...actual.api,
       oauthProviders: vi.fn(() => Promise.resolve([])),
       resendVerification: vi.fn(),
+      login: loginMock,
+      submitFeedback: submitFeedbackMock,
     },
   };
 });
@@ -477,7 +480,6 @@ describe("HomePage", () => {
     expect(
       within(footer).getByRole("link", { name: /licence \(AGPL-3\.0\)/i }).getAttribute("href"),
     ).toBe("https://www.gnu.org/licenses/agpl-3.0.html");
-
     // The Open source column mirrors the shared list, plus CurveStudio's own source.
     for (const entry of otherProjects.entries.filter((e) => e.kind === "open-source")) {
       expect(
@@ -487,6 +489,28 @@ describe("HomePage", () => {
     expect(
       within(footer).getByRole("link", { name: /CurveStudio source/i }).getAttribute("href"),
     ).toBe("https://github.com/amitwh/ConcreteInfo_CurveStudio");
+  });
+
+  it("opens a feedback form from the footer and posts it anonymously", async () => {
+    const user = userEvent.setup();
+    submitFeedbackMock.mockResolvedValue({ received: true });
+    renderHome();
+    const footer = screen.getByRole("contentinfo");
+
+    await user.click(within(footer).getByRole("button", { name: "Give feedback" }));
+    const dialog = screen.getByRole("dialog");
+    await user.click(within(dialog).getByRole("radio", { name: "A feature is missing" }));
+    await user.type(within(dialog).getByLabelText("Message"), "The CLI needs a plot command.");
+    await user.click(within(dialog).getByRole("button", { name: "Send" }));
+
+    expect(submitFeedbackMock).toHaveBeenCalledWith({
+      category: "missing",
+      message: "The CLI needs a plot command.",
+      email: undefined,
+      name: undefined,
+      page: "web",
+    });
+    expect(await within(dialog).findByText(/thank you — the feedback reached us/i)).toBeTruthy();
   });
 
   it("links the repository, its releases and its issue tracker from the GitHub band", () => {

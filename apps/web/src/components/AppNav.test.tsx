@@ -80,9 +80,11 @@ describe("AppNav", () => {
     renderNav({ overlay: "help" });
     const workspace = screen.getByRole("link", { name: "Workspace" });
     const help = screen.getByRole("link", { name: "Help" });
+    const feedback = screen.getByRole("link", { name: "Feedback" });
     const about = screen.getByRole("link", { name: "About" });
     expect(workspace.getAttribute("href")).toBe("/");
     expect(help.getAttribute("href")).toBe("/help");
+    expect(feedback.getAttribute("href")).toBe("/feedback");
     expect(about.getAttribute("href")).toBe("/about");
     expect(help.getAttribute("aria-current")).toBe("page");
     expect(workspace.getAttribute("aria-current")).toBeNull();

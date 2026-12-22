@@ -32,8 +32,10 @@ import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../api/auth";
 import { api, ApiError } from "../api/client";
 import { GitHubIcon, LinkedInIcon } from "../components/BrandIcons";
+import { Modal } from "../components/Modal";
 import { OAuthButtons } from "../components/OAuthButtons";
 import { errorText } from "../components/States";
+import { FeedbackForm } from "./FeedbackPanel";
 import otherProjects from "../content/other-projects.json";
 import {
   COMPARISON_HEADINGS,
@@ -583,6 +585,7 @@ export function HomePage(): ReactElement {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [unverified, setUnverified] = useState<string | null>(null);
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
   const [resendNote, setResendNote] = useState<string | null>(null);
   const [resendError, setResendError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -1530,6 +1533,11 @@ export function HomePage(): ReactElement {
                 <Link to="/about">About</Link>
               </li>
               <li>
+                <button type="button" onClick={() => setFeedbackOpen(true)}>
+                  Give feedback
+                </button>
+              </li>
+              <li>
                 <a href={`mailto:${CONTACT_EMAIL}`}>Contact</a>
               </li>
               <li>
@@ -1587,6 +1595,11 @@ export function HomePage(): ReactElement {
           </div>
         </div>
       </footer>
+      {feedbackOpen && (
+        <Modal title="Give feedback" onClose={() => setFeedbackOpen(false)}>
+          <FeedbackForm accountEmail="" />
+        </Modal>
+      )}
     </>
   );
 }

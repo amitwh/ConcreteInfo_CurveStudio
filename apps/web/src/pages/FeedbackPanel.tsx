@@ -36,7 +36,9 @@ export function FeedbackPanel(): ReactElement {
   return <FeedbackForm accountEmail={meQuery.data?.email ?? ""} />;
 }
 
-function FeedbackForm({ accountEmail }: { accountEmail: string }): ReactElement {
+/** The form itself, shared by the shell's overlay (signed in, e-mail prefilled) and the
+ *  home page's footer (anonymous, nothing prefilled). The endpoint takes both. */
+export function FeedbackForm({ accountEmail }: { accountEmail: string }): ReactElement {
   const headingId = useId();
   const messageId = useId();
   const emailId = useId();
