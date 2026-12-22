@@ -89,6 +89,26 @@ def current_user(
 CurrentUser = Annotated[User, Depends(current_user)]
 
 
+def optional_user(
+    ctx: Ctx,
+    db: Db,
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)],
+) -> User | None:
+    """The signed-in user when a valid bearer token is presented, ``None`` without one.
+
+    For the endpoints anonymous visitors and signed-in accounts may both call. A token that
+    is presented but is not valid is refused like anywhere else (401), never quietly dropped:
+    silently treating broken credentials as anonymity would hide a client's auth bug — the
+    request would answer 200 while carrying no account at all.
+    """
+    if credentials is None:
+        return None
+    return current_user(ctx, db, credentials)
+
+
+OptionalUser = Annotated[User | None, Depends(optional_user)]
+
+
 def require_admin(user: CurrentUser) -> User:
     """The current user, when an administrator.
 

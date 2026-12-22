@@ -41,6 +41,7 @@ from curvestudio_api.modules.errors.capture import (
     install_error_log_handler,
     set_default_error_capture_sink,
 )
+from curvestudio_api.modules.feedback import router as feedback
 from curvestudio_api.modules.installs import router as installs
 from curvestudio_api.ratelimit import DailyCap, SlidingWindowLimiter
 from curvestudio_api.routers import auth, autofits, datasets, fits, oauth, system
@@ -173,6 +174,7 @@ def create_app(
         stat_routes,
         installs,
         billing,
+        feedback,
         error_events,
         admin,
     ):

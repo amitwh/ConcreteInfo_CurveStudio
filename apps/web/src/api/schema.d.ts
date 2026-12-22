@@ -829,6 +829,32 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/feedback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Receive Feedback
+         * @description Store one message about the app and e-mail a copy to the owner, with the submitter's
+         *     address on the Reply-To so the answer is one Reply away. Anonymous posts are welcome; a
+         *     bearer token, when present, attaches the account.
+         *
+         *     422 when the body does not validate, 429 ``RATE_LIMITED`` past five messages in an hour
+         *     from one account (or, anonymous, one address). The answer is always ``{"received":
+         *     true}`` once the row is stored — even when the owner's copy could not be sent.
+         */
+        post: operations["receive_feedback_api_v1_feedback_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/fits/{fit_id}": {
         parameters: {
             query?: never;
@@ -2586,6 +2612,34 @@ export interface components {
             index: number;
             /** Reason */
             reason: string;
+        };
+        /**
+         * FeedbackIn
+         * @description One message about the app. Anonymous is fine: only ``category`` and ``message`` are
+         *     required, and an unknown field is refused, so a report cannot smuggle anything else.
+         */
+        FeedbackIn: {
+            /**
+             * Category
+             * @enum {string}
+             */
+            category: "works" | "incorrect" | "missing" | "other";
+            /** Email */
+            email?: string | null;
+            /** Message */
+            message: string;
+            /** Name */
+            name?: string | null;
+            /** Page */
+            page?: string | null;
+        };
+        /**
+         * FeedbackReceivedOut
+         * @description The only thing the endpoint says: the message is in.
+         */
+        FeedbackReceivedOut: {
+            /** Received */
+            received: boolean;
         };
         /**
          * FitAuditOut
@@ -5806,6 +5860,39 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    receive_feedback_api_v1_feedback_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FeedbackIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FeedbackReceivedOut"];
+                };
             };
             /** @description Validation Error */
             422: {

@@ -476,7 +476,7 @@ def test_microsoft_token_from_the_pinned_tenant_is_accepted(
 def test_migration_0018_round_trip(tmp_path: Path) -> None:
     engine: Engine = create_app(make_settings(tmp_path)).state.ctx.engine
     upgrade_to_head(engine)
-    assert current_revision(engine) == "0020"
+    assert current_revision(engine) == "0021"
     assert "oauth_identities" in inspect(engine).get_table_names()
     columns = {column["name"] for column in inspect(engine).get_columns("oauth_identities")}
     assert columns == {
@@ -502,7 +502,7 @@ def test_migration_0018_round_trip(tmp_path: Path) -> None:
     assert "oauth_identities" not in inspect(engine).get_table_names()
 
     upgrade_to_head(engine)
-    assert current_revision(engine) == "0020"
+    assert current_revision(engine) == "0021"
     assert "oauth_identities" in inspect(engine).get_table_names()
 
 

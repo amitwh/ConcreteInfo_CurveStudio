@@ -2745,6 +2745,81 @@
         "title": "ExcludedRowOut",
         "type": "object"
       },
+      "FeedbackIn": {
+        "additionalProperties": false,
+        "description": "One message about the app. Anonymous is fine: only ``category`` and ``message`` are\nrequired, and an unknown field is refused, so a report cannot smuggle anything else.",
+        "properties": {
+          "category": {
+            "enum": [
+              "works",
+              "incorrect",
+              "missing",
+              "other"
+            ],
+            "title": "Category",
+            "type": "string"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "page": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page"
+          }
+        },
+        "required": [
+          "category",
+          "message"
+        ],
+        "title": "FeedbackIn",
+        "type": "object"
+      },
+      "FeedbackReceivedOut": {
+        "description": "The only thing the endpoint says: the message is in.",
+        "properties": {
+          "received": {
+            "title": "Received",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "received"
+        ],
+        "title": "FeedbackReceivedOut",
+        "type": "object"
+      },
       "FitAuditOut": {
         "description": "The audit of one stored fit. ``checks`` come in a fixed order and ``overall`` is the\nworst of their verdicts; ``summary`` is a sentence or two for a banner and\n``methods_fragment`` what a methods paragraph can carry as it stands. ``simpler_model`` is\nset only when that check reads ``caution``; ``n_observations`` counts the rows that took\npart and ``excluded`` lists the rest.",
         "properties": {
@@ -7315,7 +7390,7 @@
   },
   "info": {
     "title": "CurveStudio API",
-    "version": "1.14.0"
+    "version": "1.15.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -9593,6 +9668,53 @@
         "summary": "Report one error event, or a batch of up to ten",
         "tags": [
           "errors"
+        ]
+      }
+    },
+    "/api/v1/feedback": {
+      "post": {
+        "description": "Store one message about the app and e-mail a copy to the owner, with the submitter's\naddress on the Reply-To so the answer is one Reply away. Anonymous posts are welcome; a\nbearer token, when present, attaches the account.\n\n422 when the body does not validate, 429 ``RATE_LIMITED`` past five messages in an hour\nfrom one account (or, anonymous, one address). The answer is always ``{\"received\":\ntrue}`` once the row is stored — even when the owner's copy could not be sent.",
+        "operationId": "receive_feedback_api_v1_feedback_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FeedbackIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeedbackReceivedOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Receive Feedback",
+        "tags": [
+          "feedback"
         ]
       }
     },

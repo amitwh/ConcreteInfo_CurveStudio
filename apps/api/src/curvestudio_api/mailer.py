@@ -171,13 +171,17 @@ def render_email(settings: Settings, subject: str, body_text: str) -> tuple[str,
     return plain, html_part
 
 
-def _build_message(settings: Settings, to: str, subject: str, body: str) -> MIMEMultipart:
+def _build_message(
+    settings: Settings, to: str, subject: str, body: str, reply_to: str | None = None
+) -> MIMEMultipart:
     plain, html_part = render_email(settings, subject, body)
 
     msg = MIMEMultipart("related")
     msg["Subject"] = subject
     msg["From"] = formataddr((settings.email_from_name, settings.smtp_from or settings.smtp_user))
     msg["To"] = to
+    if reply_to:
+        msg["Reply-To"] = reply_to
 
     alternative = MIMEMultipart("alternative")
     alternative.attach(MIMEText(plain, "plain", "utf-8"))
@@ -194,18 +198,21 @@ def _build_message(settings: Settings, to: str, subject: str, body: str) -> MIME
     return msg
 
 
-def send_email(to: str, subject: str, body: str) -> bool:
+def send_email(to: str, subject: str, body: str, reply_to: str | None = None) -> bool:
     """Send one branded e-mail. Returns ``True`` when it was handed to SMTP.
 
-    With no ``smtp_host`` configured the send is skipped (logged) and ``False`` returned;
-    an SMTP failure is logged with its traceback, never swallowed silently.
+    ``reply_to`` sets the message's Reply-To header when present, so the recipient's mail
+    client answers the sender and not the sending account (the feedback endpoint hands it
+    the submitter's address). With no ``smtp_host`` configured the send is skipped (logged)
+    and ``False`` returned; an SMTP failure is logged with its traceback, never swallowed
+    silently.
     """
     settings = Settings()
     if not settings.smtp_host:
         logger.info("SMTP not configured; email to %s skipped: %s", to, subject)
         return False
     try:
-        message = _build_message(settings, to, subject, body)
+        message = _build_message(settings, to, subject, body, reply_to=reply_to)
         with smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=10) as server:
             server.ehlo()
             if settings.smtp_port == 587:

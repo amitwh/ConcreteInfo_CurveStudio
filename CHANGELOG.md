@@ -4,6 +4,8 @@ All notable changes are listed here. Dates are IST. Format: [Keep a Changelog](h
 
 ## [Unreleased]
 
+## [1.15.0] - 2026-12-22
+
 ### Added
 - **The Razorpay subscription backend for the hosted plan.** A signed-in account can start a
   ₹99/month subscription (`POST /billing/subscribe`) through Razorpay's hosted subscription
@@ -25,6 +27,62 @@ All notable changes are listed here. Dates are IST. Format: [Keep a Changelog](h
   `CURVESTUDIO_RAZORPAY_URL` (API base), `CURVESTUDIO_RAZORPAY_TOTAL_CYCLES` (12 by default;
   Razorpay allows at most 1,200 monthly cycles), `CURVESTUDIO_BILLING_ENABLED_AT`, plus
   migration 0020.
+- **The web subscription page** (`/subscribe`, opened from the profile): the plan, its
+  price, the opening date and the account's subscription, with checkout handed to
+  Razorpay's hosted page in a new tab. Every state comes from `GET /billing/status`;
+  the page renders its "opens on 27 January 2027" state and a disabled button until the
+  gate opens, with no update or redeploy needed on the day.
+- **The home page brochure, redesigned**: a balanced cover (clean headline breaks, the
+  proof numbers in a tinted panel, a contact band), the CurveStudio logo, the contact
+  line and the page number in every page's footer, and a labelled contact block on the
+  back cover.
+- **The frozen desktop selftest now produces and verifies every report** — the fit's
+  PDF, XLSX, JSON, CSV (its three tables) and a statistics result's standard PDF, with
+  magic bytes checked — so a font or template missing from an installer fails the build
+  instead of a user's export.
+- **The licensing integration package** (both apps, vendored and deliberately unwired;
+  nothing imports it yet) and its build documentation.
+### Added
+- **The feedback backend** (`POST /api/v1/feedback`): users of the web and desktop apps can
+  say what works, what is incorrect and what is missing — anonymous or signed in (an
+  optional bearer token attaches the account; the new `OptionalUser` dependency refuses a
+  presented-but-invalid token like every other endpoint). The body carries a `category`
+  (`works`/`incorrect`/`missing`/`other`), a message of 1–4,000 characters, and optionally a
+  contact address, a name and the page the feedback came from. Rows land in the new
+  `feedback` table (migration 0021): `user_id` deletes as SET NULL so the messages survive
+  account deletion, and the client address is stored only as a SHA-256 digest — never raw.
+  Throttling is five messages an hour per account (per address when anonymous), counted from
+  the table itself so the limit holds across every API worker; a throttled post answers
+  429 `RATE_LIMITED`, an invalid one 422. After the row commits, a background task e-mails
+  the owner's address the digest (category, page, submitter, account, IST timestamp, and the
+  message verbatim) with the submitter's address on `Reply-To` — `mailer.send_email` takes a
+  backward-compatible optional `reply_to` argument for it — and a failed send is only a
+  logged warning: the row stays and the endpoint still answers `{"received": true}`. The
+  audit line records the category, the message's length and whether a reply address was
+  given — never the message or the address itself.
+
+### Fixed
+- **/profile, the results audit and the fit audit crashed in the browser since
+  v1.14.0** — a refactor on 13 December moved the root `QueryClientProvider` into the
+  admin console on the premise that only it reads TanStack Query; the provider is back
+  inside the authenticated shell.
+- The desktop About dialog stated the web pricing as undecided ("a small subscription
+  may be introduced"); it now states the same story as everywhere else: the hosted web
+  app is free until 26 January 2027, then ₹99 a month; the desktop stays free.
+- CI ran red at HEAD: the vendored licensing packages now pass ruff, the desktop offline
+  guard skips that unwired subtree behind a dormancy test, and `deploy/smoke.sh` keeps
+  its executable bit.
+
+### Changed
+- **The home page hero says what the product does**: "One dataset in. Every curve
+  fitted and ranked. The best fit, proven." The showcase captions describe each figure
+  in the reader's words and the ranking figure spells its model names out fully.
+- **The primary address is `curvestudio.concreteinfo.online`** (the app answers on both
+  domains; the zone serves `.online` through a Cloudflare Tunnel). The canonical link,
+  the README and the retired-domain redirect now name `.online` first.
+- The inbuilt help grew to 26 sections — a command-line section, accounts and sign-in,
+  the web result history, the profile page, the admin console and the costs — and the
+  README carries screenshots, the statistical-tools catalogue and the costs.
 
 ## [1.14.0] - 2026-12-13
 
