@@ -588,7 +588,7 @@ wheels = [
 
 [[package]]
 name = "curvestudio-api"
-version = "1.14.0"
+version = "1.15.0"
 source = { editable = "apps/api" }
 dependencies = [
     { name = "alembic" },
@@ -623,7 +623,7 @@ requires-dist = [
 
 [[package]]
 name = "curvestudio-core"
-version = "1.14.0"
+version = "1.15.0"
 source = { editable = "packages/core" }
 dependencies = [
     { name = "lmfit" },
@@ -648,7 +648,7 @@ requires-dist = [
 
 [[package]]
 name = "curvestudio-desktop"
-version = "1.14.0"
+version = "1.15.0"
 source = { editable = "apps/desktop" }
 dependencies = [
     { name = "curvestudio-core" },
@@ -677,7 +677,7 @@ dev = [{ name = "pytest-qt", specifier = ">=4.5" }]
 
 [[package]]
 name = "curvestudio-engineering"
-version = "1.14.0"
+version = "1.15.0"
 source = { editable = "packages/engineering" }
 dependencies = [
     { name = "curvestudio-core" },
@@ -688,7 +688,7 @@ requires-dist = [{ name = "curvestudio-core", editable = "packages/core" }]
 
 [[package]]
 name = "curvestudio-models"
-version = "1.14.0"
+version = "1.15.0"
 source = { editable = "packages/model_library" }
 dependencies = [
     { name = "curvestudio-core" },
@@ -699,7 +699,7 @@ requires-dist = [{ name = "curvestudio-core", editable = "packages/core" }]
 
 [[package]]
 name = "curvestudio-plotting"
-version = "1.14.0"
+version = "1.15.0"
 source = { editable = "packages/plotting" }
 dependencies = [
     { name = "curvestudio-core" },
@@ -714,7 +714,7 @@ requires-dist = [
 
 [[package]]
 name = "curvestudio-reporting"
-version = "1.14.0"
+version = "1.15.0"
 source = { editable = "packages/reporting" }
 dependencies = [
     { name = "curvestudio-core" },
