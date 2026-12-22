@@ -39,6 +39,12 @@ export type UserOut = Schemas["UserOut"];
 export type MeOut = Schemas["MeOut"];
 /** The connector's presence on /me: where a licence can be bought (null while billing is off). */
 export type BillingOut = Schemas["BillingOut"];
+/** What the billing page draws: whether this installation sells the hosted plan, and the account's subscription. */
+export type BillingStatusOut = Schemas["BillingStatusOut"];
+/** A started subscription and the link to its hosted Razorpay page, opened in a new tab. */
+export type SubscribeOut = Schemas["SubscribeOut"];
+/** The account's subscription row, Razorpay's own status mirrored on it. */
+export type SubscriptionOut = Schemas["SubscriptionOut"];
 /** The account's licence entitlement; what activating one answers, message included. */
 export type LicenceOut = Schemas["LicenceOut"];
 export type LicenceActivatedOut = Schemas["LicenceActivatedOut"];
@@ -532,6 +538,37 @@ class ApiClient {
   /** Release the account's licence: the seat goes back and the account returns to free. */
   async releaseLicence(): Promise<void> {
     return this.request<void>("/me/licence", { method: "DELETE" });
+  }
+
+  /**
+   * What the billing page draws: whether this installation sells the hosted plan, when
+   * subscriptions open, the plan and its price, and the account's subscription, if any.
+   * Always answers — the unconfigured state is data, not an error.
+   */
+  async getBillingStatus(): Promise<BillingStatusOut> {
+    return this.request<BillingStatusOut>("/billing/status");
+  }
+
+  /**
+   * Start a subscription: the row is stored at once (status "created") and the answer
+   * carries the `checkout_url` of Razorpay's hosted page, which the web app opens in a
+   * new tab. The plan turns on only when Razorpay's webhook confirms the payment.
+   * Refused (BILLING_OFF / BILLING_NOT_ENABLED) while unconfigured or before the
+   * opening date, and (BILLING_INVALID) for an account that already holds an active
+   * or pending subscription.
+   */
+  async subscribe(): Promise<SubscribeOut> {
+    return this.request<SubscribeOut>("/billing/subscribe", { method: "POST" });
+  }
+
+  /** The account's subscription row (404 while there is none). */
+  async getSubscription(): Promise<SubscriptionOut> {
+    return this.request<SubscriptionOut>("/billing/subscription");
+  }
+
+  /** Cancel at the end of the period already paid for; the plan stays on until then. */
+  async cancelSubscription(): Promise<SubscriptionOut> {
+    return this.request<SubscriptionOut>("/billing/subscription/cancel", { method: "POST" });
   }
 
   /** Change the displayed name (the server strips it; 1–100 characters). */

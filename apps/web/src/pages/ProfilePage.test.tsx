@@ -2,6 +2,7 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { MemoryRouter } from "react-router-dom";
 import { api, ApiError, type MeOut } from "../api/client";
 import { Modal } from "../components/Modal";
 import { renderWithQuery } from "../test/render";
@@ -66,7 +67,12 @@ function section(name: string): HTMLElement {
 }
 
 function renderPage(): void {
-  renderWithQuery(<ProfilePage />);
+  // The plan section links to the subscribe overlay, so the page needs a router.
+  renderWithQuery(
+    <MemoryRouter>
+      <ProfilePage />
+    </MemoryRouter>,
+  );
 }
 
 /**
@@ -160,6 +166,14 @@ describe("ProfilePage", () => {
     await userEvent.setup().click(screen.getByRole("button", { name: "Retry" }));
     expect(await screen.findByRole("heading", { name: "Account" })).toBeTruthy();
     expect(api.me).toHaveBeenCalledTimes(2);
+  });
+
+  it("links the plan section to the subscribe overlay", async () => {
+    await opened();
+    const link = within(section("Plan and usage")).getByRole("link", {
+      name: "Manage subscription",
+    });
+    expect(link.getAttribute("href")).toBe("/subscribe");
   });
 });
 
@@ -652,9 +666,11 @@ describe("ProfilePage — Sessions", () => {
     mockEndpoints();
     const user = userEvent.setup();
     renderWithQuery(
-      <Modal title="Your profile" variant="sheet" onClose={closeSheet}>
-        <ProfilePage />
-      </Modal>,
+      <MemoryRouter>
+        <Modal title="Your profile" variant="sheet" onClose={closeSheet}>
+          <ProfilePage />
+        </Modal>
+      </MemoryRouter>,
     );
     await screen.findByRole("button", { name: "Sign out everywhere" });
 

@@ -19,6 +19,7 @@ import {
   type ReactNode,
 } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "react-router-dom";
 import { useAuth } from "../api/auth";
 import { api, type MeOut } from "../api/client";
 import { ConfirmDialog } from "../components/ConfirmDialog";
@@ -411,6 +412,13 @@ function PlanSection({ me }: { me: MeOut }): ReactElement {
           limit={plan.max_autofits_per_day}
         />
       </div>
+      {/* The hosted plan's Razorpay subscription lives in its own overlay, opened by URL
+          like the other overlays; the panel handles every billing state, including none. */}
+      <p>
+        <Link className="btn" to="/subscribe">
+          Manage subscription
+        </Link>
+      </p>
       {billing != null &&
         (held && licence != null ? (
           <>

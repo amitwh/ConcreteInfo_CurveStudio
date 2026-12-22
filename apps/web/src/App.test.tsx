@@ -75,6 +75,7 @@ describe("overlayFor", () => {
     expect(overlayFor("/help")).toBe("help");
     expect(overlayFor("/about")).toBe("about");
     expect(overlayFor("/profile")).toBe("profile");
+    expect(overlayFor("/subscribe")).toBe("subscribe");
     expect(overlayFor("/")).toBeNull();
     expect(overlayFor("/anything")).toBeNull();
   });
