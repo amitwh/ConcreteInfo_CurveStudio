@@ -74,7 +74,7 @@ describe("HomePage", () => {
     renderHome();
 
     expect(screen.getByRole("heading", { level: 1 }).textContent).toMatch(
-      /defensible model/i,
+      /best fit, proven/i,
     );
     expect(screen.getByLabelText("Email")).toBeTruthy();
     expect(screen.getByLabelText("Password")).toBeTruthy();
@@ -835,7 +835,7 @@ describe("HomePage", () => {
     ).toHaveLength(5);
 
     expect(document.querySelector(".hp-stage__cap-title")?.textContent).toBe(
-      "Auto-fit ranking — 174 candidates",
+      "174 models fitted, ranked in one run",
     );
     expect(document.querySelector(".hp-stage__note")?.textContent).toBe(
       "Figures are an illustrative run, not live data.",
@@ -863,7 +863,7 @@ describe("HomePage", () => {
       // only one that is not hidden.
       expect(dots).toHaveLength(6);
       expect(selected()).toBe(0);
-      expect(caption()).toBe("Auto-fit ranking — 174 candidates");
+      expect(caption()).toBe("174 models fitted, ranked in one run");
       const panels = container.querySelectorAll("[role='tabpanel']");
       expect(panels).toHaveLength(6);
       expect(panels[0]?.getAttribute("aria-hidden")).toBeNull();
@@ -876,7 +876,7 @@ describe("HomePage", () => {
         vi.advanceTimersByTime(6500);
       });
       expect(selected()).toBe(1);
-      expect(caption()).toBe("A fit with its uncertainty");
+      expect(caption()).toBe("The winner, with its uncertainty");
       expect(onClaim()).toBe(
         "Adjusted R², AICc, RMSE and the parameter standard errors travel with the fit.",
       );
@@ -905,7 +905,7 @@ describe("HomePage", () => {
       // Arrow keys outside the stage step it, wrapping around both ends of six.
       fireEvent.keyDown(window.document.body, { key: "ArrowRight" });
       expect(selected()).toBe(0);
-      expect(caption()).toBe("Auto-fit ranking — 174 candidates");
+      expect(caption()).toBe("174 models fitted, ranked in one run");
       fireEvent.keyDown(window.document.body, { key: "ArrowLeft" });
       expect(selected()).toBe(5);
       expect(caption()).toBe("One export, everything in it");

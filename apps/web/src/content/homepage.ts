@@ -203,11 +203,13 @@ export const HERO_RELEASES_LINK = `Latest release (${RELEASE_TAG})`;
 /** The hero's eyebrow, over the headline. */
 export const HERO_EYEBROW = "CURVE FITTING AND STATISTICS · VALIDATED ON NIST STRD DATASETS";
 
-/** The hero's headline, in the page's three lines: two plain and one in the accent. */
+/** The hero's headline, in the page's three lines: two plain and one in the accent.
+ *  It says what the product does in the lab's own words: one dataset goes in, every
+ *  candidate curve comes back fitted and ranked, and the winner carries its proof. */
 export const HERO_HEADLINE = {
-  lead: "From paired measurements",
-  middle: "to a defensible model.",
-  accent: "automatically.",
+  lead: "One dataset in.",
+  middle: "Every curve fitted and ranked.",
+  accent: "The best fit, proven.",
 } as const;
 
 /** The hero's lede, under the headline. */

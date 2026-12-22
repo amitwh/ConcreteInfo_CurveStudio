@@ -41,31 +41,31 @@ export interface ShowcaseProps {
 
 export const SHOWCASE_SLIDES: readonly ShowcaseSlide[] = [
   {
-    title: "Auto-fit ranking — 174 candidates",
+    title: "174 models fitted, ranked in one run",
     path: "Discovery · ranking",
     claim: "Every applicable model is fitted and ranked in one run. The order is the result.",
-    chips: ["Best by AICc · 1", "Ranking · Ties share a rank"],
+    chips: ["Winner · exponential decay", "Ties · share one rank"],
   },
   {
-    title: "A fit with its uncertainty",
+    title: "The winner, with its uncertainty",
     path: "Fitting · bands",
     claim: "Adjusted R², AICc, RMSE and the parameter standard errors travel with the fit.",
     chips: ["R² (adj.) · 0.9873", "RMSE · 0.0142"],
   },
   {
-    title: "Residual diagnostics",
+    title: "What a good R² is hiding",
     path: "Diagnostics · residuals",
     claim: "Residual diagnostics that show what a good R² is hiding.",
     chips: ["Shapiro–Wilk p · 0.24", "Durbin–Watson · 1.97"],
   },
   {
-    title: "NIST StRD reference sets",
+    title: "Checked against certified reference data",
     path: "Validation · NIST",
     claim: "The NIST StRD certified datasets are the regression test behind every release.",
     chips: ["Certified datasets · 20", "Checks run · CI on every push"],
   },
   {
-    title: "The model library",
+    title: "200 model forms — or write your own",
     path: "Library · ~200 forms",
     claim: "Your own equation, your own weights, your own bounds.",
     chips: ["Family · power law", "Your own equation · yes"],
@@ -138,13 +138,14 @@ const SHOWCASE_CHIPS: readonly ShowcaseChip[] = SHOWCASE_SLIDES.flatMap((slide, 
  * than the chips' exact pixels; every figure below keeps them clear anyway.
  */
 
-/** The ranked candidates: the name, its R² and the length of its bar. */
+/** The ranked candidates: the name, its R² and the length of its bar. The bars start
+ *  far enough right that the longest name ("exp + offset") clears its R² number. */
 const RANKED_CANDIDATES = [
-  { form: "exp", r2: "0.9964", width: 178 },
-  { form: "exp + c", r2: "0.9949", width: 172 },
-  { form: "logistic", r2: "0.9912", width: 158 },
-  { form: "power", r2: "0.9871", width: 142 },
-  { form: "gauss", r2: "0.9738", width: 92 },
+  { form: "exponential", r2: "0.9964", width: 164 },
+  { form: "exp + offset", r2: "0.9949", width: 158 },
+  { form: "logistic", r2: "0.9912", width: 144 },
+  { form: "power law", r2: "0.9871", width: 128 },
+  { form: "gaussian", r2: "0.9738", width: 78 },
 ] as const;
 
 const FIT_CURVE = "M40 138 C 96 130 148 104 196 72 C 244 40 286 26 322 22";
@@ -217,7 +218,7 @@ const SLIDE_ART: readonly ReactElement[] = [
   /* 1 — the candidates, ranked by AICc. The rows start below the top-left corner,
      where this slide's first chip lands, and the R² sits just left of the axis. */
   <svg key="ranking" viewBox="0 0 340 190" role="img" aria-label="Five candidate models ranked by AICc; the best fit is highlighted">
-    <line x1="62" y1="34" x2="62" y2="158" stroke="var(--border-strong)" strokeWidth="1" />
+    <line x1="76" y1="34" x2="76" y2="158" stroke="var(--border-strong)" strokeWidth="1" />
     {RANKED_CANDIDATES.map((row, index) => {
       const y = 34 + index * 27;
       const best = index === 0;
@@ -233,7 +234,7 @@ const SLIDE_ART: readonly ReactElement[] = [
             {row.form}
           </text>
           <rect
-            x="66"
+            x="80"
             y={y}
             width={row.width}
             height="12"
@@ -242,7 +243,7 @@ const SLIDE_ART: readonly ReactElement[] = [
             opacity={best ? 1 : 0.55}
           />
           <text
-            x="56"
+            x="70"
             y={y + 9.5}
             fontSize="6"
             textAnchor="end"

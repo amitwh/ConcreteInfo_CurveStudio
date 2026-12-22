@@ -16,6 +16,14 @@ to `apps/web/`. Section rendering itself is pinned by `HomePage.test.tsx`.
 The hero eyebrow and sub-copy text are pinned verbatim (sub-copy prefix) by the
 "opens with the research hero copy" test in `HomePage.test.tsx`.
 
+The headline was rewritten on 22/12/2026 (owner: the old "From paired measurements to a
+defensible model. automatically." read vague and unrelated to what the app does). It now
+says the product's job in the lab's own words — "One dataset in. Every curve fitted and
+ranked. The best fit, proven." — and is pinned by the headline test, which matches
+/best fit, proven/i. The eyebrow and the lede are unchanged. The showcase captions were
+rewritten the same day to say what each figure shows for the reader, not what the
+module behind it is called; the slide claims and their backing are unchanged.
+
 ## Trust strip
 
 Pinned by the "keeps the trust strip pills and stats" test in `HomePage.test.tsx`.
@@ -62,16 +70,16 @@ one chip value is a count of something real.
 
 | Slide | Chip | Status | Backing |
 |---|---|---|---|
-| Auto-fit ranking | "Best by AICc · 1" | illustrative value | `discovery/ranking.py` orders the candidates by AICc |
-| Auto-fit ranking | "Ranking · Ties share a rank" | factual | `discovery/ranking.py`: candidates that draw the same curve share a rank |
-| A fit with its uncertainty | "R² (adj.) · 0.9873" | illustrative value | `discovery/ranking.py` reports adjusted R² per candidate |
-| A fit with its uncertainty | "RMSE · 0.0142" | illustrative value | as above |
-| Residual diagnostics | "Shapiro–Wilk p · 0.24" | illustrative value | `diagnostics/hypothesis_tests.py` |
-| Residual diagnostics | "Durbin–Watson · 1.97" | illustrative value | `diagnostics/hypothesis_tests.py` |
-| NIST StRD reference sets | "Certified datasets · 20" | **factual count** | The repository vendors 20 certified StRD datasets and the harness grades all 20: 5 linear (`tests/data/nist_strd/linear/` — Filip, Norris, Pontius, Wampler1, Wampler4 — graded in `tests/numerical/test_nist_linear.py`), 12 nonlinear (`tests/data/nist_strd/nonlinear/`, the twelve entries of `NIST_EXPRESSIONS` — `tests/numerical/nist_models.py`, graded in `tests/numerical/test_nist_nonlinear.py`) and 3 hard-start problems (`tests/data/nist_strd/nonlinear_hard/` — Bennett5, Rat43, Thurber — graded in `tests/numerical/test_nist_multistart.py`). NIST publishes 27 in total; the repository vendors 20 of them |
-| NIST StRD reference sets | "Checks run · CI on every push" | factual | `.github/workflows/ci.yml` runs on every push. The push run is `pytest -m "not slow"`, so the problems marked slow (Pontius, Wampler4, Filip and the multistart hard set) are graded in the nightly run, not on the push |
-| The model library | "Family · power law" | factual | `packages/model_library/src/curvestudio_models/families/power_log.py` |
-| The model library | "Your own equation · yes" | factual | `packages/core/src/curvestudio/expressions/grammar.py` (named parameters, start values, bounds) |
+| 174 models fitted, ranked in one run | "Winner · exponential decay" | illustrative value | `discovery/ranking.py` names a best candidate; the demo run's winner is the exponential decay, the gallery's own first model |
+| 174 models fitted, ranked in one run | "Ties · share one rank" | factual | `discovery/ranking.py`: candidates that draw the same curve share a rank |
+| The winner, with its uncertainty | "R² (adj.) · 0.9873" | illustrative value | `discovery/ranking.py` reports adjusted R² per candidate |
+| The winner, with its uncertainty | "RMSE · 0.0142" | illustrative value | as above |
+| What a good R² is hiding | "Shapiro–Wilk p · 0.24" | illustrative value | `diagnostics/hypothesis_tests.py` |
+| What a good R² is hiding | "Durbin–Watson · 1.97" | illustrative value | `diagnostics/hypothesis_tests.py` |
+| Checked against certified reference data | "Certified datasets · 20" | **factual count** | The repository vendors 20 certified StRD datasets and the harness grades all 20: 5 linear (`tests/data/nist_strd/linear/` — Filip, Norris, Pontius, Wampler1, Wampler4 — graded in `tests/numerical/test_nist_linear.py`), 12 nonlinear (`tests/data/nist_strd/nonlinear/`, the twelve entries of `NIST_EXPRESSIONS` — `tests/numerical/nist_models.py`, graded in `tests/numerical/test_nist_nonlinear.py`) and 3 hard-start problems (`tests/data/nist_strd/nonlinear_hard/` — Bennett5, Rat43, Thurber — graded in `tests/numerical/test_nist_multistart.py`). NIST publishes 27 in total; the repository vendors 20 of them |
+| Checked against certified reference data | "Checks run · CI on every push" | factual | `.github/workflows/ci.yml` runs on every push. The push run is `pytest -m "not slow"`, so the problems marked slow (Pontius, Wampler4, Filip and the multistart hard set) are graded in the nightly run, not on the push |
+| 200 model forms — or write your own | "Family · power law" | factual | `packages/model_library/src/curvestudio_models/families/power_log.py` |
+| 200 model forms — or write your own | "Your own equation · yes" | factual | `packages/core/src/curvestudio/expressions/grammar.py` (named parameters, start values, bounds) |
 | One export, everything in it | "Export format · PDF" | factual | `apps/web/src/lib/report/export.ts` |
 | One export, everything in it | "Carries · data + fit + stats" | factual | `packages/reporting/src/curvestudio_reporting/`; `apps/api/src/curvestudio_api/export.py` |
 
