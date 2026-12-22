@@ -8,7 +8,18 @@
  * sparingly, no gradients, no shadows, no emoji.
  */
 
-import { StyleSheet, Document, Page, View, Text, Image } from "@react-pdf/renderer";
+import {
+  StyleSheet,
+  Document,
+  Page,
+  View,
+  Text,
+  Image,
+  Svg,
+  Path,
+  Circle,
+  Line,
+} from "@react-pdf/renderer";
 import type { ReactElement } from "react";
 import { BROCHURE_FONT_FAMILIES } from "./fonts";
 import type {
@@ -19,6 +30,7 @@ import type {
   BrochureFaq,
   BrochureFamily,
   BrochureFit,
+  BrochureFitChart,
   BrochureFormat,
   BrochureModel,
   BrochurePage,
@@ -126,6 +138,30 @@ const styles = StyleSheet.create({
   coverStats: {
     flexDirection: "row",
     marginTop: 0,
+  },
+  galleryName: {
+    fontSize: 9.5,
+    fontWeight: 700,
+    color: INK,
+    marginTop: 6,
+  },
+  galleryEq: {
+    fontFamily: BROCHURE_FONT_FAMILIES.numeric,
+    fontSize: 7.5,
+    color: MUTED,
+    marginTop: 2,
+  },
+  galleryStats: {
+    fontFamily: BROCHURE_FONT_FAMILIES.numeric,
+    fontSize: 7,
+    color: BODY,
+    marginTop: 3,
+  },
+  galleryNote: {
+    fontSize: 7.5,
+    color: BODY,
+    marginTop: 4,
+    lineHeight: 1.35,
   },
   coverStatsPanel: {
     backgroundColor: ACCENT_TINT,
@@ -1004,6 +1040,153 @@ function renderFaq(entries: readonly BrochureFaq[]): ReactElement {
  * Draw one block. `width` is the width the block may use — the full content width at
  * the top of a page, or a column's own width inside a `columns` block.
  */
+/* ---- the charts --------------------------------------------------------------------- */
+
+/**
+ * The gallery's chart: the scatter, the fitted curve and the confidence band, drawn
+ * from the model's normalised geometry into whatever box the page has. Axes are
+ * hairlines; the band is the accent at a whisper; nothing else decorates it.
+ */
+function FitChartDrawing({
+  chart,
+  width,
+  height,
+}: {
+  chart: BrochureFitChart;
+  width: number;
+  height: number;
+}): ReactElement {
+  const pad = 5;
+  const plotW = width - pad * 2;
+  const plotH = height - pad * 2;
+  const x = (nx: number): number => pad + nx * plotW;
+  const y = (ny: number): number => pad + (1 - ny) * plotH;
+  const path = (points: readonly (readonly [number, number])[]): string =>
+    points.map(([nx, ny], i) => `${i === 0 ? "M" : "L"} ${x(nx).toFixed(2)} ${y(ny).toFixed(2)}`).join(" ");
+  const band = `${path(chart.bandUpper)} ${chart.bandLower
+    .slice()
+    .reverse()
+    .map(([nx, ny]) => `L ${x(nx).toFixed(2)} ${y(ny).toFixed(2)}`)
+    .join(" ")} Z`;
+  return (
+    <Svg width={width} height={height}>
+      <Line x1={pad} y1={pad} x2={pad} y2={height - pad} stroke={RULE} strokeWidth={0.7} />
+      <Line x1={pad} y1={height - pad} x2={width - pad} y2={height - pad} stroke={RULE} strokeWidth={0.7} />
+      <Path d={band} fill={ACCENT} fillOpacity={0.12} strokeWidth={0} />
+      <Path d={path(chart.curve)} stroke={ACCENT} strokeWidth={1.1} fill="none" />
+      {chart.points.map(([nx, ny], i) => (
+        <Circle key={i} cx={x(nx)} cy={y(ny)} r={1.5} fill={INK} />
+      ))}
+    </Svg>
+  );
+}
+
+/** The library page's six fitted shapes, three charts to a row, each in a hairline card.
+ *  Three by two fills the page's remaining height exactly: two rows would spill a stub
+ *  page, three rows would leave one. */
+function renderGallery(charts: readonly BrochureFitChart[], width: number): ReactElement {
+  const gap = 12;
+  const cellW = (width - gap * 2) / 3;
+  const rows: (readonly BrochureFitChart[])[] = [];
+  for (let i = 0; i < charts.length; i += 3) rows.push(charts.slice(i, i + 3));
+  return (
+    <View>
+      {rows.map((row, rowIndex) => (
+        <View
+          key={rowIndex}
+          style={{ flexDirection: "row", marginBottom: rowIndex < rows.length - 1 ? gap : 0 }}
+        >
+          {row.map((chart, cellIndex) => (
+            <View
+              key={chart.name}
+              style={{
+                width: cellW,
+                marginRight: cellIndex < row.length - 1 ? gap : 0,
+                borderWidth: 0.7,
+                borderColor: RULE,
+                borderRadius: 4,
+                paddingTop: 8,
+                paddingHorizontal: 9,
+                paddingBottom: 7,
+              }}
+            >
+              <FitChartDrawing chart={chart} width={cellW - 18} height={64} />
+              <Text {...NO_HYPHENATION} style={styles.galleryName}>
+                {chart.name}
+              </Text>
+              <Text {...NO_HYPHENATION} style={styles.galleryEq}>
+                {chart.equation}
+              </Text>
+              <Text {...NO_HYPHENATION} style={styles.galleryStats}>
+                {`R² ${chart.r2} · RMSE ${chart.rmse}`}
+              </Text>
+              <Text style={styles.galleryNote}>{chart.note}</Text>
+            </View>
+          ))}
+        </View>
+      ))}
+    </View>
+  );
+}
+
+/** A miniature fit report, drawn so the reader sees the artefact the exports produce. */
+function renderReportPreview(block: Extract<BrochureBlock, { kind: "reportPreview" }>): ReactElement {
+  const cardW = 320;
+  const innerW = cardW - 28;
+  return (
+    <View style={{ alignItems: "center", marginTop: 2, marginBottom: 8 }}>
+      <View
+        style={{
+          width: cardW,
+          borderWidth: 0.9,
+          borderColor: RULE,
+          borderRadius: 4,
+          paddingTop: 12,
+          paddingHorizontal: 14,
+          paddingBottom: 10,
+        }}
+      >
+        <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
+          <Text {...NO_HYPHENATION} style={{ fontFamily: BROCHURE_FONT_FAMILIES.numeric, fontSize: 7, color: ACCENT, letterSpacing: 1 }}>
+            FIT REPORT
+          </Text>
+          <Text {...NO_HYPHENATION} style={{ fontSize: 7, color: MUTED }}>
+            ConcreteInfo CurveStudio
+          </Text>
+        </View>
+        <Text {...NO_HYPHENATION} style={{ fontFamily: BROCHURE_FONT_FAMILIES.numeric, fontSize: 8.5, color: INK, marginTop: 5 }}>
+          {block.chart.equation}
+        </Text>
+        <View style={{ marginTop: 6 }}>
+          <FitChartDrawing chart={block.chart} width={innerW} height={92} />
+        </View>
+        <View style={{ marginTop: 4 }}>
+          {block.rows.map(([label, value]) => (
+            <View
+              key={label}
+              style={{
+                flexDirection: "row",
+                justifyContent: "space-between",
+                borderTopWidth: 0.5,
+                borderTopColor: RULE,
+                paddingTop: 3,
+                marginTop: 3,
+              }}
+            >
+              <Text {...NO_HYPHENATION} style={{ fontSize: 7.5, color: BODY }}>
+                {label}
+              </Text>
+              <Text {...NO_HYPHENATION} style={{ fontFamily: BROCHURE_FONT_FAMILIES.numeric, fontSize: 7.5, color: INK }}>
+                {value}
+              </Text>
+            </View>
+          ))}
+        </View>
+      </View>
+    </View>
+  );
+}
+
 function renderBlock(block: BrochureBlock, width: number): ReactElement {
   switch (block.kind) {
     case "steps":
@@ -1026,6 +1209,10 @@ function renderBlock(block: BrochureBlock, width: number): ReactElement {
       return renderFamilies(block.columns);
     case "formats":
       return renderFormats(block.formats);
+    case "gallery":
+      return renderGallery(block.charts, width);
+    case "reportPreview":
+      return renderReportPreview(block);
     case "list":
       return renderList(block.title, block.items);
     case "note":

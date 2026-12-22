@@ -21,6 +21,7 @@ import {
   FIT_AUDIT_SENTENCE,
   FIT_AUDIT_TITLE,
   FIT_MODELS,
+  FIT_NOISE,
   FIT_TOOLS_SENTENCE,
   HERO_EYEBROW,
   HERO_HEADLINE,
@@ -103,6 +104,27 @@ export interface BrochureFormat {
   kind: string;
 }
 
+/** One fitted shape drawn as a chart: the scatter, the curve and the confidence band,
+ *  normalised into the unit square (x 0→1 left to right, y 0→1 bottom to top) so the
+ *  drawing module can map them into any box it has. */
+export interface BrochureFitChart {
+  name: string;
+  equation: string;
+  r2: string;
+  rmse: string;
+  note: string;
+  points: readonly (readonly [number, number])[];
+  curve: readonly (readonly [number, number])[];
+  /** The band's upper edge; the lower edge is its mirror through the curve. */
+  bandUpper: readonly (readonly [number, number])[];
+  bandLower: readonly (readonly [number, number])[];
+}
+
+export interface BrochureFormat {
+  format: string;
+  kind: string;
+}
+
 /** The typed blocks a page is made of. The drawing module switches on the kind. */
 export type BrochureBlock =
   | { kind: "steps"; cards: readonly BrochureCard[] }
@@ -113,6 +135,8 @@ export type BrochureBlock =
   | { kind: "chips"; items: readonly string[] }
   | { kind: "tags"; items: readonly string[] }
   | { kind: "fits"; fits: readonly BrochureFit[] }
+  | { kind: "gallery"; charts: readonly BrochureFitChart[] }
+  | { kind: "reportPreview"; chart: BrochureFitChart; rows: readonly (readonly [string, string])[] }
   | { kind: "families"; columns: readonly (readonly BrochureFamily[])[] }
   | { kind: "formats"; formats: readonly BrochureFormat[] }
   | { kind: "list"; title: string; items: readonly string[] }
@@ -207,6 +231,46 @@ function barFraction(r2: string): number {
   const value = Number(r2);
   if (!Number.isFinite(value)) return 0;
   return Math.min(1, Math.max(0, (value - RANK_BAR_FLOOR) / (1 - RANK_BAR_FLOOR)));
+}
+
+/** The same six shapes the web gallery draws, sampled for the brochure's charts: the
+ *  scatter takes the deterministic residuals at twelve cell centres, the curve is the
+ *  function itself, and the band is the web gallery's ± band. Everything is normalised
+ *  into the unit square so the drawing module can map it into any box. */
+function fitChart(model: (typeof FIT_MODELS)[number]): BrochureFitChart {
+  const [x0, x1] = model.domain;
+  const samples = 36;
+  const xs = Array.from({ length: samples + 1 }, (_, i) => x0 + ((x1 - x0) * i) / samples);
+  const ys = xs.map((x) => model.f(x));
+  const span = Math.max(...ys) - Math.min(...ys) || 1;
+  const pointXs = FIT_NOISE.map((_, i) => x0 + ((x1 - x0) * (i + 0.5)) / FIT_NOISE.length);
+  const pointYs = pointXs.map((x, i) => model.f(x) + FIT_NOISE[i]! * span);
+  const bandHalf = (x: number): number =>
+    span * (0.028 + (0.02 * Math.abs(x - (x0 + x1) / 2)) / ((x1 - x0) / 2));
+  const lower = xs.map((x, i) => ys[i]! - bandHalf(x));
+  const upper = xs.map((x, i) => ys[i]! + bandHalf(x));
+  const yMin = Math.min(...ys, ...pointYs, ...lower);
+  const yMax = Math.max(...ys, ...pointYs, ...upper);
+  const pad = (yMax - yMin) * 0.08 || 1;
+  const lo = yMin - pad;
+  const hi = yMax + pad;
+  const nx = (x: number): number => (x - x0) / (x1 - x0);
+  const ny = (y: number): number => (y - lo) / (hi - lo);
+  return {
+    name: model.name,
+    equation: model.equation,
+    r2: model.r2,
+    rmse: model.rmse,
+    note: model.note,
+    points: pointXs.map((x, i) => [nx(x), ny(pointYs[i]!)] as const),
+    curve: xs.map((x, i) => [nx(x), ny(ys[i]!)] as const),
+    bandUpper: xs.map((x, i) => [nx(x), ny(upper[i]!)] as const),
+    bandLower: xs.map((x, i) => [nx(x), ny(lower[i]!)] as const),
+  };
+}
+
+function fitCharts(): readonly BrochureFitChart[] {
+  return FIT_MODELS.map(fitChart);
 }
 
 function statCards(): BrochureStatCard[] {
@@ -311,16 +375,7 @@ export function buildBrochureModel(meta: BrochureMeta): BrochureModel {
         { kind: "chips", items: [...EQUATIONS, MORE_EQUATIONS_CHIP] },
         { kind: "tags", items: MODEL_CATEGORIES },
         { kind: "note", text: MODEL_LIBRARY_SENTENCE },
-        {
-          kind: "fits",
-          fits: FIT_MODELS.map((model) => ({
-            name: model.name,
-            equation: model.equation,
-            r2: model.r2,
-            rmse: model.rmse,
-            note: model.note,
-          })),
-        },
+        { kind: "gallery", charts: fitCharts() },
       ],
     },
     {
@@ -356,6 +411,7 @@ export function buildBrochureModel(meta: BrochureMeta): BrochureModel {
           before: { title: COMPARISON_HEADINGS.before, items: TODAY_ITEMS },
           after: { title: COMPARISON_HEADINGS.after, items: CURVESTUDIO_ITEMS },
         },
+        { kind: "chips", items: [...EQUATIONS, MORE_EQUATIONS_CHIP] },
       ],
     },
     {
@@ -389,6 +445,7 @@ export function buildBrochureModel(meta: BrochureMeta): BrochureModel {
         "Export PDF, XLSX or CSV with the data, parameters and diagnostics that produced the result.",
       blocks: [
         { kind: "formats", formats: EXPORT_FORMATS },
+        { kind: "reportPreview", chart: fitCharts()[0]!, rows: STAT_ROWS },
         { kind: "note", text: EXPORT_NOTE },
         { kind: "note", text: REPRODUCIBILITY_NOTE },
         {
