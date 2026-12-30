@@ -8,4 +8,5 @@ TryExec=curvestudio-desktop
 Icon=curvestudio-desktop
 Terminal=false
 Categories=Science;DataVisualization;Education;
+MimeType=application/x-curvestudio-project;
 StartupWMClass=curvestudio-desktop

@@ -56,6 +56,7 @@ class DockTitleBar(QWidget):
         self.setToolTip(title)
         self._dock = dock
         self._vertical = vertical
+        self._title = title
         self._collapsed = False
         self._last_press: tuple[int, QPoint] | None = None
         self._swallow_double_click = False
@@ -84,6 +85,7 @@ class DockTitleBar(QWidget):
         self.collapse_button.setToolTip("Collapse panel")
         self.float_button.setToolTip("Float panel")
         self.close_button.setToolTip("Close panel")
+        self._update_accessibility()
         self.refresh_icons()
 
     def _button(self, object_name: str) -> QToolButton:
@@ -105,6 +107,7 @@ class DockTitleBar(QWidget):
         self._collapsed = collapsed
         self.collapse_button.setToolTip("Expand panel" if collapsed else "Collapse panel")
         self.collapse_button.setIcon(icon("expand" if collapsed else "collapse"))
+        self._update_accessibility()
         # a collapsed vertical strip has no room for the title or the other buttons
         hide_extras = collapsed and self._vertical
         self.label.setVisible(not hide_extras)
@@ -136,7 +139,19 @@ class DockTitleBar(QWidget):
         """Reflect the real state: a floating panel offers "dock", a docked one "float"."""
         self.float_button.setChecked(floating)
         self.float_button.setToolTip("Dock panel" if floating else "Float panel")
+        self._update_accessibility()
         self._last_press = None
+
+    def _update_accessibility(self) -> None:
+        """Give the icon-only buttons accessible names and descriptions for screen readers."""
+        collapse = "Expand panel" if self._collapsed else "Collapse panel"
+        float_label = "Dock panel" if self.float_button.isChecked() else "Float panel"
+        self.collapse_button.setAccessibleName(collapse)
+        self.collapse_button.setAccessibleDescription(f"{collapse} — {self._title}")
+        self.float_button.setAccessibleName(float_label)
+        self.float_button.setAccessibleDescription(f"{float_label} — {self._title}")
+        self.close_button.setAccessibleName("Close panel")
+        self.close_button.setAccessibleDescription(f"Close panel — {self._title}")
 
     # -- moving a floating panel -------------------------------------------------------------
 

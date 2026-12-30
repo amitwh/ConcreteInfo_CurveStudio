@@ -16,13 +16,12 @@
  * loading — never as a blank flash.
  */
 
-import { lazy, useEffect, useState, type ReactElement } from "react";
-import { Link, Navigate, Route, Routes, useLocation } from "react-router-dom";
+import { lazy, useEffect, type ReactElement } from "react";
+import { Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "./api/auth";
-import { GitHubIcon } from "./components/BrandIcons";
+import { PublicHeader } from "./components/PublicHeader";
 import { LazyBoundary, Loading } from "./components/States";
 import { ThemeProvider } from "./components/ThemeToggle";
-import { REPO_URL } from "./content/homepage";
 import { useChartPrefetch } from "./lib/chartPrefetch";
 import { HomePage } from "./pages/HomePage";
 
@@ -67,73 +66,77 @@ function LoginRedirect(): ReactElement {
   return <Navigate replace to={`/${search}#login-card`} />;
 }
 
+/** Where a sign-in that interrupted a protected deep link returns to. */
+const NEXT_KEY = "curvestudio.returnTo";
+/** Signed-in deep links an anonymous visitor may be sent back to after signing in. */
+const PROTECTED_PREFIXES = ["/profile", "/subscribe", "/feedback", "/admin"] as const;
+
 /**
- * The header every public page wears: the home page's own fixed bar, transparent
- * over the hero and frosted once the page has scrolled past its first screenful.
- *
- * The class is state rather than a direct DOM toggle so React keeps the markup in
- * step; the scroll listener only asks for a re-render when it crosses the
- * threshold, so a long scroll costs nothing.
+ * A same-origin relative path only: `//host` and absolute URLs are refused, as are
+ * backslashes and control characters that a parser might reinterpret as a host.
  */
-function PublicHeader(): ReactElement {
-  const [stuck, setStuck] = useState(false);
+export function safeNextPath(raw: string | null): string | null {
+  if (raw === null || raw === "" || !raw.startsWith("/") || raw.startsWith("//")) return null;
+  const hasControl = Array.from(raw).some((char) => {
+    const code = char.codePointAt(0) ?? 0;
+    return code < 0x20 || code === 0x7f;
+  });
+  if (raw.includes("\\") || hasControl) return null;
+  try {
+    const url = new URL(raw, window.location.origin);
+    if (url.origin !== window.location.origin) return null;
+    return `${url.pathname}${url.search}${url.hash}`;
+  } catch {
+    return null;
+  }
+}
 
-  useEffect(() => {
-    const onScroll = (): void => {
-      const next = window.scrollY > 12;
-      setStuck((current) => (current === next ? current : next));
-    };
-    onScroll();
-    window.addEventListener("scroll", onScroll, { passive: true });
-    return () => window.removeEventListener("scroll", onScroll);
-  }, []);
-
-  return (
-    <header className={stuck ? "hp-hdr hp-hdr--stuck" : "hp-hdr"}>
-      <div className="hp-wrap hp-hdr__bar">
-        <Link to="/" className="hp-hdr__brand">
-          <img
-            src="/curvestudio-logo.png"
-            alt="ConcreteInfo CurveStudio"
-            width={165}
-            height={44}
-          />
-        </Link>
-        <nav className="hp-hdr__nav" aria-label="Main">
-          <Link to="/#features">Features</Link>
-          <Link to="/#models">Models</Link>
-          <Link to="/#statistics">Statistics</Link>
-          <Link to="/#use-cases">Use cases</Link>
-          <Link to="/#faq">FAQ</Link>
-        </nav>
-        <a
-          className="hp-hdr__gh"
-          href={REPO_URL}
-          target="_blank"
-          rel="noopener noreferrer"
-          aria-label="CurveStudio on GitHub"
-          title="CurveStudio on GitHub"
-        >
-          <GitHubIcon />
-        </a>
-        <div className="hp-hdr__cta">
-          <Link to="/#login-card" className="btn btn--accent-outline btn--pill">
-            Sign in
-          </Link>
-          <Link to="/register" className="btn btn--primary btn--pill">
-            Create account
-          </Link>
-        </div>
-      </div>
-    </header>
+function isProtectedPath(pathname: string): boolean {
+  return PROTECTED_PREFIXES.some(
+    (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`),
   );
 }
 
+/**
+ * An anonymous visitor asked for a signed-in page: land on the sign-in card, with a
+ * `next` parameter and a session copy of the safe return target. Home's sign-in form
+ * drops the query when it lands in the workspace, so the session copy is what App
+ * consumes once the session is authenticated.
+ */
+function AnonymousRedirect(): ReactElement {
+  const location = useLocation();
+  const target = isProtectedPath(location.pathname)
+    ? safeNextPath(`${location.pathname}${location.search}`)
+    : null;
+  if (target !== null) sessionStorage.setItem(NEXT_KEY, target);
+  if (target === null) return <Navigate to="/" replace />;
+  return <Navigate to={`/?next=${encodeURIComponent(target)}#login-card`} replace />;
+}
+
+
 export default function App(): ReactElement {
   const { status } = useAuth();
+  const location = useLocation();
+  const navigate = useNavigate();
   // Once a session is authed, the chart bundle starts downloading at the browser's next
   // idle moment, so the first chart after sign-in waits on its render, not its download.
   useChartPrefetch(status);
+  // A sign-in that started from a protected deep link returns there once the session is
+  // known: accept `?next=` (OAuth / direct links) or the copy AnonymousRedirect saved.
+  useEffect(() => {
+    if (status !== "authed") return;
+    const queryNext = new URLSearchParams(location.search).get("next");
+    const fromQuery = safeNextPath(queryNext);
+    const stored = safeNextPath(sessionStorage.getItem(NEXT_KEY));
+    const target = fromQuery ?? stored;
+    if (target === null) return;
+    if (location.pathname !== "/") {
+      if (stored !== null && target === stored) sessionStorage.removeItem(NEXT_KEY);
+      return;
+    }
+    sessionStorage.removeItem(NEXT_KEY);
+    if (target !== "/") navigate(target, { replace: true });
+  }, [status, location.pathname, location.search, navigate]);
   return (
     <ThemeProvider>
       <div className="app-shell">
@@ -222,7 +225,7 @@ export default function App(): ReactElement {
                   </LazyBoundary>
                 }
               />
-              <Route path="*" element={<Navigate to="/" replace />} />
+              <Route path="*" element={<AnonymousRedirect />} />
             </Routes>
           </div>
         )}

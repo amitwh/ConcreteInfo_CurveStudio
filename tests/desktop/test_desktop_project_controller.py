@@ -364,3 +364,82 @@ def test_every_answer_is_honoured(controller, write_file, tmp_path, answer) -> N
     else:  # CANCEL leaves everything untouched
         assert len(controller.project.datasets) == 2
         assert controller.is_dirty is True
+
+
+def test_undo_redo_and_dirty_track_the_saved_state(controller, write_file, tmp_path) -> None:
+    """Undo back to the saved state is clean; redo returns to the edit and dirty."""
+    path = write_file("points.csv", GOOD_CSV)
+    assert controller.import_dataset_file(path)
+    entry_id = controller.project.datasets[0].id
+    target = tmp_path / "saved.cstudio"
+    controller.paths.save_paths.append(target)
+    assert controller.save_as() is True
+    assert controller.is_dirty is False
+    assert controller.can_redo is False
+
+    assert controller.rename_dataset(entry_id, "renamed") is True
+    assert controller.is_dirty is True
+    assert controller.can_redo is False
+
+    assert controller.undo() is True
+    assert controller.project.datasets[0].name == "points"
+    assert controller.is_dirty is False  # back on the saved state
+    assert controller.can_undo is True
+    assert controller.can_redo is True
+
+    assert controller.redo() is True
+    assert controller.project.datasets[0].name == "renamed"
+    assert controller.is_dirty is True
+    assert controller.can_redo is False
+
+    assert controller.undo() is True
+    assert controller.is_dirty is False
+
+
+def test_redo_replays_every_recorded_edit_and_a_new_edit_clears_it(controller, write_file) -> None:
+    path = write_file("points.csv", GOOD_CSV)
+    assert controller.import_dataset_file(path)
+    entry_id = controller.project.datasets[0].id
+    assert controller.undo() is True
+    assert controller.project.datasets == ()
+    assert controller.redo() is True
+    assert [entry.id for entry in controller.project.datasets] == [entry_id]
+
+    assert controller.rename_dataset(entry_id, "Beam A") is True
+    assert controller.undo() is True
+    assert controller.undo() is True  # also falls back through the import
+    assert controller.project.datasets == ()
+    assert controller.can_redo is True
+    assert controller.import_dataset_file(write_file("again.csv", GOOD_CSV)) is True
+    assert controller.can_redo is False  # a new edit discards the redo branch
+
+
+def test_signal_emits_on_undo_and_redo(controller, write_file) -> None:
+    controller.import_dataset_file(write_file("points.csv", GOOD_CSV))
+    replaced: list[bool] = []
+    changed: list[bool] = []
+    controller.project_replaced.connect(lambda: replaced.append(True))
+    controller.datasets_changed.connect(lambda: changed.append(True))
+    assert controller.undo() is True
+    assert replaced == [True] and changed == [True]
+    assert controller.redo() is True
+    assert replaced == [True, True] and changed == [True, True]
+
+
+def test_new_and_open_reset_undo_and_redo(controller, write_file, tmp_path) -> None:
+    controller.import_dataset_file(write_file("points.csv", GOOD_CSV))
+    controller.undo()
+    assert controller.can_redo is True
+    controller.confirmation.answers.append(UnsavedAnswer.DISCARD)
+    assert controller.new_project() is True
+    assert controller.can_undo is False and controller.can_redo is False
+
+    controller.import_dataset_file(write_file("more.csv", GOOD_CSV))
+    target = tmp_path / "reset.cstudio"
+    controller.paths.save_paths.append(target)
+    assert controller.save_as() is True
+    controller.import_dataset_file(write_file("third.csv", GOOD_CSV))
+    controller.undo()
+    assert controller.can_redo is True
+    assert controller.open_project(target) is True
+    assert controller.can_undo is False and controller.can_redo is False

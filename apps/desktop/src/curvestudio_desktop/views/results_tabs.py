@@ -46,7 +46,7 @@ from PySide6.QtWidgets import (
 
 from curvestudio.messages import explain_error
 from curvestudio_desktop.jobs import JobRunner
-from curvestudio_desktop.theme import mono_font
+from curvestudio_desktop.theme import current_scheme, current_tokens, mono_font
 from curvestudio_desktop.views.fit_audit_view import CrossValidateCaller, FitAuditView
 from curvestudio_desktop.views.fit_tools_view import MORE_TOOLS_TITLE, FitToolsView
 
@@ -351,7 +351,7 @@ class ResultsTabs(QWidget):
             plot.setMenuEnabled(False)
             plot.hideButtons()
             if index < 2:  # the two residual panels read against a zero line
-                plot.addLine(y=0, pen=pg.mkPen("#b0b0b0", width=1))
+                plot.addLine(y=0, pen=pg.mkPen(current_tokens()["muted"], width=1))
             grid.addWidget(QLabel(title), index // 2, index % 2, Qt.AlignmentFlag.AlignCenter)
             grid.addWidget(plot, index // 2 + 1, index % 2)
             self._diag_plots.append(plot)
@@ -362,7 +362,7 @@ class ResultsTabs(QWidget):
         self._tabs_of.append(self._diagnostics_tab)
 
     def _build_audit(self) -> None:
-        self._audit = FitAuditView(cross_validate_fn=self._cross_validate_fn)
+        self._audit = FitAuditView(cross_validate_fn=self._cross_validate_fn, jobs=self._jobs)
         self._audit_tab = _Tab(self._audit)
         self._tabs_of.append(self._audit_tab)
 
@@ -610,12 +610,14 @@ class ResultsTabs(QWidget):
             return
         import pyqtgraph as pg
 
+        from curvestudio_plotting.palette import data_color
+
         self._diagnostics_tab.show_content(True)
         scatter = {
             "symbol": "o",
             "symbolSize": 4,
             "pen": None,
-            "brush": pg.mkBrush("#1f77b4"),
+            "brush": pg.mkBrush(data_color(dark=current_scheme() == "dark")),
         }
         plots = self._diag_plots
         if residuals.fitted:
@@ -630,7 +632,11 @@ class ResultsTabs(QWidget):
             )
             low = min(min(residuals.qq_theoretical), min(residuals.qq_ordered))
             high = max(max(residuals.qq_theoretical), max(residuals.qq_ordered))
-            plots[2].plot([low, high], [low, high], pen=pg.mkPen("#999999", width=1))
+            plots[2].plot(
+                [low, high],
+                [low, high],
+                pen=pg.mkPen(current_tokens()["muted"], width=1),
+            )
         edges, counts = residuals.hist_edges, residuals.hist_counts
         if len(edges) >= 2:
             # the histogram's width must never depend on a data-bin width: the

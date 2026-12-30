@@ -9,8 +9,9 @@
  * included).
  */
 
-import { useEffect, useRef, useState, type ClipboardEvent, type ReactElement } from "react";
+import { useRef, useState, type ClipboardEvent, type ReactElement } from "react";
 import { ClipboardPaste, Plus, Trash2, X } from "lucide-react";
+import { useDialogFocus } from "../components/Modal";
 import {
   applyBlock,
   gridToImportText,
@@ -45,19 +46,10 @@ export function SpreadsheetPaste({ onImport, onClose, busy = false }: Spreadshee
   const [rows, setRows] = useState<string[][]>(() => blankGrid());
   const [anchor, setAnchor] = useState({ row: 0, column: 0 });
   const [notice, setNotice] = useState<string | null>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
   const firstCell = useRef<HTMLInputElement | null>(null);
 
-  useEffect(() => {
-    firstCell.current?.focus();
-  }, []);
-
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent): void => {
-      if (event.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  useDialogFocus(panelRef, onClose, firstCell);
 
   const importText = gridToImportText(rows);
 
@@ -132,10 +124,12 @@ export function SpreadsheetPaste({ onImport, onClose, busy = false }: Spreadshee
   return (
     <div className="modal" role="presentation" onMouseDown={onClose}>
       <div
+        ref={panelRef}
         className="modal__panel modal__panel--wide"
         role="dialog"
         aria-modal="true"
         aria-labelledby="paste-title"
+        tabIndex={-1}
         onMouseDown={(event) => event.stopPropagation()}
       >
         <header className="modal__header">

@@ -1,11 +1,12 @@
-"""PreferencesDialog: the "Prepared by" identity on reports, the theme, and the one switch.
+"""PreferencesDialog: the "Prepared by" identity, theme, text size, and the one switch.
 
 Edit → Preferences… (Ctrl+,). The two report fields are printed as a "Prepared by …" line
 under the title of an exported PDF report, in the print header of an exported workbook and
 along the top of an exported plot. They are kept in QSettings on this computer and read by
-every export; the app has no account, so they never leave it. The Privacy group holds the
-switch for the anonymous install record, the only thing the app ever sends. OK writes all
-three groups; Cancel and Escape write nothing.
+every export; the app has no account, so they never leave it. The Appearance group holds
+the theme and the UI text-size preference; the Privacy group holds the switch for the
+anonymous install record, the only thing the app ever sends. OK writes all three groups;
+Cancel and Escape write nothing.
 """
 
 from typing import cast
@@ -32,8 +33,12 @@ from curvestudio_desktop.profile import (
     set_report_identity,
 )
 from curvestudio_desktop.theme import (
+    FONT_SCALE_CHOICES,
     THEME_CHOICES,
+    FontScale,
     Preference,
+    font_scale_preference,
+    set_font_scale_preference,
     set_theme_preference,
     theme_preference,
 )
@@ -118,6 +123,14 @@ class PreferencesDialog(QDialog):
             self.theme_combo.findData(theme_preference(self._settings))
         )
         form.addRow("Theme", self.theme_combo)
+        self.font_scale_combo = QComboBox()
+        self.font_scale_combo.setObjectName("preferencesFontScale")
+        for scale, label in FONT_SCALE_CHOICES:
+            self.font_scale_combo.addItem(label, scale)
+        self.font_scale_combo.setCurrentIndex(
+            self.font_scale_combo.findData(font_scale_preference(self._settings))
+        )
+        form.addRow("Font size", self.font_scale_combo)
         return appearance
 
     def _build_privacy(self) -> QGroupBox:
@@ -142,5 +155,8 @@ class PreferencesDialog(QDialog):
             self._settings,
         )
         set_theme_preference(cast("Preference", self.theme_combo.currentData()), self._settings)
+        set_font_scale_preference(
+            cast("FontScale", self.font_scale_combo.currentData()), self._settings
+        )
         set_install_record_enabled(self.install_record_check.isChecked(), self._settings)
         self.accept()

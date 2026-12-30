@@ -3,6 +3,8 @@
  *
  * The token is single-use, so the effect is guarded with a ref: React's StrictMode runs
  * effects twice in development and a second request would fail on an already-used token.
+ * It is also stripped from the address bar and history as soon as it is read, including
+ * when the server rejects it.
  */
 
 import { useEffect, useRef, useState, type ReactElement } from "react";
@@ -15,9 +17,21 @@ type VerifyState = "verifying" | "success" | "missing" | "invalid";
 
 const INVALID_FALLBACK = "this verification link is invalid or has expired";
 
+/** Remove `name` from the address bar and current history entry without a navigation. */
+function stripQueryParam(name: string): void {
+  const url = new URL(window.location.href);
+  if (!url.searchParams.has(name)) return;
+  url.searchParams.delete(name);
+  window.history.replaceState(
+    window.history.state,
+    "",
+    `${url.pathname}${url.search}${url.hash}`,
+  );
+}
+
 export function VerifyEmailPage(): ReactElement {
   const [params] = useSearchParams();
-  const token = params.get("token");
+  const [token] = useState(() => params.get("token"));
   const started = useRef(false);
   const [state, setState] = useState<VerifyState>(
     token === null || token === "" ? "missing" : "verifying",
@@ -25,6 +39,7 @@ export function VerifyEmailPage(): ReactElement {
   const [message, setMessage] = useState<string | null>(null);
 
   useEffect(() => {
+    stripQueryParam("token");
     if (token === null || token === "") {
       setState("missing");
       return;

@@ -44,9 +44,15 @@ function reportWidth(width: number): void {
 }
 
 /** The config object handed to Plotly.react as its fourth argument. */
-function lastConfig(): { displayModeBar?: boolean | "hover" | "static" } {
+function lastConfig(): {
+  displayModeBar?: boolean | "hover" | "static";
+  modeBarButtonsToRemove?: string[];
+} {
   const call = plotly.react.mock.calls.at(-1);
-  return (call?.[3] ?? {}) as { displayModeBar?: boolean | "hover" | "static" };
+  return (call?.[3] ?? {}) as {
+    displayModeBar?: boolean | "hover" | "static";
+    modeBarButtonsToRemove?: string[];
+  };
 }
 
 type Annotation = { text: string; font?: { color?: string } };
@@ -77,18 +83,22 @@ describe("PlotChart config", () => {
     expect(lastConfig().displayModeBar).toBe("hover");
   });
 
-  it("hides the modebar when the container is narrow", async () => {
+  it("keeps a compact, always-visible modebar when the container is narrow", async () => {
     renderChart();
     await waitFor(() => expect(plotly.react).toHaveBeenCalled());
     reportWidth(360);
-    await waitFor(() => expect(lastConfig().displayModeBar).toBe(false));
+    await waitFor(() => expect(lastConfig().displayModeBar).toBe("static"));
+    const compact = lastConfig().modeBarButtonsToRemove ?? [];
+    expect(compact).toContain("toImage");
+    expect(compact).not.toContain("zoom2d");
+    expect(compact).not.toContain("resetScale2d");
   });
 
   it("restores the hover modebar when the container widens again", async () => {
     renderChart();
     await waitFor(() => expect(plotly.react).toHaveBeenCalled());
     reportWidth(360);
-    await waitFor(() => expect(lastConfig().displayModeBar).toBe(false));
+    await waitFor(() => expect(lastConfig().displayModeBar).toBe("static"));
     reportWidth(900);
     await waitFor(() => expect(lastConfig().displayModeBar).toBe("hover"));
   });

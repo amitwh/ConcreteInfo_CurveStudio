@@ -515,3 +515,42 @@ describe("Copy methods", () => {
     expect(screen.queryByLabelText("Methods text as plain text")).toBeNull();
   });
 });
+
+describe("ResultsTabs — keyboard tab navigation", () => {
+  function renderTabs() {
+    return renderWithQuery(
+      <ResultsTabs
+        fitId="fit-1"
+        bundle={bundle("converged", "converged: rtol")}
+        fits={[]}
+        onLoadFit={vi.fn()}
+        onDeleteFit={vi.fn()}
+      />,
+    );
+  }
+
+  it("roves tabindex and moves selection with arrow, Home and End keys", async () => {
+    const user = userEvent.setup();
+    renderTabs();
+    const tabs = screen.getAllByRole("tab");
+    expect(tabs[0]?.getAttribute("tabindex")).toBe("0");
+    expect(tabs[1]?.getAttribute("tabindex")).toBe("-1");
+
+    tabs[0]?.focus();
+    await user.keyboard("{ArrowRight}");
+    expect(document.activeElement).toBe(tabs[1]);
+    expect(tabs[1]?.getAttribute("aria-selected")).toBe("true");
+    expect(tabs[1]?.getAttribute("tabindex")).toBe("0");
+    expect(tabs[0]?.getAttribute("aria-selected")).toBe("false");
+
+    await user.keyboard("{End}");
+    expect(document.activeElement).toBe(tabs[tabs.length - 1]);
+    await user.keyboard("{ArrowRight}");
+    expect(document.activeElement).toBe(tabs[0]);
+    await user.keyboard("{ArrowLeft}");
+    expect(document.activeElement).toBe(tabs[tabs.length - 1]);
+    await user.keyboard("{Home}");
+    expect(document.activeElement).toBe(tabs[0]);
+    expect(tabs[0]?.getAttribute("aria-selected")).toBe("true");
+  });
+});

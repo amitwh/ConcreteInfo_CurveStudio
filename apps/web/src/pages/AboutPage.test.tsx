@@ -2,7 +2,7 @@ import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { errorReportsEnabled, setConsentResolver } from "../lib/errorReporter";
+import { errorReportsEnabled, setConsentResolver, setErrorReportsEnabled } from "../lib/errorReporter";
 import { AboutPage } from "./AboutPage";
 
 const { auth } = vi.hoisted(() => ({
@@ -125,7 +125,8 @@ describe("AboutPage — projects, free software and policy", () => {
     expect(screen.getByText(/the desktop app stays free/i)).toBeTruthy();
     expect(screen.getByRole("heading", { name: "Disclaimer" })).toBeTruthy();
     expect(screen.getByText(/fits models to data; it does not decide what the data mean/i)).toBeTruthy();
-    expect(screen.getByRole("heading", { name: "Privacy and fair-use policy" })).toBeTruthy();
+    const privacy = screen.getByRole("heading", { name: "Privacy and fair-use policy" });
+    expect(privacy.id).toBe("privacy");
     expect(screen.getByText(/not sold, and it is not shared for advertising/i)).toBeTruthy();
   });
 
@@ -136,12 +137,13 @@ describe("AboutPage — projects, free software and policy", () => {
 });
 
 describe("AboutPage — error reports", () => {
-  it("a visitor sees the switch under the privacy policy, on by default", () => {
+  it("a visitor sees the switch under the privacy policy, off by default", () => {
     renderAbout();
     const toggle = reportsSwitch();
     expect(toggle).not.toBeNull();
-    expect(toggle?.getAttribute("aria-checked")).toBe("true");
-    expect(errorReportsEnabled()).toBe(true);
+    expect(toggle?.getAttribute("aria-checked")).toBe("false");
+    expect(errorReportsEnabled()).toBe(false);
+    expect(screen.getByText(/error reports are off unless you switch them on/i)).toBeTruthy();
     expect(
       screen.getByText(
         /it can send an anonymous report \(the error, where it happened, and which browser\) so we can fix it\. Reports never include your account, your projects or your data\./,
@@ -149,18 +151,18 @@ describe("AboutPage — error reports", () => {
     ).toBeTruthy();
   });
 
-  it("turning it off persists, and so does turning it back on", async () => {
+  it("turning it on persists, and so does turning it back off", async () => {
     const user = userEvent.setup();
     renderAbout();
+    await user.click(reportsSwitch() as HTMLElement);
+    expect(reportsSwitch()?.getAttribute("aria-checked")).toBe("true");
+    expect(localStorage.getItem("curvestudio.errorReports")).toBe("on");
+    expect(errorReportsEnabled()).toBe(true);
+
     await user.click(reportsSwitch() as HTMLElement);
     expect(reportsSwitch()?.getAttribute("aria-checked")).toBe("false");
     expect(localStorage.getItem("curvestudio.errorReports")).toBe("off");
     expect(errorReportsEnabled()).toBe(false);
-
-    await user.click(reportsSwitch() as HTMLElement);
-    expect(reportsSwitch()?.getAttribute("aria-checked")).toBe("true");
-    expect(localStorage.getItem("curvestudio.errorReports")).toBeNull();
-    expect(errorReportsEnabled()).toBe(true);
   });
 
   it("the switch shows the setting that counts now, not the one at mount", () => {
@@ -169,6 +171,7 @@ describe("AboutPage — error reports", () => {
     renderAbout();
     expect(reportsSwitch()?.getAttribute("aria-checked")).toBe("false");
     act(() => {
+      setErrorReportsEnabled(true);
       setConsentResolver(null);
     });
     expect(reportsSwitch()?.getAttribute("aria-checked")).toBe("true");

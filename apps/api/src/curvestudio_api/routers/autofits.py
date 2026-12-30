@@ -1,6 +1,7 @@
 """Auto-fit: start a run, follow it through ``/jobs``, read, re-rank, export and open its rows."""
 
 import json
+import threading
 import uuid
 from typing import Annotated, Literal
 
@@ -38,6 +39,26 @@ from curvestudio_api.workflow_errors import autofit_api_error
 router = APIRouter(tags=["autofit"])
 
 _FITTED = ("converged", "exact_fit")
+
+# One API process per database owns the job queue (see jobs.py), so this lock serialises
+# the check-then-insert of an Auto-fit submission within that process. Without it two
+# simultaneous submits both see no active run and start two.
+_SUBMIT_LOCK = threading.Lock()
+
+
+def _active_autofit_job(db: Session, user_id: uuid.UUID, dataset_id: uuid.UUID) -> Job | None:
+    """The dataset's queued or running Auto-fit job, if one is already in flight."""
+    return db.scalar(
+        select(Job)
+        .where(
+            Job.user_id == user_id,
+            Job.dataset_id == dataset_id,
+            Job.kind == "autofit",
+            Job.status.in_(ACTIVE),
+        )
+        .order_by(Job.created_at.desc(), Job.id)
+        .limit(1)
+    )
 
 
 def _summary(autofit: Autofit) -> AutofitSummaryOut:
@@ -78,12 +99,21 @@ def create_autofit(
     """Queue an Auto-fit run: every applicable model is fitted and ranked. Follow it with
     ``GET /jobs/{id}`` (progress and the best rows so far); the finished run is an
     ``/autofits/{id}``. A request the engine refuses (too few points, unknown family, an
-    unusable custom equation) is a 422 whose ``detail.code`` names the reason."""
+    unusable custom equation) is a 422 whose ``detail.code`` names the reason.
+
+    Only one run per dataset is active at a time: a submission while one is queued or
+    running returns that run's job id (still 202, same body) and does not start a second
+    job or spend the daily allowance again. Once the run has finished, submitting starts a
+    new run as usual."""
     dataset = own_dataset(db, user, dataset_id)
+    user_pk, dataset_pk = user.id, dataset.id
+    active = _active_autofit_job(db, user_pk, dataset_pk)
+    if active is not None:
+        return JobCreatedOut(job_id=active.id)
     config = config_from_request(body, ctx.settings)
     # The day's allowance is refused before the payload is decoded: a user at the limit must
     # not be able to force a full decode of a million-row dataset on every request.
-    quotas.check_autofit_runs(db, ctx.settings, user.id)
+    quotas.check_autofit_runs(db, ctx.settings, user_pk)
     xy = decode_payload(
         dataset.payload,
         x_name=dataset.x_column,
@@ -94,30 +124,39 @@ def create_autofit(
         check_autofit(xy, config)
     except AutoFitError as exc:
         raise autofit_api_error(exc) from exc
-    admit_job(db, ctx, user, lambda: quotas.check_autofit_runs(db, ctx.settings, user.id))
-    job = Job(
-        id=uuid.uuid4(),
-        user_id=user.id,
-        dataset_id=dataset.id,
-        kind="autofit",
-        status="queued",
-        spec={"config": config.model_dump(mode="json"), "budget_s": ctx.settings.autofit_budget_s},
-    )
-    db.add(job)
-    # The day's allowance counts submissions through the append-only audit log, which a
-    # dataset delete (cascading its jobs away) cannot reset.
-    audit.record(db, "autofit.submit", "job", user_id=user.id, entity_id=job.id)
-    db.commit()
-    ctx.jobs.submit(
-        Task(
-            job_id=job.id,
-            user_id=user.id,
-            dataset_id=dataset.id,
-            request_id=request_id_var.get(),
+    with _SUBMIT_LOCK:
+        # Start a fresh read so a run just committed by a racing submission is seen.
+        db.rollback()
+        active = _active_autofit_job(db, user_pk, dataset_pk)
+        if active is not None:
+            return JobCreatedOut(job_id=active.id)
+        admit_job(db, ctx, user, lambda: quotas.check_autofit_runs(db, ctx.settings, user_pk))
+        job = Job(
+            id=uuid.uuid4(),
+            user_id=user_pk,
+            dataset_id=dataset_pk,
             kind="autofit",
+            status="queued",
+            spec={
+                "config": config.model_dump(mode="json"),
+                "budget_s": ctx.settings.autofit_budget_s,
+            },
         )
-    )
-    return JobCreatedOut(job_id=job.id)
+        db.add(job)
+        # The day's allowance counts submissions through the append-only audit log, which a
+        # dataset delete (cascading its jobs away) cannot reset.
+        audit.record(db, "autofit.submit", "job", user_id=user_pk, entity_id=job.id)
+        db.commit()
+        ctx.jobs.submit(
+            Task(
+                job_id=job.id,
+                user_id=user_pk,
+                dataset_id=dataset_pk,
+                request_id=request_id_var.get(),
+                kind="autofit",
+            )
+        )
+        return JobCreatedOut(job_id=job.id)
 
 
 @router.get("/datasets/{dataset_id}/autofits", response_model=list[AutofitSummaryOut])

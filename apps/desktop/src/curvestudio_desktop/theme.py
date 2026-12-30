@@ -5,19 +5,21 @@ generated stylesheet, so native popups (combo lists, menus) and styled widgets a
 :func:`apply_theme` is idempotent and safe to call again at runtime (View → Theme):
 it applies Fusion, swaps the palette and stylesheet, and reconfigures pyqtgraph.
 
-The preference is stored in QSettings under ``appearance/theme`` as ``system``,
-``light`` or ``dark``. ``system`` follows the platform colour scheme Qt reports.
+The preferences are stored in QSettings: ``appearance/theme`` (``system``, ``light`` or
+``dark``) and ``appearance/fontScale`` (``small``, ``medium`` or ``large``). ``system``
+follows the platform colour scheme Qt reports, including changes while the app runs.
 """
 
 from importlib import resources
 from typing import Literal
 
-from PySide6.QtCore import QSettings
+from PySide6.QtCore import QObject, QSettings, Signal
 from PySide6.QtGui import QColor, QFont, QFontDatabase, QGuiApplication, QPalette
 from PySide6.QtWidgets import QApplication
 
 Scheme = Literal["light", "dark", "unknown"]
 Preference = Literal["system", "light", "dark"]
+FontScale = Literal["small", "medium", "large"]
 
 THEME_SETTINGS_KEY = "appearance/theme"
 DEFAULT_PREFERENCE: Preference = "system"
@@ -28,6 +30,20 @@ THEME_CHOICES: tuple[tuple[Preference, str], ...] = (
 )
 """The theme choices in display order, for the View → Theme menu and the Preferences dialog.
 The labels carry menu mnemonics; a combo box shows them without the ``&``."""
+
+FONT_SCALE_SETTINGS_KEY = "appearance/fontScale"
+DEFAULT_FONT_SCALE: FontScale = "medium"
+FONT_SCALE_CHOICES: tuple[tuple[FontScale, str], ...] = (
+    ("small", "Small (90%)"),
+    ("medium", "Medium (100%)"),
+    ("large", "Large (125%)"),
+)
+"""The UI text-size choices in order; the default (Medium) is the historical 10 pt."""
+_FONT_SCALE_FACTORS: dict[FontScale, float] = {
+    "small": 0.9,
+    "medium": 1.0,
+    "large": 1.25,
+}
 
 _INTER = "Inter"
 _MONO = "JetBrains Mono"
@@ -78,8 +94,29 @@ DARK_TOKENS: dict[str, str] = {
 }
 
 _SCHEMES: tuple[Preference, ...] = ("system", "light", "dark")
+_FONT_SCALES: tuple[FontScale, ...] = ("small", "medium", "large")
 _current_scheme: Scheme = "light"
+_current_preference: Preference = DEFAULT_PREFERENCE
+_current_font_scale: FontScale = DEFAULT_FONT_SCALE
 _fonts_loaded = False
+_live_scheme_app: QApplication | None = None
+
+
+class _ThemeSignals(QObject):
+    """Theme changes broadcast to the open windows (live system changes included)."""
+
+    schemeChanged = Signal(str)
+
+
+_theme_signals: _ThemeSignals | None = None
+
+
+def theme_signals() -> _ThemeSignals:
+    """The one notifier a window can connect to for scheme changes."""
+    global _theme_signals
+    if _theme_signals is None:
+        _theme_signals = _ThemeSignals()
+    return _theme_signals
 
 
 # -- fonts -----------------------------------------------------------------------------------
@@ -100,16 +137,21 @@ def ensure_fonts_loaded() -> None:
             continue  # a partial install must never stop the app from starting
 
 
-def application_font() -> QFont:
-    """The UI font: Inter 10 pt (Qt falls back to the system sans if it is missing)."""
-    font = QFont(_INTER, _UI_POINT_SIZE)
+def application_font(scale: FontScale | None = None) -> QFont:
+    """The UI font: Inter 10 pt at Medium, scaled by the persisted text-size preference."""
+    chosen = _current_font_scale if scale is None else _normalise_font_scale(scale)
+    font = QFont(_INTER)
+    font.setPointSizeF(_UI_POINT_SIZE * _FONT_SCALE_FACTORS[chosen])
     font.setStyleHint(QFont.StyleHint.SansSerif)
     return font
 
 
-def mono_font(point_size: float | None = None) -> QFont:
-    """JetBrains Mono for code, equations and numeric cells."""
-    font = QFont(_MONO, int(point_size if point_size is not None else _FONT_POINT_SIZE))
+def mono_font(point_size: float | None = None, *, scale: FontScale | None = None) -> QFont:
+    """JetBrains Mono for code, equations and numeric cells (scaled with the UI text)."""
+    base = _FONT_POINT_SIZE if point_size is None else float(point_size)
+    chosen = _current_font_scale if scale is None else _normalise_font_scale(scale)
+    font = QFont(_MONO)
+    font.setPointSizeF(base * _FONT_SCALE_FACTORS[chosen])
     font.setStyleHint(QFont.StyleHint.Monospace)
     font.setFixedPitch(True)
     return font
@@ -200,6 +242,15 @@ def _normalise_preference(value: object) -> Preference:
     return text if text in _SCHEMES else DEFAULT_PREFERENCE
 
 
+def _normalise_font_scale(value: object) -> FontScale:
+    text = str(value).strip().lower() if value is not None else ""
+    if text == "small":
+        return "small"
+    if text == "large":
+        return "large"
+    return "medium"
+
+
 def theme_preference(settings: QSettings | None = None) -> Preference:
     """The stored preference (``system`` when unset or invalid)."""
     store = settings if settings is not None else QSettings()
@@ -213,7 +264,39 @@ def set_theme_preference(preference: Preference, settings: QSettings | None = No
     store.sync()
 
 
+def font_scale_preference(settings: QSettings | None = None) -> FontScale:
+    """The stored UI text-size preference (``medium`` when unset or invalid)."""
+    store = settings if settings is not None else QSettings()
+    return _normalise_font_scale(store.value(FONT_SCALE_SETTINGS_KEY, DEFAULT_FONT_SCALE))
+
+
+def set_font_scale_preference(scale: FontScale, settings: QSettings | None = None) -> None:
+    """Persist the text-size preference; interactive switches also call apply_theme."""
+    store = settings if settings is not None else QSettings()
+    store.setValue(FONT_SCALE_SETTINGS_KEY, _normalise_font_scale(scale))
+    store.sync()
+
+
 # -- application -----------------------------------------------------------------------------
+
+
+def _wire_live_color_scheme(app: QApplication) -> None:
+    """Connect the platform's colour-scheme changes once, so System follows the OS live."""
+    global _live_scheme_app
+    if _live_scheme_app is app:
+        return
+    hints = app.styleHints()
+    signal = getattr(hints, "colorSchemeChanged", None)
+    if signal is None:
+        return  # older Qt: the preference is applied on the next apply_theme call
+    signal.connect(lambda *_args: _on_color_scheme_changed(app))
+    _live_scheme_app = app
+
+
+def _on_color_scheme_changed(app: QApplication) -> None:
+    if _current_preference != "system":
+        return
+    apply_theme(app, preference="system", font_scale=_current_font_scale)
 
 
 def apply_theme(
@@ -221,12 +304,15 @@ def apply_theme(
     scheme: Scheme | None = None,
     *,
     preference: Preference | None = None,
+    font_scale: FontScale | None = None,
 ) -> Scheme:
-    """Apply Fusion, palette and QSS, and point pyqtgraph at the resolved background.
+    """Apply Fusion, palette, font and QSS, and point pyqtgraph at the resolved background.
 
     ``scheme`` keeps the original call shape (adding it also keeps the historical
-    pyqtgraph colours). ``preference`` is the persisted choice; when neither is given
-    the stored QSettings preference is used. Safe to call again at runtime.
+    pyqtgraph colours). ``preference`` and ``font_scale`` are the persisted choices; when
+    either is omitted the stored QSettings value is used. Safe to call again at runtime,
+    and connects the platform's colour-scheme change signal once so ``system`` follows OS
+    theme changes while the app is open.
     """
     import pyqtgraph as pg
 
@@ -235,29 +321,39 @@ def apply_theme(
     ensure_fonts_loaded()
     if preference is None:
         preference = scheme if scheme in ("light", "dark") else theme_preference()
+    chosen_scale = font_scale if font_scale is not None else font_scale_preference()
+    chosen_scale = _normalise_font_scale(chosen_scale)
     resolved = resolve_scheme(app, preference)
 
     app.setStyle("Fusion")
-    app.setFont(application_font())
+    app.setFont(application_font(chosen_scale))
     app.setPalette(palette_for(resolved))
     app.setStyleSheet(stylesheet(resolved))
     app.setProperty("curvestudioTheme", resolved)
 
-    global _current_scheme
+    global _current_scheme, _current_preference, _current_font_scale
     _current_scheme = resolved
+    _current_preference = _normalise_preference(preference)
+    _current_font_scale = chosen_scale
+    _wire_live_color_scheme(app)
     if resolved == "dark":
         pg.setConfigOptions(background=_DARK_BACKGROUND, foreground=_DARK_FOREGROUND)
     else:  # light, and the safe default when the platform does not say
         pg.setConfigOptions(background="w", foreground="k")
+    theme_signals().schemeChanged.emit(resolved)
     return resolved
 
 
 __all__ = [
     "DARK_TOKENS",
+    "DEFAULT_FONT_SCALE",
     "DEFAULT_PREFERENCE",
+    "FONT_SCALE_CHOICES",
+    "FONT_SCALE_SETTINGS_KEY",
     "LIGHT_TOKENS",
     "THEME_CHOICES",
     "THEME_SETTINGS_KEY",
+    "FontScale",
     "Preference",
     "Scheme",
     "application_font",
@@ -266,10 +362,13 @@ __all__ = [
     "current_scheme",
     "current_tokens",
     "ensure_fonts_loaded",
+    "font_scale_preference",
     "mono_font",
     "palette_for",
     "resolve_scheme",
+    "set_font_scale_preference",
     "set_theme_preference",
     "theme_preference",
+    "theme_signals",
     "tokens",
 ]

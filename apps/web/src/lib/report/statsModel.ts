@@ -43,7 +43,7 @@ export interface StatsReportTable {
 export interface StatsReportModel {
   title: string;
   tool: string;
-  level: string;
+  level: string | null;
   counts: { offered: number; used: number; excluded: number };
   datasetName: string | null;
   generatedAt: string;
@@ -115,7 +115,7 @@ export function statsReportModel(
   return {
     title: result.title,
     tool: result.tool,
-    level: `${fmtNumber(result.level * 100, { digits: 2 })}%`,
+    level: result.level == null ? null : `${fmtNumber(result.level * 100, { digits: 2 })}%`,
     counts: {
       offered: result.counts.n_offered,
       used: result.counts.n_used,

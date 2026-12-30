@@ -22,6 +22,7 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactElement,
 } from "react";
+import { Pause, Play } from "lucide-react";
 
 export interface ShowcaseSlide {
   /** The caption's title. */
@@ -622,18 +623,23 @@ function prefersReducedMotion(): boolean {
 /**
  * The rotating stage in the hero's right column.
  *
- * It advances on its own every 6.5 s, holds still while the pointer is over it,
- * moves on the arrow keys and on a click of one of the dots, and keeps still
- * altogether when the visitor has asked for reduced motion.
+ * It advances on its own every 6.5 s, holds still while the pointer is over it or
+ * keyboard focus is inside it, has an explicit pause/resume button, moves on the arrow
+ * keys and on a click of one of the dots, and keeps still altogether when the visitor
+ * has asked for reduced motion.
  */
 export function Showcase({ onSlideChange }: ShowcaseProps = {}): ReactElement {
   const [index, setIndex] = useState(0);
-  const [paused, setPaused] = useState(false);
+  const [hovering, setHovering] = useState(false);
+  const [focusWithin, setFocusWithin] = useState(false);
+  const [manualPaused, setManualPaused] = useState(false);
   /** Bumped on every manual move, so the auto-advance starts its countdown again. */
   const [cycle, setCycle] = useState(0);
   const stageRef = useRef<HTMLDivElement>(null);
+  const dotRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const changeRef = useRef(onSlideChange);
   const uid = useId().replace(/[^a-zA-Z0-9_-]/g, "");
+  const paused = hovering || focusWithin || manualPaused;
 
   useEffect(() => {
     changeRef.current = onSlideChange;
@@ -666,6 +672,7 @@ export function Showcase({ onSlideChange }: ShowcaseProps = {}): ReactElement {
   // them otherwise, unless the visitor is typing into a field.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.defaultPrevented) return;
       const stage = stageRef.current;
       if (stage !== null && stage.contains(event.target as Node)) return;
       const target = event.target as HTMLElement | null;
@@ -701,10 +708,50 @@ export function Showcase({ onSlideChange }: ShowcaseProps = {}): ReactElement {
     }
   };
 
+  // The slide dots form a tablist: only the selected dot is in the tab order, and the
+  // arrow keys, Home and End move selection and focus together.
+  const onDotsKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>): void => {
+    const target = event.target as HTMLElement;
+    if (target.getAttribute("role") !== "tab") return;
+    let next: number;
+    switch (event.key) {
+      case "ArrowLeft":
+        next = (index - 1 + SHOWCASE_SLIDES.length) % SHOWCASE_SLIDES.length;
+        break;
+      case "ArrowRight":
+        next = (index + 1) % SHOWCASE_SLIDES.length;
+        break;
+      case "Home":
+        next = 0;
+        break;
+      case "End":
+        next = SHOWCASE_SLIDES.length - 1;
+        break;
+      default:
+        return;
+    }
+    event.preventDefault();
+    jump(next);
+    dotRefs.current[next]?.focus();
+  };
+
   const current = SHOWCASE_SLIDES[index] ?? SHOWCASE_SLIDES[0]!;
 
   return (
-    <div className="hp-stage-wrap">
+    <div
+      className="hp-stage-wrap"
+      onFocus={(event) => {
+        // The explicit pause button is the control for the rotation, not a reason to
+        // hold it: clicking Resume must let the slides move while the button has focus.
+        const target = event.target as HTMLElement;
+        setFocusWithin(target.closest(".hp-stage__pause") === null);
+      }}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+          setFocusWithin(false);
+        }
+      }}
+    >
       <div
         ref={stageRef}
         className="hp-stage"
@@ -712,8 +759,8 @@ export function Showcase({ onSlideChange }: ShowcaseProps = {}): ReactElement {
         aria-roledescription="carousel"
         aria-label="What CurveStudio does"
         tabIndex={0}
-        onMouseEnter={() => setPaused(true)}
-        onMouseLeave={() => setPaused(false)}
+        onMouseEnter={() => setHovering(true)}
+        onMouseLeave={() => setHovering(false)}
         onKeyDown={onStageKeyDown}
       >
         {SHOWCASE_SLIDES.map((slide, slideIndex) => (
@@ -751,22 +798,54 @@ export function Showcase({ onSlideChange }: ShowcaseProps = {}): ReactElement {
         <span className="hp-stage__cap-path">{current.path}</span>
       </div>
 
-      <div className="hp-stage__dots" role="tablist" aria-label="Showcase slides">
-        {SHOWCASE_SLIDES.map((slide, slideIndex) => (
-          <button
-            key={slide.title}
-            id={`${uid}-tab-${slideIndex}`}
-            type="button"
-            role="tab"
-            className={
-              slideIndex === index ? "hp-stage__dot hp-stage__dot--on" : "hp-stage__dot"
-            }
-            aria-label={slide.title}
-            aria-selected={slideIndex === index}
-            aria-controls={`${uid}-panel-${slideIndex}`}
-            onClick={() => jump(slideIndex)}
-          />
-        ))}
+      <div className="hp-stage__controls">
+        <div
+          className="hp-stage__dots"
+          role="tablist"
+          aria-label="Showcase slides"
+          onKeyDown={onDotsKeyDown}
+        >
+          {SHOWCASE_SLIDES.map((slide, slideIndex) => (
+            <button
+              key={slide.title}
+              ref={(element) => {
+                dotRefs.current[slideIndex] = element;
+              }}
+              id={`${uid}-tab-${slideIndex}`}
+              type="button"
+              role="tab"
+              className={
+                slideIndex === index ? "hp-stage__dot hp-stage__dot--on" : "hp-stage__dot"
+              }
+              aria-label={slide.title}
+              aria-selected={slideIndex === index}
+              aria-controls={`${uid}-panel-${slideIndex}`}
+              tabIndex={slideIndex === index ? 0 : -1}
+              onClick={() => jump(slideIndex)}
+            />
+          ))}
+        </div>
+        <button
+          type="button"
+          className="hp-stage__pause"
+          aria-label={
+            manualPaused
+              ? "Resume automatic slide rotation"
+              : "Pause automatic slide rotation"
+          }
+          title={
+            manualPaused
+              ? "Resume automatic slide rotation"
+              : "Pause automatic slide rotation"
+          }
+          onClick={() => setManualPaused((current) => !current)}
+        >
+          {manualPaused ? (
+            <Play className="icon hp-stage__pause-icon" aria-hidden="true" focusable="false" />
+          ) : (
+            <Pause className="icon hp-stage__pause-icon" aria-hidden="true" focusable="false" />
+          )}
+        </button>
       </div>
 
       <p className="hp-stage__note">Figures are an illustrative run, not live data.</p>

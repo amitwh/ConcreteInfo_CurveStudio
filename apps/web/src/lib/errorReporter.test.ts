@@ -138,6 +138,8 @@ function failingFetch(): Mock {
 }
 
 beforeEach(() => {
+  // Reporting is opt-in: every test that is not about consent turns it on explicitly.
+  localStorage.setItem("curvestudio.errorReports", "on");
   // Only what the reporter uses, so the real digest (a macrotask) can still settle.
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
   vi.setSystemTime(new Date("2026-11-23T08:33:11Z")); // 14:03:11 IST
@@ -160,14 +162,24 @@ afterEach(() => {
 });
 
 describe("consent", () => {
-  it("is on for a visitor until switched off, and the choice persists", () => {
-    expect(errorReportsEnabled()).toBe(true);
+  it("is off for a visitor until switched on, and the choice persists", () => {
+    localStorage.removeItem("curvestudio.errorReports");
+    expect(errorReportsEnabled()).toBe(false);
     setErrorReportsEnabled(false);
     expect(errorReportsEnabled()).toBe(false);
     expect(localStorage.getItem("curvestudio.errorReports")).toBe("off");
     setErrorReportsEnabled(true);
     expect(errorReportsEnabled()).toBe(true);
-    expect(localStorage.getItem("curvestudio.errorReports")).toBeNull();
+    expect(localStorage.getItem("curvestudio.errorReports")).toBe("on");
+  });
+
+  it("treats an old stored 'off' as off and nothing else as consent", () => {
+    localStorage.setItem("curvestudio.errorReports", "off");
+    expect(errorReportsEnabled()).toBe(false);
+    localStorage.setItem("curvestudio.errorReports", "something-else");
+    expect(errorReportsEnabled()).toBe(false);
+    localStorage.removeItem("curvestudio.errorReports");
+    expect(errorReportsEnabled()).toBe(false);
   });
 
   it("with consent off nothing is collected and nothing is sent", async () => {
@@ -705,6 +717,14 @@ describe("pure functions", () => {
         "for [REDACTED_EMAIL] password=[REDACTED] device {id}",
       ],
       ["TypeError: x is not a function (v1.2.3)", "TypeError: x is not a function (v1.2.3)"],
+      [
+        '{"name": "Amit Haridas", "filename": "data.csv", "username": "bob"}',
+        '{"name": "[REDACTED_NAME]", "filename": "data.csv", "username": "[REDACTED_NAME]"}',
+      ],
+      [
+        "full_name=Amit and first_name: Ravi, display_name='Me'",
+        "full_name=[REDACTED_NAME] and first_name: [REDACTED_NAME], display_name='[REDACTED_NAME]'",
+      ],
     ];
     for (const [input, output] of pinned) {
       expect(scrubText(input), input).toBe(output);

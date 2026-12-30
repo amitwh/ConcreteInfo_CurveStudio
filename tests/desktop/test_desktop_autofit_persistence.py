@@ -111,6 +111,38 @@ def _export_paths(paths, tmp_path, names):
         paths.export_paths.append(tmp_path / name)
 
 
+def test_autofit_options_persist_and_restore_in_a_new_window(make_window, qtbot, settings) -> None:
+    first = make_window()
+    qtbot.addWidget(first)
+    view = first.analysis_panel.autofit_view
+    view.families_edit.setText("polynomial, exponential")
+    view.families_edit.editingFinished.emit()  # the edit commits like a focus-out
+    view.exhaustive_check.setChecked(True)
+    view.max_params_spin.setValue(5)
+    view.n_starts_spin.setValue(3)
+    view.cv_folds_spin.setValue(10)
+    view.seed_spin.setValue(42)
+
+    assert settings.contains("analysis/autofit_options")
+    second = make_window()
+    qtbot.addWidget(second)
+    restored = second.analysis_panel.autofit_view
+    assert restored.families_edit.text() == "polynomial, exponential"
+    assert restored.exhaustive_check.isChecked() is True
+    assert restored.max_params_spin.value() == 5
+    assert restored.n_starts_spin.value() == 3
+    assert restored.cv_folds_spin.value() == 10
+    assert restored.seed_spin.value() == 42
+
+    options = second.analysis.autofit_options()
+    assert options.families == ("polynomial", "exponential")
+    assert options.exhaustive is True
+    assert options.max_params == 5
+    assert options.n_starts == 3
+    assert options.cv_folds == 10
+    assert options.seed == 42
+
+
 def test_export_results_creates_parseable_files(
     make_window, qtbot, controller, write_file, tmp_path
 ) -> None:

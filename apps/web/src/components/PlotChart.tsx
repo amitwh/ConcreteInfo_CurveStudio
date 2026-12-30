@@ -109,12 +109,18 @@ export function PlotChart({
 
   const chartHeight = shortViewport ? Math.min(height, SHORT_HEIGHT) : height;
 
-  /** The modebar is redundant next to the app's own "Download PNG" button, and on a
-   *  phone it is drawn over the plotted area, so it is hidden there. The wide case
-   *  names "hover" explicitly: Plotly reads an `undefined` value as false, which would
-   *  also remove the modebar on desktop and would not restore it after a resize. */
+  /** Wide charts show Plotly's hover modebar. Narrow (touch) charts keep a compact
+   *  always-visible one carrying zoom, pan, autoscale and reset, so the chart stays
+   *  operable without a hover state; the download button is the app's own. */
   const plotConfig = useMemo<Partial<PlotlyConfig>>(
-    () => ({ ...BASE_CONFIG, displayModeBar: narrow ? false : "hover" }),
+    () =>
+      narrow
+        ? {
+            ...BASE_CONFIG,
+            displayModeBar: "static",
+            modeBarButtonsToRemove: ["toImage", "select2d", "lasso2d", "zoomIn2d", "zoomOut2d"],
+          }
+        : { ...BASE_CONFIG, displayModeBar: "hover" },
     [narrow],
   );
 

@@ -225,8 +225,9 @@ def test_edit_menu_has_preferences_with_ctrl_comma(
     edit_menu = next(m for m in window.menuBar().findChildren(QMenu) if m.title() == "&Edit")
     entries = edit_menu.actions()
     assert entries[0] is window.action_undo
-    assert entries[1].isSeparator()
-    assert entries[2] is action and len(entries) == 3
+    assert entries[1] is window.action_redo
+    assert entries[2].isSeparator()
+    assert entries[3] is action and len(entries) == 4
     # and the help's shortcut table lists it, in the row style of its neighbours
     assert "| Preferences… (report byline and theme) | Ctrl+, |" in help_markdown()
 
@@ -235,7 +236,7 @@ def test_edit_menu_has_preferences_with_ctrl_comma(
     applied: list[str | None] = []
     real_apply = main_window_module.apply_theme
 
-    def recording_apply(app, scheme=None, *, preference=None):
+    def recording_apply(app, scheme=None, *, preference=None, **_kwargs):
         applied.append(preference)
         return real_apply(app, scheme, preference=preference)
 

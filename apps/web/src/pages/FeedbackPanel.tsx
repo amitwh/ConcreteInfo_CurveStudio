@@ -21,6 +21,9 @@ const ME_KEY = ["me"] as const;
 /** The hard cap on a message; the server refuses anything longer. */
 const MAX_MESSAGE = 4000;
 
+/** The same address check the registration and sign-in pages use. */
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
 /** The four categories, in the order the form offers them. */
 const CATEGORIES: ReadonlyArray<{ value: FeedbackIn["category"]; label: string }> = [
   { value: "works", label: "It works well" },
@@ -57,6 +60,7 @@ export function FeedbackForm({ accountEmail }: { accountEmail: string }): ReactE
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState(false);
   const [sendError, setSendError] = useState<unknown>(null);
+  const [emailError, setEmailError] = useState<string | null>(null);
   // A ref, not the state: two clicks in one tick must not both get through before React
   // has re-rendered the button as disabled.
   const inflight = useRef(false);
@@ -64,6 +68,12 @@ export function FeedbackForm({ accountEmail }: { accountEmail: string }): ReactE
   const send = (event: FormEvent<HTMLFormElement>): void => {
     event.preventDefault();
     if (inflight.current || message.trim() === "") return;
+    const trimmedEmail = email.trim();
+    if (trimmedEmail !== "" && !EMAIL_RE.test(trimmedEmail)) {
+      setEmailError("enter a valid email address");
+      return;
+    }
+    setEmailError(null);
     inflight.current = true;
     setBusy(true);
     setSendError(null);
@@ -71,7 +81,7 @@ export function FeedbackForm({ accountEmail }: { accountEmail: string }): ReactE
       .submitFeedback({
         category,
         message,
-        email: email || undefined,
+        email: trimmedEmail !== "" ? trimmedEmail : undefined,
         // The web sends no name: signed in, the account is known server-side.
         name: undefined,
         page: "web",
@@ -139,8 +149,18 @@ export function FeedbackForm({ accountEmail }: { accountEmail: string }): ReactE
               value={email}
               autoComplete="email"
               disabled={busy}
-              onChange={(event) => setEmail(event.target.value)}
+              aria-invalid={emailError !== null}
+              aria-describedby={emailError !== null ? `${emailId}-error` : undefined}
+              onChange={(event) => {
+                setEmail(event.target.value);
+                if (emailError !== null) setEmailError(null);
+              }}
             />
+            {emailError !== null && (
+              <p id={`${emailId}-error`} className="alert alert--error" role="alert">
+                {emailError}
+              </p>
+            )}
           </div>
           {sendError !== null && <ErrorBox error={sendError} />}
           <button

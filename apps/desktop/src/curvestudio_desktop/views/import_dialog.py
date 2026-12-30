@@ -10,7 +10,8 @@ validation issues are listed with row numbers (displayed 1-based, like the table
 row gutter); any error-level issue disables OK, warnings do not.
 """
 
-from pathlib import Path
+from collections.abc import Callable
+from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any
 
 from PySide6.QtCore import QTimer
@@ -34,8 +35,8 @@ from PySide6.QtWidgets import (
 from curvestudio_desktop.jobs import JobHandle, JobRunner
 
 if TYPE_CHECKING:
-    from curvestudio.data import Dataset
-    from curvestudio.workflow import ImportIssue, ImportOutcome
+    from curvestudio.data import DataError, Dataset
+    from curvestudio.workflow import ImportIssue, ImportOutcome, WorkflowError
 from curvestudio_desktop.views.spreadsheet import SpreadsheetGrid
 
 
@@ -51,6 +52,67 @@ _EDIT_DEBOUNCE_MS = 350
 _FILE_FILTER = "Data files (*.csv *.tsv *.txt *.json *.xlsx);;All files (*)"
 _NO_WEIGHT = "(no weights)"
 _CLIPBOARD_BASENAME = "clipboard"
+_IMPORT_BYTES_LIMIT = 20_000_000
+_IMPORT_ROWS_LIMIT = 1_000_000
+_TOO_LARGE_CODES = frozenset({"FILE_TOO_LARGE", "TOO_MANY_ROWS", "TOO_MANY_COLS"})
+
+
+def _workflow_import_error(exc: DataError) -> WorkflowError:
+    """The workflow's error wording for a data-layer failure (same mapping as import_dataset)."""
+    from curvestudio.workflow import WorkflowError
+
+    message = f"{exc.code}: {exc.args[0]}"
+    if exc.code in _TOO_LARGE_CODES:
+        return WorkflowError("TOO_LARGE", message)
+    if exc.code == "PARSE_ERROR" and "UTF-8" in str(exc.args[0]):
+        return WorkflowError(
+            "UNREADABLE",
+            f"text must be UTF-8 (UTF-8 BOM accepted); re-save the file as UTF-8 ({exc.args[0]})",
+        )
+    if exc.code == "UNSUPPORTED_FORMAT":
+        return WorkflowError("UNSUPPORTED_FORMAT", str(exc.args[0]))
+    return WorkflowError("UNREADABLE", message)
+
+
+def import_xlsx_with_sheet(source: Path, filename: str, sheet: str) -> ImportOutcome:
+    """Import one chosen sheet of an xlsx workbook, with the workflow's outcome shape.
+
+    The workflow's ``import_dataset`` does not expose the importer's ``sheet`` parameter;
+    this calls :func:`curvestudio.data.read_dataset` directly for the chosen sheet and
+    reuses :func:`remap_outcome` for the default column selection and validation.
+    """
+    import pandas as pd
+
+    from curvestudio.data import DataError, Dataset, ImportLimits, read_dataset
+    from curvestudio.workflow import WorkflowError
+
+    base = PurePosixPath(filename.replace("\\", "/")).name
+    suffix = PurePosixPath(base).suffix.lstrip(".")
+    if not suffix:
+        raise WorkflowError(
+            "UNSUPPORTED_FORMAT",
+            f"the file name {base!r} has no extension; use .csv, .tsv, .txt, .json or .xlsx",
+        )
+    stem = PurePosixPath(base).stem
+    name = stem[:100] or "dataset"
+    limits = ImportLimits(max_bytes=_IMPORT_BYTES_LIMIT, max_rows=_IMPORT_ROWS_LIMIT)
+    try:
+        dataset = read_dataset(source, fmt="xlsx", sheet=sheet, limits=limits)
+    except DataError as exc:
+        raise _workflow_import_error(exc) from exc
+    if dataset.name != name:
+        dataset = Dataset(name, dataset.original, dataset.ops, dataset.import_notes)
+    table = dataset.table()
+    columns = tuple(str(column) for column in table.columns)
+    numeric = [
+        column
+        for column in columns
+        if pd.api.types.is_numeric_dtype(table[column])
+        and not pd.api.types.is_bool_dtype(table[column])
+    ]
+    x = numeric[0] if len(numeric) >= 2 else None
+    y = numeric[1] if len(numeric) >= 2 else None
+    return remap_outcome(dataset, x, y, None)
 
 
 def remap_outcome(
@@ -151,6 +213,12 @@ class _ImportForm(QDialog):
     def _no_source_message(self) -> str:
         raise NotImplementedError
 
+    def _parse_callable(
+        self, source: Path | bytes, filename: str
+    ) -> tuple[Callable[..., ImportOutcome], tuple[Any, ...]]:
+        """The importer and its arguments; file import overrides this to pass a sheet."""
+        return _import_dataset(), (source, filename)
+
     def rerun(self) -> None:
         """Show the current selection: remap the cached parse, or parse a new source."""
         key, filename, source = self._current_source()
@@ -187,10 +255,10 @@ class _ImportForm(QDialog):
             self._parsed_dataset = None
             self._set_failure(str(exc))
 
+        fn, args = self._parse_callable(source, filename)
         self._parse_job = self._jobs.submit(
-            _import_dataset(),
-            source,
-            filename,
+            fn,
+            *args,
             on_result=parsed,
             on_error=failed,
         )
@@ -315,6 +383,13 @@ class ImportDialog(_ImportForm):
         row.addWidget(QLabel("File:"))
         row.addWidget(self._path_edit, 1)
         row.addWidget(browse)
+        self._sheet_names: tuple[str, ...] = ()
+        self._sheet_label = QLabel("Sheet:")
+        self._sheet_box = QComboBox()
+        self._sheet_box.setObjectName("importSheetSelector")
+        self._sheet_box.currentTextChanged.connect(self._on_sheet_changed)
+        self._sheet_label.hide()
+        self._sheet_box.hide()
         pickers = QGridLayout()
         pickers.addWidget(QLabel("x column:"), 0, 0)
         pickers.addWidget(self._x_box, 0, 1)
@@ -322,6 +397,8 @@ class ImportDialog(_ImportForm):
         pickers.addWidget(self._y_box, 0, 3)
         pickers.addWidget(QLabel("weights:"), 1, 0)
         pickers.addWidget(self._weight_box, 1, 1)
+        pickers.addWidget(self._sheet_label, 2, 0)
+        pickers.addWidget(self._sheet_box, 2, 1, 1, 3)
         layout = QVBoxLayout(self)
         layout.addLayout(row)
         layout.addLayout(pickers)
@@ -339,7 +416,16 @@ class ImportDialog(_ImportForm):
         text = self._path_edit.text().strip()
         if not text:
             return (None, None, None)
-        return (text, Path(text).name, Path(text))
+        key = f"{text}\x1f{self.selected_sheet() or ''}"
+        return (key, Path(text).name, Path(text))
+
+    def _parse_callable(
+        self, source: Path | bytes, filename: str
+    ) -> tuple[Callable[..., ImportOutcome], tuple[Any, ...]]:
+        sheet = self.selected_sheet()
+        if isinstance(source, Path) and source.suffix.lower() == ".xlsx" and sheet is not None:
+            return import_xlsx_with_sheet, (source, filename, sheet)
+        return super()._parse_callable(source, filename)
 
     def _no_source_message(self) -> str:
         return "Choose a file to import."
@@ -353,7 +439,56 @@ class ImportDialog(_ImportForm):
 
     def _set_path(self, path: Path) -> None:
         self._path_edit.setText(str(path))
+        self._set_sheet_choices(self._read_sheet_names(path))
         self.rerun()
+
+    def _read_sheet_names(self, path: Path) -> tuple[str, ...]:
+        if path.suffix.lower() != ".xlsx":
+            return ()
+        try:
+            from curvestudio.data.importers import sheet_names
+
+            return sheet_names(path)
+        except Exception:  # a broken or unreadable workbook: the parse reports the error
+            return ()
+
+    def _set_sheet_choices(self, names: tuple[str, ...]) -> None:
+        self._sheet_names = names
+        self._sheet_box.blockSignals(True)
+        try:
+            self._sheet_box.clear()
+            for name in names:
+                self._sheet_box.addItem(name)
+            self._sheet_box.setCurrentIndex(0 if names else -1)
+        finally:
+            self._sheet_box.blockSignals(False)
+        show = len(names) > 1
+        self._sheet_label.setVisible(show)
+        self._sheet_box.setVisible(show)
+
+    def _on_sheet_changed(self, _name: str) -> None:
+        self.rerun()
+
+    def selected_sheet(self) -> str | None:
+        """The chosen sheet name (an xlsx file), or ``None`` for other files."""
+        text = self._sheet_box.currentText() if self._sheet_box.count() else ""
+        return text or None
+
+    def sheet_choices(self) -> list[str]:
+        return [self._sheet_box.itemText(index) for index in range(self._sheet_box.count())]
+
+    def sheet_selector_visible(self) -> bool:
+        return not self._sheet_box.isHidden()
+
+    def select_sheet(self, name: str) -> None:
+        """Choose a sheet by name and re-parse (the file's other sheets stay listed)."""
+        index = self._sheet_box.findText(name)
+        if index < 0:
+            raise ValueError(f"no sheet named {name!r}")
+        if self._sheet_box.currentIndex() == index:
+            self.rerun()
+        else:
+            self._sheet_box.setCurrentIndex(index)
 
     def column_choices(self) -> list[str]:
         return [self._x_box.itemText(i) for i in range(self._x_box.count())]

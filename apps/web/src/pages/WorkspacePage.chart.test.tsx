@@ -190,6 +190,8 @@ beforeEach(() => {
   pollCount = 0;
   // The workspace's fetch cache is module-level: a test must not meet another's data.
   clearWorkspaceCache();
+  // A pending job id survives remounts by design; each test starts with no pending job.
+  sessionStorage.clear();
   request = vi.spyOn(api, "request").mockImplementation(
     (async (path: string, options?: RequestInit) => {
       const target = String(path);

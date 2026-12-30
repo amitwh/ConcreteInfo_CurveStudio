@@ -113,6 +113,8 @@ describe("ErrorReportConsent", () => {
 
   it("while a stored session is still being restored, nothing is collected", () => {
     api.setTokens("a1", "r1");
+    // even a visitor who opted in earlier is held back until the account's choice is known
+    setErrorReportsEnabled(true);
     vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(() => {})));
     renderConsent();
     expect(errorReportsEnabled()).toBe(false);

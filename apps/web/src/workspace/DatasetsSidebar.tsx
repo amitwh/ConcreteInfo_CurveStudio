@@ -31,6 +31,7 @@ export interface DatasetsSidebarProps {
   selectedId: string | null;
   loading: boolean;
   loadError: unknown;
+  onRetryLoad: () => void;
   onSelect: (id: string) => void;
   onUploaded: (dataset: DatasetOut) => void;
   onDeleted: (id: string) => void;
@@ -77,6 +78,7 @@ export function DatasetsSidebar({
   selectedId,
   loading,
   loadError,
+  onRetryLoad,
   onSelect,
   onUploaded,
   onDeleted,
@@ -391,7 +393,14 @@ export function DatasetsSidebar({
       {uploadIssues !== null && <IssuesList issues={uploadIssues} />}
 
       {loading && <Loading label="Loading datasets…" />}
-      {loadError !== null && <ErrorBox error={loadError} />}
+      {loadError !== null && (
+        <>
+          <ErrorBox error={loadError} />
+          <button type="button" className="btn btn--small" onClick={onRetryLoad}>
+            Retry
+          </button>
+        </>
+      )}
       {deleteError !== null && <ErrorBox error={deleteError} />}
 
       {!loading && loadError === null && datasets.length === 0 && (

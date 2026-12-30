@@ -138,6 +138,27 @@ describe("FeedbackPanel", () => {
     await screen.findByRole("status");
   });
 
+  it("rejects an invalid contact address in the page, with the field marked invalid", async () => {
+    const user = await opened();
+    await user.type(messageBox(), "The export page is blank.");
+    await user.clear(emailField());
+    await user.type(emailField(), "writer@example");
+    await user.click(sendButton());
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toMatch(/valid email/i);
+    expect(emailField().getAttribute("aria-invalid")).toBe("true");
+    expect(emailField().getAttribute("aria-describedby")).toBe(`${emailField().id}-error`);
+    expect(document.getElementById(`${emailField().id}-error`)?.textContent).toBe(
+      "enter a valid email address",
+    );
+    expect(api.submitFeedback).not.toHaveBeenCalled();
+
+    await user.type(emailField(), ".test");
+    expect(emailField().getAttribute("aria-invalid")).toBe("false");
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
   it("shows the form busy while the message is on its way", async () => {
     let release!: (out: FeedbackReceivedOut) => void;
     vi.spyOn(api, "me").mockResolvedValue(ME);

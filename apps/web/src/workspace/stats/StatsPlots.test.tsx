@@ -4,6 +4,7 @@
  */
 
 import { fireEvent, render, screen } from "@testing-library/react";
+import { useState, type ReactElement } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type {
   BoxPlot,
@@ -199,5 +200,34 @@ describe("StatsPlots — a kind it cannot draw", () => {
 
     expect(screen.getByText(/cannot be drawn/)).toBeTruthy();
     expect(screen.queryByTestId("plot")).toBeNull();
+  });
+});
+
+describe("StatsPlots — keyboard tab navigation", () => {
+  it("roves tabindex and moves selection with arrow, Home and End keys", () => {
+    function Chooser(): ReactElement {
+      const [index, setIndex] = useState(0);
+      return <StatsPlots plots={FIXTURE_RESULT.plots.slice(0, 3)} index={index} onSelect={setIndex} />;
+    }
+    render(<Chooser />);
+    const tabs = screen.getAllByRole("tab");
+    expect(tabs[0]?.getAttribute("tabindex")).toBe("0");
+    expect(tabs[1]?.getAttribute("tabindex")).toBe("-1");
+
+    tabs[0]?.focus();
+    fireEvent.keyDown(tabs[0] as HTMLElement, { key: "ArrowRight" });
+    expect(document.activeElement).toBe(tabs[1]);
+    expect(tabs[1]?.getAttribute("aria-selected")).toBe("true");
+    expect(tabs[1]?.getAttribute("tabindex")).toBe("0");
+
+    fireEvent.keyDown(tabs[1] as HTMLElement, { key: "End" });
+    expect(document.activeElement).toBe(tabs[2]);
+    fireEvent.keyDown(tabs[2] as HTMLElement, { key: "ArrowRight" });
+    expect(document.activeElement).toBe(tabs[0]);
+    fireEvent.keyDown(tabs[0] as HTMLElement, { key: "ArrowLeft" });
+    expect(document.activeElement).toBe(tabs[2]);
+    fireEvent.keyDown(tabs[2] as HTMLElement, { key: "Home" });
+    expect(document.activeElement).toBe(tabs[0]);
+    expect(tabs[0]?.getAttribute("aria-selected")).toBe("true");
   });
 });

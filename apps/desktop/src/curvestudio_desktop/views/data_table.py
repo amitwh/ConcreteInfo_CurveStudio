@@ -8,6 +8,7 @@ release; this release shows the table read-only.
 """
 
 import math
+from collections import OrderedDict
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import (
@@ -29,6 +30,12 @@ if TYPE_CHECKING:
 _INCLUDED = "Included"
 _WEIGHT_HEADER = "Weight"
 _NO_WEIGHT = "—"
+_DISPLAY_CACHE_LIMIT = 4096
+"""Most cell-text strings kept per model: enough for the viewport and scroll pages.
+
+The model is created over datasets of up to a million rows; keeping one string per viewed
+cell grew without bound as the user scrolled. The LRU evicts the oldest entries instead.
+"""
 _HIGHLIGHT = QColor(255, 90, 90, 45)
 _HIGHLIGHT_BRUSH = QBrush(_HIGHLIGHT)  # one instance for every highlighted cell: QBrush is
 # implicitly shared and never mutated here, so a fresh one per paint was pure waste
@@ -82,7 +89,7 @@ class DatasetTableModel(QAbstractTableModel):
         self._weight_column = weight_column
         self._value_columns = (x_column, y_column, weight_column)
         self._row_issues = _row_issue_map(issues)
-        self._display_cache: dict[tuple[int, int], str] = {}
+        self._display_cache: OrderedDict[tuple[int, int], str] = OrderedDict()
 
     def resetInternalData(self) -> None:  # Qt name: the model's own data-reset path
         """Drop the caches on a data reset: the strings describe the previous data."""
@@ -145,14 +152,19 @@ class DatasetTableModel(QAbstractTableModel):
         """The cell's ``%.10g`` text, formatted once per cell — never per repaint.
 
         ``float`` + format cost on every paint showed when scrolling large datasets; the
-        string depends only on the cell's value, so it is cached until the next data reset
-        (the model is replaced, never edited, when the dataset changes).
+        string depends only on the cell's value, so it is cached (bounded LRU) until the
+        next data reset (the model is replaced, never edited, when the dataset changes).
         """
-        cached = self._display_cache.get((row, column))
-        if cached is None:
-            value = self._frame.iat[row, self._frame.columns.get_loc(self._value_columns[column])]
-            cached = _format_number(value)
-            self._display_cache[(row, column)] = cached
+        key = (row, column)
+        cached = self._display_cache.get(key)
+        if cached is not None:
+            self._display_cache.move_to_end(key)
+            return cached
+        value = self._frame.iat[row, self._frame.columns.get_loc(self._value_columns[column])]
+        cached = _format_number(value)
+        self._display_cache[key] = cached
+        if len(self._display_cache) > _DISPLAY_CACHE_LIMIT:
+            self._display_cache.popitem(last=False)
         return cached
 
     def tooltip_for_row(self, row: int) -> str:

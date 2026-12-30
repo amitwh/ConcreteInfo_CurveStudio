@@ -86,10 +86,11 @@ class SelectionController(QObject):
     def active_dataset(self) -> Dataset | None:
         if self._project is None or self._active_id is None:
             return None
-        for entry in self._project.datasets:
-            if entry.id == self._active_id:
-                return entry.dataset
-        return None
+        return self._dataset_of(self._active_id)
+
+    def dataset(self, dataset_id: str) -> Dataset | None:
+        """The dataset with ``dataset_id`` in the current project (``None`` when absent)."""
+        return self._dataset_of(dataset_id)
 
     def columns(self, dataset_id: str) -> tuple[str, str, str | None] | None:
         """Stored choice for ``dataset_id`` or the numeric-column default."""

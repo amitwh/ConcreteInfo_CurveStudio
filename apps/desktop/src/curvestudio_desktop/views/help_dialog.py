@@ -46,14 +46,21 @@ _INLINE = re.compile(
     r"|\[(?P<label>[^\]]+)\]\((?P<href>[^)]+)\)"
     r"|<(?P<auto>https?://[^>]+)>"
 )
-_BROWSER_CSS = """
-code { font-family: 'JetBrains Mono', monospace; }
-.figure { text-align: center; margin: 8px 0; }
-.figure img { border: 1px solid #999999; border-radius: 4px; }
-.figure .caption { color: #6e6c6c; font-size: 8.5pt; }
-table { border-collapse: collapse; }
-th, td { border: 1px solid #999999; padding: 4px 8px; }
-th { font-weight: 600; }
+
+
+def browser_css() -> str:
+    """The help browser's CSS, resolved from the active theme tokens (readable in dark mode)."""
+    from curvestudio_desktop.theme import current_tokens
+
+    muted = current_tokens()["muted"]
+    return f"""
+code {{ font-family: 'JetBrains Mono', monospace; }}
+.figure {{ text-align: center; margin: 8px 0; }}
+.figure img {{ border: 1px solid {muted}; border-radius: 4px; }}
+.figure .caption {{ color: {muted}; font-size: 8.5pt; }}
+table {{ border-collapse: collapse; }}
+th, td {{ border: 1px solid {muted}; padding: 4px 8px; }}
+th {{ font-weight: 600; }}
 """
 
 
@@ -295,7 +302,7 @@ class HelpDialog(QDialog):
         # relative image sources resolve against the packaged help folder
         help_root = resources.files("curvestudio_desktop") / "resources" / "help"
         self.browser.setSearchPaths([str(help_root)])
-        self.browser.document().setDefaultStyleSheet(_BROWSER_CSS)
+        self.browser.document().setDefaultStyleSheet(browser_css())
 
         splitter = QSplitter(Qt.Orientation.Horizontal)
         splitter.setObjectName("helpSplitter")
@@ -390,6 +397,7 @@ __all__ = [
     "TITLE",
     "HelpDialog",
     "HelpSection",
+    "browser_css",
     "help_markdown",
     "markdown_to_html",
     "parse_sections",

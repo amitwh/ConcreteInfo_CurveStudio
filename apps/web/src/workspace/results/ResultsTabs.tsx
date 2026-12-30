@@ -7,7 +7,15 @@
  * the fit's methods text on the clipboard as plain text, Markdown or LaTeX.
  */
 
-import { useCallback, useEffect, useId, useRef, useState, type ReactElement } from "react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type ReactElement,
+} from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "../../api/auth";
 import {
@@ -238,6 +246,7 @@ export function ResultsTabs({
   datasetName = null,
 }: ResultsTabsProps): ReactElement {
   const [tab, setTab] = useState<TabName>("Parameters");
+  const tabRefs = useRef(new Map<TabName, HTMLButtonElement>());
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
   const { user } = useAuth();
@@ -284,6 +293,33 @@ export function ResultsTabs({
   );
   const methodsOutcome = lastCopy !== null && lastCopy.fitId === fitId ? lastCopy.outcome : null;
 
+  // WAI-ARIA tabs: the selected tab is the only one in the tab order; arrow keys, Home
+  // and End move selection and focus together.
+  const onTabKeyDown = (event: ReactKeyboardEvent<HTMLButtonElement>, name: TabName): void => {
+    const current = TABS.indexOf(name);
+    let next: number;
+    switch (event.key) {
+      case "ArrowLeft":
+        next = (current - 1 + TABS.length) % TABS.length;
+        break;
+      case "ArrowRight":
+        next = (current + 1) % TABS.length;
+        break;
+      case "Home":
+        next = 0;
+        break;
+      case "End":
+        next = TABS.length - 1;
+        break;
+      default:
+        return;
+    }
+    event.preventDefault();
+    const target = TABS[next] as TabName;
+    setTab(target);
+    tabRefs.current.get(target)?.focus();
+  };
+
   async function copyMethods(style: MethodsStyle): Promise<void> {
     const say = (outcome: MethodsOutcome): void => setLastCopy({ fitId, outcome });
     say({ state: "working", style });
@@ -327,13 +363,19 @@ export function ResultsTabs({
         {TABS.map((name) => (
           <button
             key={name}
+            ref={(element) => {
+              if (element === null) tabRefs.current.delete(name);
+              else tabRefs.current.set(name, element);
+            }}
             type="button"
             role="tab"
             id={tabId(name, "tab")}
             aria-selected={tab === name}
             aria-controls={tabId(name, "panel")}
+            tabIndex={tab === name ? 0 : -1}
             className={tab === name ? "tab tab--active" : "tab"}
             onClick={() => setTab(name)}
+            onKeyDown={(event) => onTabKeyDown(event, name)}
           >
             {name}
           </button>

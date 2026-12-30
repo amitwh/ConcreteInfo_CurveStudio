@@ -10,7 +10,7 @@ to `apps/web/`. Section rendering itself is pinned by `HomePage.test.tsx`.
 |---|---|
 | "VALIDATED ON NIST STRD DATASETS" | `packages/core/src/curvestudio/testing/nist.py`; the harness runs in `tests/numerical/test_nist_linear.py`, `test_nist_nonlinear.py`, `test_nist_multistart.py`, `test_nist_report.py` |
 | "fits every applicable model to your data, ranks them on the evidence" | `packages/core/src/curvestudio/discovery/engine.py`, `candidates.py` (candidate enumeration), `ranking.py` (AICc/BIC order) |
-| "parameter uncertainty" | `packages/core/src/curvestudio/fitting/_uncertainty.py`; `statistics/bands.py`, `bootstrap.py`, `montecarlo.py` |
+| "parameter uncertainty" | `packages/core/src/curvestudio/fitting/_uncertainty.py`; `statistics/bands.py`, `statistics/validation.py` |
 | "residual diagnostics you can defend" | `packages/core/src/curvestudio/diagnostics/hypothesis_tests.py`, `residuals.py`, `report.py` |
 
 The hero eyebrow and sub-copy text are pinned verbatim (sub-copy prefix) by the

@@ -269,7 +269,11 @@ def test_the_autofit_cap_follows_the_resolved_plan(
         assert user is not None
         user.plan_override = "plus"
         db.commit()
-    refused = client.post(url, headers=headers, json=SMALL)
+    # Another dataset is a genuinely new run, so the plan's daily limit applies.
+    second_dataset = upload(client, headers, linear_csv()).json()
+    refused = client.post(
+        f"{API}/datasets/{second_dataset['id']}/autofit", headers=headers, json=SMALL
+    )
     assert refused.status_code == 429
     body = refused.json()
     assert body["error"] == "QUOTA_EXCEEDED"

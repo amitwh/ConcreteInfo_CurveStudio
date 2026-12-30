@@ -346,6 +346,17 @@ export function RankingTable({
 
   const onKeyDown = (event: KeyboardEvent<HTMLTableSectionElement>): void => {
     if (ordered.length === 0) return;
+    // Events bubble here from the row's own controls (the actions kebab, Copy, the menu
+    // items): Enter on those activates the control, never "open the selected row".
+    const target = event.target as HTMLElement | null;
+    if (
+      target !== null &&
+      target.closest(
+        "button, a[href], input, select, textarea, [contenteditable='true'], [role='menu'], [role='menuitem']",
+      ) !== null
+    ) {
+      return;
+    }
     const index = ordered.findIndex((row) => row.model_id === selectedId);
     if (event.key === "ArrowDown") {
       event.preventDefault();

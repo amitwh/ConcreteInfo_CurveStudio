@@ -31,9 +31,16 @@ export function StatsHistory({
   results,
   onSelect,
   onDelete,
-}: StatsHistoryProps): ReactElement | null {
+}: StatsHistoryProps): ReactElement {
   const [confirmId, setConfirmId] = useState<string | null>(null);
-  if (results.length === 0) return null;
+  if (results.length === 0) {
+    return (
+      <section aria-label="Statistics history">
+        <h2 className="panel-title">Stored results</h2>
+        <p className="state state--empty">No stored results yet — run a tool to keep one.</p>
+      </section>
+    );
+  }
   const ordered = [...results].sort(
     (left, right) => timeOf(right.created_at) - timeOf(left.created_at),
   );

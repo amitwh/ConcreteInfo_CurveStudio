@@ -87,11 +87,13 @@ let request: MockInstance;
 
 beforeEach(() => {
   request = vi.spyOn(api, "request");
+  window.sessionStorage.clear();
   vi.useFakeTimers();
 });
 
 afterEach(() => {
   vi.useRealTimers();
+  window.sessionStorage.clear();
 });
 
 describe("useAutofit — the auto-fit state machine", () => {
@@ -419,13 +421,150 @@ describe("useAutofit — the auto-fit state machine", () => {
   });
 });
 
+describe("useAutofit — resuming after a workspace remount", () => {
+  it("resumes a stored in-flight job instead of starting a new run", async () => {
+    request
+      .mockResolvedValueOnce([] as AutofitSummaryOut[]) // first mount: no stored runs
+      .mockResolvedValueOnce({ job_id: "job-1" }); // first mount: POST
+    const first = renderHook(() => useAutofit());
+    act(() => first.result.current.ensure("ds-1"));
+    await act(async () => void 0);
+    expect(first.result.current.stateFor("ds-1").phase).toBe("running");
+    first.unmount();
+    expect(window.sessionStorage.length).toBe(1);
+
+    // Remount: the pending job is reattached and polled, with no POST and no list re-read.
+    request
+      .mockResolvedValueOnce(job("running", { dataset_id: "ds-1", progress: progress() }))
+      .mockResolvedValueOnce(job("succeeded", { result_id: "af-1", result_ref: "af-1" }));
+    request.mockResolvedValueOnce(autofitOut());
+    const second = renderHook(() => useAutofit());
+    act(() => second.result.current.ensure("ds-1"));
+    await act(async () => vi.advanceTimersByTimeAsync(300));
+    expect(request.mock.calls[request.mock.calls.length - 1]?.[0]).toBe("/jobs/job-1");
+    expect(
+      request.mock.calls.filter((call) => call[0] === "/datasets/ds-1/autofit"),
+    ).toHaveLength(1); // only the first mount's POST
+    expect(
+      request.mock.calls.filter((call) => call[0] === "/datasets/ds-1/autofits"),
+    ).toHaveLength(1); // only the first mount's list read
+    await act(async () => vi.advanceTimersByTimeAsync(600));
+    expect(second.result.current.stateFor("ds-1").phase).toBe("ready");
+    expect(second.result.current.stateFor("ds-1").stored?.id).toBe("af-1");
+    expect(window.sessionStorage.length).toBe(0);
+  });
+
+  it("never polls a stored job that belongs to a different dataset", async () => {
+    request
+      .mockResolvedValueOnce([] as AutofitSummaryOut[])
+      .mockResolvedValueOnce({ job_id: "job-1" });
+    const first = renderHook(() => useAutofit());
+    act(() => first.result.current.ensure("ds-1"));
+    await act(async () => void 0);
+    first.unmount();
+
+    request
+      .mockResolvedValueOnce(job("running", { dataset_id: "ds-2" }))
+      .mockResolvedValueOnce([
+        { id: "af-1", dataset_id: "ds-1", created_at: "2026-11-17T09:00:00Z", best_model_id: "exp_decay", n_candidates: 9, rank_by: "best_overall" },
+      ] as AutofitSummaryOut[])
+      .mockResolvedValueOnce(autofitOut());
+    const second = renderHook(() => useAutofit());
+    act(() => second.result.current.ensure("ds-1"));
+    await act(async () => vi.advanceTimersByTimeAsync(300));
+    await act(async () => void 0);
+    const state = second.result.current.stateFor("ds-1");
+    expect(state.phase).toBe("ready");
+    expect(state.stored?.id).toBe("af-1");
+    const posts = request.mock.calls.filter((call) => call[0] === "/datasets/ds-1/autofit");
+    expect(posts).toHaveLength(1); // only the first mount's POST
+  });
+});
+
+describe("Auto-fit option validation", () => {
+  it("rejects out-of-range and unparseable values with a message", async () => {
+    const { buildAutofitRequest, DEFAULT_AUTOFIT_OPTIONS } = await import("./useAutofit");
+    const bad: Array<Record<string, unknown>> = [
+      { maxParameters: "11" },
+      { maxParameters: "0" },
+      { maxParameters: "abc" },
+      { maxParameters: "1.5" },
+      { seed: "-1" },
+      { seed: "abc" },
+      { seed: String(2 ** 53) },
+      { nStarts: 9 },
+      { nStarts: 0 },
+      { nStarts: Number.NaN },
+      { cvFolds: 1 },
+      { cvFolds: 11 },
+      { cvFolds: Number.NaN },
+    ];
+    for (const overrides of bad) {
+      const result = buildAutofitRequest(
+        { ...DEFAULT_AUTOFIT_OPTIONS, ...overrides },
+        "best_overall",
+      );
+      expect(result, JSON.stringify(overrides)).toHaveProperty("errors");
+    }
+  });
+
+  it("builds the body from valid options and omits blank fields", async () => {
+    const { buildAutofitRequest, DEFAULT_AUTOFIT_OPTIONS } = await import("./useAutofit");
+    expect(buildAutofitRequest(DEFAULT_AUTOFIT_OPTIONS, "best_overall")).toEqual({
+      body: { rank_by: "best_overall" },
+    });
+    expect(
+      buildAutofitRequest(
+        {
+          families: ["Exponential"],
+          exhaustive: true,
+          maxParameters: " 6 ",
+          nStarts: 5,
+          cvFolds: 10,
+          seed: " 42 ",
+        },
+        "rmse",
+      ),
+    ).toEqual({
+      body: {
+        rank_by: "rmse",
+        families: ["Exponential"],
+        exhaustive: true,
+        max_parameters: 6,
+        n_starts: 5,
+        cv_folds: 10,
+        seed: 42,
+      },
+    });
+  });
+
+  it("refuses to POST invalid options and surfaces the validation message", async () => {
+    const { result } = renderHook(() => useAutofit());
+    act(() =>
+      result.current.run("ds-1", {
+        families: [],
+        exhaustive: false,
+        maxParameters: "11",
+        nStarts: 8,
+        cvFolds: 5,
+        seed: "",
+      }),
+    );
+    await act(async () => void 0);
+    expect(request).not.toHaveBeenCalled();
+    const state = result.current.stateFor("ds-1");
+    expect(state.phase).toBe("error");
+    expect(state.error).toMatch(/max parameters/i);
+  });
+});
+
 describe("the defaults match the engine", () => {
   it("omits every option left at the engine's own default", async () => {
     const { buildAutofitRequest, DEFAULT_AUTOFIT_OPTIONS } = await import("./useAutofit");
     // AutoFitConfig()'s defaults: n_starts 8, cv_folds 5, everything else unset.
     expect(DEFAULT_AUTOFIT_OPTIONS.nStarts).toBe(8);
     expect(buildAutofitRequest(DEFAULT_AUTOFIT_OPTIONS, "best_overall")).toEqual({
-      rank_by: "best_overall",
+      body: { rank_by: "best_overall" },
     });
   });
 });

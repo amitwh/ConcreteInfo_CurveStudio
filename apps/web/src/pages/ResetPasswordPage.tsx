@@ -2,10 +2,12 @@
  * /reset-password?token=… — set a new password from the emailed link.
  *
  * The token names the account; the server enforces the weakness check, while this page
- * mirrors the length floor (10–128) and the confirmation field.
+ * mirrors the length floor (10–128) and the confirmation field. The token is read once
+ * and stripped from the address bar and history, so it does not remain in a reload or a
+ * shared history entry (including while an error is shown).
  */
 
-import { useState, type ReactElement, type SubmitEvent } from "react";
+import { useEffect, useState, type ReactElement, type SubmitEvent } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { api, ApiError } from "../api/client";
 import { AppFooter } from "../components/AppFooter";
@@ -13,14 +15,32 @@ import { errorText } from "../components/States";
 
 const INVALID_LINK = "this reset link is invalid or has expired";
 
+/** Remove `name` from the address bar and current history entry without a navigation. */
+function stripQueryParam(name: string): void {
+  const url = new URL(window.location.href);
+  if (!url.searchParams.has(name)) return;
+  url.searchParams.delete(name);
+  window.history.replaceState(
+    window.history.state,
+    "",
+    `${url.pathname}${url.search}${url.hash}`,
+  );
+}
+
 export function ResetPasswordPage(): ReactElement {
   const [params] = useSearchParams();
-  const token = params.get("token");
+  // Captured once: the address bar loses the token immediately below, but the form still
+  // needs it for its one submit.
+  const [token] = useState(() => params.get("token"));
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    stripQueryParam("token");
+  }, []);
 
   const onSubmit = async (event: SubmitEvent<HTMLFormElement>): Promise<void> => {
     event.preventDefault();

@@ -43,6 +43,21 @@ const models: ModelInfo[] = [
     is_family: false,
   },
   {
+    id: "power_law",
+    name: "Power law",
+    category: "Power",
+    equation: "y = c * x**d",
+    latex: "",
+    parameters: [
+      { name: "c", description: "scale", unit: "", lower: null, upper: null },
+      { name: "d", description: "exponent", unit: "", lower: 0, upper: 5 },
+    ],
+    variables: ["x"],
+    references: [],
+    assumptions: "x > 0",
+    is_family: false,
+  },
+  {
     // The API catalogue appends its own polynomial family entry next to the
     // registered models — the picker must not offer it twice.
     id: "polynomial",
@@ -243,6 +258,47 @@ describe("bounds and initial values follow the selection (no stale carry-over)",
     view.rerender(<FitPanel {...props({ ...dataset("w"), id: "ds-2", name: "other.csv" })} />);
     expect((screen.getByLabelText("Initial a") as HTMLInputElement).value).toBe("");
     expect((screen.getByLabelText("Lower bound b") as HTMLInputElement).value).toBe("0");
+  });
+
+  it("drops the previous model's bounds and initials when switching to another model", async () => {
+    const onFit = renderPanel();
+    const user = userEvent.setup();
+    await user.selectOptions(screen.getByLabelText("Model"), "exp_decay");
+    await user.type(screen.getByLabelText("Initial a"), "5");
+    await user.type(screen.getByLabelText("Lower bound b"), "1");
+
+    await user.selectOptions(screen.getByLabelText("Model"), "power_law");
+    expect(screen.queryByLabelText("Initial a")).toBeNull();
+    expect((screen.getByLabelText("Lower bound d") as HTMLInputElement).value).toBe("0");
+    expect((screen.getByLabelText("Upper bound d") as HTMLInputElement).value).toBe("5");
+
+    await user.click(screen.getByRole("button", { name: "Fit" }));
+    await waitFor(() => expect(onFit).toHaveBeenCalledTimes(1));
+    expect(onFit).toHaveBeenCalledWith({
+      model: { kind: "registered", id: "power_law" },
+      bounds: { d: [0, 5] },
+    });
+  });
+
+  it("drops stale inputs when a custom model's parameter list loses a name", async () => {
+    const onFit = renderPanel();
+    const user = userEvent.setup();
+    await user.selectOptions(screen.getByLabelText("Model"), "__custom__");
+    await user.type(screen.getByLabelText("Equation"), "a * x + b + c");
+    await user.type(screen.getByLabelText("Parameter names"), "a, b");
+    await user.type(screen.getByLabelText("Initial a"), "2");
+    await user.type(screen.getByLabelText("Lower bound a"), "1");
+
+    const names = screen.getByLabelText("Parameter names");
+    await user.clear(names);
+    await user.type(names, "b, c");
+    expect(screen.queryByLabelText("Initial a")).toBeNull();
+
+    await user.click(screen.getByRole("button", { name: "Fit" }));
+    await waitFor(() => expect(onFit).toHaveBeenCalledTimes(1));
+    expect(onFit).toHaveBeenCalledWith({
+      model: { kind: "custom", equation: "a * x + b + c", parameters: ["b", "c"], variable: "x" },
+    });
   });
 
   it("lists Polynomial once even though the API catalogue also has a polynomial family", () => {

@@ -27,7 +27,7 @@ from curvestudio.discovery import (
     partial_ranking,
     plan_run,
 )
-from curvestudio.tools import CrossValidation, cross_validate
+from curvestudio.tools import CrossValidation, FitAudit, audit_fit, cross_validate
 from curvestudio.workflow import FitBundle, FitSpec, bundle_for_candidate, fit_dataset
 
 LIVE_RANK_INTERVAL_SECONDS = 0.25
@@ -129,6 +129,20 @@ def open_candidate_job(xy: XY, result: AutoFitResult, candidate_id: str) -> FitB
     return bundle_for_candidate(xy, result, candidate_id)
 
 
+def audit_fit_job(
+    bundle: FitBundle,
+    spec: FitSpec | None,
+    ranking: AutoFitResult | None,
+    cv: CrossValidation | None,
+) -> FitAudit:
+    """Audit one fit for its Fit audit tab, off the GUI thread.
+
+    ``audit_fit`` raises ``ToolError`` for what it cannot read (a bundle with no
+    observations); it reaches the caller as that exception.
+    """
+    return audit_fit(bundle, spec=spec, ranking=ranking, cv=cv)
+
+
 def cross_validate_job(
     bundle: FitBundle, spec: FitSpec, folds: int | Literal["loo"]
 ) -> CrossValidation:
@@ -169,6 +183,7 @@ def check_spec_job(spec: FitSpec, weighted: bool) -> None:
 __all__ = [
     "AutoFitLive",
     "LiveSink",
+    "audit_fit_job",
     "check_spec_job",
     "cross_validate_job",
     "fit_job",

@@ -10,6 +10,7 @@ import os
 import platform
 import re
 import shutil
+import stat
 import sys
 import threading
 import time
@@ -221,6 +222,18 @@ def test_app_data_dir_is_qts_app_data_folder_created_on_demand() -> None:
     finally:
         QStandardPaths.setTestModeEnabled(False)
         shutil.rmtree(expected, ignore_errors=True)
+
+
+def test_the_crash_log_is_created_and_kept_at_mode_0600(crash: Crash, log_dir: Path) -> None:
+    """The traceback carries paths and usernames: only the owning user may read it."""
+    crash("private traceback")
+    path = log_dir / CRASH_LOG_NAME
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+
+    # an older version created the file with default permissions: appending tightens it
+    path.chmod(0o644)
+    crash("second private traceback")
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
 
 
 # -- the dialog ----------------------------------------------------------------------------------

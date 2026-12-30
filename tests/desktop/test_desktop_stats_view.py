@@ -219,6 +219,57 @@ def test_run_is_disabled_while_a_job_runs(qtbot, selection) -> None:
     assert view.run_button.isEnabled()
 
 
+class _CancellableHandle:
+    """A job handle whose cancel() records the request."""
+
+    def __init__(self) -> None:
+        self.cancelled = False
+
+    def cancel(self) -> None:
+        self.cancelled = True
+
+
+class CancellableRunner(PausedRunner):
+    """A paused runner whose submitted job returns a cancellable handle."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.handle = _CancellableHandle()
+
+    def submit(self, fn: object, *args: object, **kwargs: object) -> object:
+        super().submit(fn, *args, **kwargs)
+        return self.handle
+
+
+def test_cancel_button_cancels_the_job_and_resets_the_form(qtbot, selection) -> None:
+    runner = CancellableRunner()
+    view = StatsView(selection, jobs=runner)  # type: ignore[arg-type]
+    view.fill_tools()
+    qtbot.addWidget(view)
+    assert view.cancel_button.isHidden() is True
+    assert view.select_tool("descriptives")
+    view.run_button.click()
+    assert view.cancel_button.isHidden() is False
+    assert not view.run_button.isEnabled()
+    assert view.cancel_button.toolTip()
+
+    view.cancel_button.click()
+    assert runner.handle.cancelled is True
+    assert view.cancel_button.isHidden() is True
+    assert view.run_button.isEnabled()
+    assert view.status_label.text() == "Cancelled."
+    assert view.result_view.result() is None
+
+    # a stale outcome/settle from the cancelled job is ignored, and a new run may start
+    runner.on_result(make_result())
+    runner.on_settled()
+    assert view.result_view.result() is None
+    assert view.run_button.isEnabled()
+    view.run_button.click()
+    assert len(runner.calls) == 2
+    assert not view.run_button.isEnabled()
+
+
 def test_a_submitted_run_calls_run_selected_with_the_choices_exactly(
     view, selection, monkeypatch
 ) -> None:

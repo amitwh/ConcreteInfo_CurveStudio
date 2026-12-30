@@ -44,11 +44,10 @@ class EmptyStartView(QWidget):
         title = QLabel("Get started")
         title.setObjectName("emptyStartTitle")
         title.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        title.setStyleSheet("font-size: 13pt; font-weight: 600;")
         intro = QLabel("Open a project or import data to see it plotted here.")
+        intro.setObjectName("emptyStartIntro")
         intro.setAlignment(Qt.AlignmentFlag.AlignCenter)
         intro.setWordWrap(True)
-        intro.setStyleSheet("color: rgba(128, 128, 128, 200);")
 
         # The buttons carry the design's wording; what they trigger is the window's
         # existing action, so the handler and the shortcut can never drift apart.
@@ -70,8 +69,8 @@ class EmptyStartView(QWidget):
             buttons.addWidget(button)
 
         self._recent_title = QLabel("Recent projects")
+        self._recent_title.setObjectName("emptyStartRecentTitle")
         self._recent_title.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self._recent_title.setStyleSheet("color: rgba(128, 128, 128, 200);")
         self._recent = QListWidget()
         self._recent.setObjectName("emptyRecentList")
         self._recent.setMaximumHeight(140)

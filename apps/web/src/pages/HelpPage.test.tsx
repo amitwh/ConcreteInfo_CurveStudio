@@ -182,6 +182,34 @@ describe("HelpPage", () => {
     });
   });
 
+  it("scrolls instantly when reduced motion is requested", () => {
+    const scrollIntoView = vi.fn();
+    Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
+      configurable: true,
+      writable: true,
+      value: scrollIntoView,
+    });
+    const original = window.matchMedia;
+    window.matchMedia = ((query: string) => ({
+      matches: query.includes("prefers-reduced-motion"),
+      media: query,
+      onchange: null,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      addListener: () => {},
+      removeListener: () => {},
+      dispatchEvent: () => false,
+    })) as typeof window.matchMedia;
+    try {
+      atAddress("/help#fit-audit-and-methods-text", () => {
+        renderHelp();
+      });
+    } finally {
+      window.matchMedia = original;
+    }
+    expect(scrollIntoView).toHaveBeenCalledWith({ behavior: "auto", block: "start" });
+  });
+
   // The timeout headroom: typing re-renders the whole twenty-six-section page per
   // keystroke, and on a CPU-starved runner (parallel suites on the same box) that
   // synchronous work stretches ~15× in wall clock — this test has measured 4.2 s

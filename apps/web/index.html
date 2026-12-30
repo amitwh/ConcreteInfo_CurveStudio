@@ -13,7 +13,7 @@
       content="Auto-fit ranks every applicable model with AICc, confidence bands and residual diagnostics. Free and open source, desktop and web."
     />
     <meta property="og:type" content="website" />
-    <meta property="og:url" content="https://curvestudio.concreteinfo.cloud/" />
+    <meta property="og:url" content="https://curvestudio.concreteinfo.online/" />
     <meta property="og:site_name" content="CurveStudio" />
     <meta name="color-scheme" content="light dark" />
     <meta name="theme-color" media="(prefers-color-scheme: light)" content="#e5461f" />
@@ -28,6 +28,20 @@
     <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <title>CurveStudio: curve fitting and statistics for research</title>
+    <script>
+      // Apply the stored or system theme before first paint, so a dark page never flashes
+      // light while the React bundle downloads. ThemeProvider keeps this in step afterwards.
+      (function () {
+        try {
+          var stored = localStorage.getItem("curvestudio.theme");
+          var dark =
+            typeof window.matchMedia === "function" &&
+            window.matchMedia("(prefers-color-scheme: dark)").matches;
+          document.documentElement.dataset.theme =
+            stored === "light" || stored === "dark" ? stored : dark ? "dark" : "light";
+        } catch (_error) {}
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

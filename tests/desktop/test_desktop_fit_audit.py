@@ -28,6 +28,7 @@ from curvestudio.tools import (
     cross_validate,
 )
 from curvestudio.workflow import CustomRef, FitBundle, FitSpec, PolynomialRef, fit_dataset
+from curvestudio_desktop.jobs import JobRunner
 from curvestudio_desktop.theme import LIGHT_TOKENS
 from curvestudio_desktop.views.details_dialog import DetailsDialog
 from curvestudio_desktop.views.fit_audit_view import AuditBlockView, en_in_digits
@@ -96,6 +97,7 @@ def exact() -> FitBundle:
 
 
 def make_tabs(qtbot, **kwargs) -> ResultsTabs:
+    kwargs.setdefault("jobs", JobRunner(sync=True))
     tabs = ResultsTabs(**kwargs)
     qtbot.addWidget(tabs)
     tabs.show()
@@ -156,12 +158,25 @@ class PendingCrossValidation:
         self.deliver, self.refuse, self.settle = on_result, on_error, on_settled
 
 
+class PendingAuditRunner:
+    """Stands in for a job runner: keeps every submitted audit's callbacks for the test."""
+
+    def __init__(self) -> None:
+        self.calls: list[dict[str, object]] = []
+
+    def submit(self, fn: object, *args: object, **kwargs: object) -> object:
+        del fn
+        self.calls.append({"args": args, "kwargs": kwargs})
+        return object()
+
+
 def fit_quadratic(window, qtbot, write_file) -> None:
     """Import the 40 points into ``window`` (Manual mode) and run the default quadratic fit."""
     window.analysis.set_mode("manual")
     assert window.import_file(write_file("quad.csv", QUADRATIC_CSV))
     window.analysis_panel.manual_view.run_fit()
     qtbot.waitUntil(lambda: window.details_dialog.bundle() is not None, timeout=30000)
+    qtbot.waitUntil(lambda: window.details_dialog.results._audit.audit() is not None, timeout=30000)
 
 
 # -- the tab ---------------------------------------------------------------------------------
@@ -683,6 +698,7 @@ def test_a_fit_restored_from_a_saved_project_shows_its_audit(
     assert restored.result.parameters == shown.result.parameters
 
     view = dialog.results._audit
+    qtbot.waitUntil(lambda: view.audit() is not None, timeout=30000)
     assert view.audit() == audit_fit(restored, spec=spec)
     assert view.overall_badge.property("state") == "ok"
     assert view.summary_label.text() == view.audit().summary
@@ -715,6 +731,8 @@ def test_the_window_runs_the_cross_validation_as_a_background_job(
     qtbot.waitUntil(lambda: view.cross_validation() is not None, timeout=30000)
     cv = view.cross_validation()
     assert cv is not None and cv.folds == 10 and cv.status == "ok"
+    expected_audit = audit_fit(bundle, spec=spec, cv=cv)
+    qtbot.waitUntil(lambda: view.audit() == expected_audit, timeout=30000)
     expected = check_of(audit_fit(bundle, spec=spec, cv=cv), "cross_validation")
     shown = block(view, "cross_validation")
     assert shown.state == STATE[expected.verdict.value]
@@ -786,6 +804,7 @@ def test_an_autofit_rows_audit_is_given_the_run_and_a_manual_fits_is_not(
     bundle, spec = dialog.bundle(), dialog.spec()
     assert bundle is not None and spec is not None
     view = dialog.results._audit
+    qtbot.waitUntil(lambda: view.audit() is not None, timeout=60000)
     # the run the row was opened from is what the simpler-model check compares against
     assert view.audit() == audit_fit(bundle, spec=spec, ranking=run)
     assert block(view, "simpler_model").state != "not_applicable"
@@ -802,3 +821,45 @@ def test_an_autofit_rows_audit_is_given_the_run_and_a_manual_fits_is_not(
         "not_applicable",
         "no Auto-fit ranking for this dataset",
     )
+
+
+def test_the_audit_is_computed_in_a_background_job(qtbot, monkeypatch, clean) -> None:
+    """show_bundle() returns before the audit finishes: the GUI thread is never blocked."""
+    from curvestudio_desktop.controllers import analysis_jobs
+    from curvestudio_desktop.jobs import JobRunner
+
+    real = analysis_jobs.audit_fit_job
+    started, release = threading.Event(), threading.Event()
+
+    def gated(bundle, spec, ranking, cv):
+        started.set()
+        release.wait(timeout=5)
+        return real(bundle, spec, ranking, cv)
+
+    monkeypatch.setattr(analysis_jobs, "audit_fit_job", gated)
+    tabs = make_tabs(qtbot, jobs=JobRunner())
+    tabs.show_bundle(clean, QUADRATIC, None)
+    assert started.wait(timeout=5)
+    assert tabs._audit.audit() is None  # still computing on the worker, the tab returned
+    release.set()
+    qtbot.waitUntil(lambda: tabs._audit.audit() == audit_fit(clean, spec=QUADRATIC), timeout=5000)
+
+
+def test_a_late_audit_result_for_a_previous_fit_is_dropped(qtbot, clean, unconverged) -> None:
+    runner = PendingAuditRunner()
+    tabs = make_tabs(qtbot, jobs=runner)
+    view = tabs._audit
+
+    tabs.show_bundle(clean, QUADRATIC, None)
+    first = runner.calls[-1]["kwargs"]["on_result"]
+    tabs.show_bundle(unconverged, UNIDENTIFIABLE, None)
+    second = runner.calls[-1]["kwargs"]["on_result"]
+    assert callable(first) and callable(second)
+
+    first(audit_fit(clean, spec=QUADRATIC))  # the fit that was shown before: stale
+    assert view.audit() is None
+    second(audit_fit(unconverged, spec=UNIDENTIFIABLE))
+    assert view.audit() == audit_fit(unconverged, spec=UNIDENTIFIABLE)
+
+    first(audit_fit(clean, spec=QUADRATIC))  # even later: still not this fit's audit
+    assert view.audit() == audit_fit(unconverged, spec=UNIDENTIFIABLE)

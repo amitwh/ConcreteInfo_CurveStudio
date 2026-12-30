@@ -50,10 +50,14 @@ vi.mock("./admin/SystemPage", () => ({ SystemPage: () => <h2>System</h2> }));
 vi.mock("./admin/PlansPage", () => ({ PlansPage: () => <h2>Plans</h2> }));
 
 beforeEach(() => {
+  sessionStorage.clear();
   authState.user = { id: "u1", email: "analyst@example.test", name: "", role: "member" };
 });
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  sessionStorage.clear();
+});
 
 /** Reports the URL the router settled on. */
 function LocationProbe(): React.ReactElement {
@@ -131,9 +135,29 @@ describe("App shell", () => {
   it("shows the workspace tabs and starts a second workspace", async () => {
     const user = userEvent.setup();
     renderApp();
-    expect(await screen.findByRole("tablist", { name: "Workspaces" })).toBeTruthy();
+    expect(await screen.findByRole("list", { name: "Workspaces" })).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "New workspace" }));
     expect(screen.getAllByRole("button", { name: /^Workspace \d$/ })).toHaveLength(2);
+  });
+
+  it("returns a signed-in visitor to a safe ?next target", async () => {
+    renderApp("/?next=%2Fprofile");
+    expect(await screen.findByRole("dialog", { name: "Your profile" })).toBeTruthy();
+    expect(screen.getByTestId("location").textContent).toBe("/profile");
+  });
+
+  it("returns a signed-in visitor to the session's protected target after the sign-in form", async () => {
+    sessionStorage.setItem("curvestudio.returnTo", "/profile");
+    renderApp("/");
+    expect(await screen.findByRole("dialog", { name: "Your profile" })).toBeTruthy();
+    expect(screen.getByTestId("location").textContent).toBe("/profile");
+    expect(sessionStorage.getItem("curvestudio.returnTo")).toBeNull();
+  });
+
+  it("ignores an unsafe ?next target", async () => {
+    renderApp("/?next=https%3A%2F%2Fevil.example%2Fsteal");
+    expect(await screen.findByTestId("workspace")).toBeTruthy();
+    expect(screen.getByTestId("location").textContent).toBe("/");
   });
 });
 
@@ -144,7 +168,7 @@ describe("App shell — the admin console", () => {
     expect(await screen.findByRole("heading", { level: 1, name: "Admin console" })).toBeTruthy();
     expect(screen.getByRole("heading", { level: 2, name: "Overview" })).toBeTruthy();
     expect(screen.queryByTestId("workspace")).toBeNull();
-    expect(screen.queryByRole("tablist", { name: "Workspaces" })).toBeNull();
+    expect(screen.queryByRole("list", { name: "Workspaces" })).toBeNull();
     expect(screen.getByTestId("location").textContent).toBe("/admin");
   });
 

@@ -88,12 +88,17 @@ describe("AppNav", () => {
     expect(about.getAttribute("href")).toBe("/about");
     expect(help.getAttribute("aria-current")).toBe("page");
     expect(workspace.getAttribute("aria-current")).toBeNull();
+    // The labels are icon-only on narrow screens, so each link names itself explicitly.
+    expect(workspace.getAttribute("aria-label")).toBe("Workspace");
+    expect(help.getAttribute("aria-label")).toBe("Help");
+    expect(feedback.getAttribute("aria-label")).toBe("Feedback");
+    expect(about.getAttribute("aria-label")).toBe("About");
   });
 
   it("lists the workspaces and activates one on click", async () => {
     const user = userEvent.setup();
     const { onSelectWorkspace } = renderNav();
-    expect(screen.getByRole("tablist", { name: "Workspaces" })).toBeTruthy();
+    expect(screen.getByRole("list", { name: "Workspaces" })).toBeTruthy();
     const active = screen.getByRole("button", { name: "Cube tests" });
     expect(active.getAttribute("aria-current")).toBe("true");
     await user.click(screen.getByRole("button", { name: "Mix trial" }));

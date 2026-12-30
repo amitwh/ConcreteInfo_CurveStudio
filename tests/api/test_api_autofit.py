@@ -10,11 +10,12 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+import api_job_workers
 import pytest
 from alembic import command
 from api_test_helpers import linear_csv, make_settings, signup, upload
 from fastapi.testclient import TestClient
-from sqlalchemy import inspect, select
+from sqlalchemy import func, inspect, select
 
 from curvestudio.discovery import (
     AutoFitConfig,
@@ -30,7 +31,7 @@ from curvestudio.workflow import FitBundle, FitSpec, bundle_for_candidate, predi
 from curvestudio_api.app import create_app
 from curvestudio_api.export_openapi import generate
 from curvestudio_api.migrations import _config, upgrade_to_head
-from curvestudio_api.orm import Autofit, Dataset, Fit
+from curvestudio_api.orm import AuditLog, Autofit, Dataset, Fit, Job
 from curvestudio_api.settings import Settings
 from curvestudio_api.storage import decode_payload
 from curvestudio_api.workflow_errors import autofit_api_error
@@ -480,6 +481,107 @@ def test_a_custom_equation_takes_part_and_can_be_opened(shared_client: TestClien
 # -- quotas, isolation -----------------------------------------------------------------------------
 
 
+def test_a_second_submit_while_a_run_is_active_returns_the_same_job_and_counts_once(
+    client_factory: Callable[..., TestClient], settings_factory: Callable[..., Settings]
+) -> None:
+    """A duplicate submit is idempotent: same job id, one job row and one quota/audit record."""
+    client = client_factory(
+        settings_factory(quota_max_autofits_per_day=2),
+        autofit_worker=api_job_workers.sleeping_autofit_worker,
+    )
+    headers = signup(client)
+    dataset = upload(client, headers, linear_csv()).json()
+    url = f"{API}/datasets/{dataset['id']}/autofit"
+
+    first = client.post(url, headers=headers, json=SMALL)
+    assert first.status_code == 202, first.text
+    job_id = first.json()["job_id"]
+    second = client.post(url, headers=headers, json=SMALL)
+    assert second.status_code == 202, second.text
+    assert second.json() == {"job_id": job_id}
+
+    ctx = client.app.state.ctx  # type: ignore[attr-defined]
+    with ctx.session_factory() as db:
+        jobs = db.scalars(
+            select(Job).where(Job.dataset_id == uuid.UUID(dataset["id"]), Job.kind == "autofit")
+        ).all()
+        assert [str(job.id) for job in jobs] == [job_id]
+        assert (
+            db.scalar(
+                select(func.count())
+                .select_from(AuditLog)
+                .where(AuditLog.action == "autofit.submit")
+            )
+            == 1
+        )
+    usage = client.get(f"{API}/me", headers=headers).json()["usage"]
+    assert usage["autofits_today"] == 1
+    # Stop the never-ending worker so the test leaves no job behind.
+    assert (
+        client.post(f"{API}/jobs/{job_id}/cancel", headers=headers).json()["status"] == "cancelled"
+    )
+
+
+def test_a_finished_run_lets_the_next_submit_start_a_new_run(
+    client_factory: Callable[..., TestClient], settings_factory: Callable[..., Settings]
+) -> None:
+    """Duplicate submits share the active run; once it finishes, a new submit is a new run."""
+    client = client_factory(
+        settings_factory(quota_max_autofits_per_day=2, autofit_workers=1),
+        autofit_worker=api_job_workers.slow_autofit_worker,
+    )
+    headers = signup(client)
+    dataset = upload(client, headers, linear_csv(30)).json()
+    url = f"{API}/datasets/{dataset['id']}/autofit"
+
+    first = client.post(url, headers=headers, json=SMALL)
+    assert first.status_code == 202, first.text
+    first_id = first.json()["job_id"]
+    # While the first run is still sleeping in its worker, a duplicate returns it.
+    duplicate = client.post(url, headers=headers, json=SMALL)
+    assert duplicate.status_code == 202, duplicate.text
+    assert duplicate.json()["job_id"] == first_id
+    assert wait_for(client, headers, first_id)["status"] == "succeeded"
+
+    ctx = client.app.state.ctx  # type: ignore[attr-defined]
+    with ctx.session_factory() as db:
+        dataset_uuid = uuid.UUID(dataset["id"])
+        assert len(db.scalars(select(Autofit).where(Autofit.dataset_id == dataset_uuid)).all()) == 1
+        assert (
+            db.scalar(
+                select(func.count())
+                .select_from(AuditLog)
+                .where(AuditLog.action == "autofit.submit")
+            )
+            == 1
+        )
+    assert client.get(f"{API}/me", headers=headers).json()["usage"]["autofits_today"] == 1
+
+    again = client.post(url, headers=headers, json=SMALL)
+    assert again.status_code == 202, again.text
+    again_id = again.json()["job_id"]
+    assert again_id != first_id
+    assert wait_for(client, headers, again_id)["status"] == "succeeded"
+    with ctx.session_factory() as db:
+        assert (
+            len(
+                db.scalars(
+                    select(Autofit).where(Autofit.dataset_id == uuid.UUID(dataset["id"]))
+                ).all()
+            )
+            == 2
+        )
+        assert (
+            db.scalar(
+                select(func.count())
+                .select_from(AuditLog)
+                .where(AuditLog.action == "autofit.submit")
+            )
+            == 2
+        )
+    assert client.get(f"{API}/me", headers=headers).json()["usage"]["autofits_today"] == 2
+
+
 def test_the_daily_autofit_quota_is_enforced(
     client_factory: Callable[..., TestClient], settings_factory: Callable[..., Settings]
 ) -> None:
@@ -489,7 +591,11 @@ def test_the_daily_autofit_quota_is_enforced(
     url = f"{API}/datasets/{dataset['id']}/autofit"
     first = client.post(url, headers=headers, json=SMALL)
     assert first.status_code == 202
-    second = client.post(url, headers=headers, json=SMALL)
+    # A different dataset is a genuinely new run: the day's one run is already spent.
+    second_dataset = upload(client, headers, linear_csv()).json()
+    second = client.post(
+        f"{API}/datasets/{second_dataset['id']}/autofit", headers=headers, json=SMALL
+    )
     assert second.status_code == 429
     body = second.json()
     assert body["error"] == "QUOTA_EXCEEDED"

@@ -19,30 +19,41 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 const RESEND_NOTE = "if an unverified account exists, a new verification email has been sent.";
 
+interface FieldErrors {
+  name?: string;
+  email?: string;
+  password?: string;
+}
+
 export function RegisterPage(): ReactElement {
   const { register } = useAuth();
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const [error, setError] = useState<string | null>(null);
   const [sentTo, setSentTo] = useState<string | null>(null);
   const [resendNote, setResendNote] = useState<string | null>(null);
   const [resendError, setResendError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
+  const clearField = (field: keyof FieldErrors): void => {
+    setFieldErrors((current) => (current[field] === undefined ? current : { ...current, [field]: undefined }));
+  };
+
   const onSubmit = async (event: SubmitEvent<HTMLFormElement>): Promise<void> => {
     event.preventDefault();
     setError(null);
-    if (!EMAIL_RE.test(email)) {
-      setError("enter a valid email address");
-      return;
-    }
-    if (password.length < 10 || password.length > 128) {
-      setError("the password must be between 10 and 128 characters");
-      return;
-    }
-    if (name.length > 100) {
-      setError("the name must be at most 100 characters");
+    const errors: FieldErrors = {
+      name: name.length > 100 ? "the name must be at most 100 characters" : undefined,
+      email: EMAIL_RE.test(email) ? undefined : "enter a valid email address",
+      password:
+        password.length < 10 || password.length > 128
+          ? "the password must be between 10 and 128 characters"
+          : undefined,
+    };
+    setFieldErrors(errors);
+    if (errors.name !== undefined || errors.email !== undefined || errors.password !== undefined) {
       return;
     }
     setBusy(true);
@@ -127,8 +138,18 @@ export function RegisterPage(): ReactElement {
             autoComplete="name"
             maxLength={100}
             value={name}
-            onChange={(e) => setName(e.target.value)}
+            aria-invalid={fieldErrors.name !== undefined}
+            aria-describedby={fieldErrors.name !== undefined ? "register-name-error" : undefined}
+            onChange={(e) => {
+              setName(e.target.value);
+              clearField("name");
+            }}
           />
+          {fieldErrors.name !== undefined && (
+            <p id="register-name-error" className="alert alert--error" role="alert">
+              {fieldErrors.name}
+            </p>
+          )}
         </div>
         <div className="field">
           <label htmlFor="register-email">Email</label>
@@ -138,9 +159,19 @@ export function RegisterPage(): ReactElement {
             type="email"
             autoComplete="email"
             value={email}
-            onChange={(e) => setEmail(e.target.value)}
+            aria-invalid={fieldErrors.email !== undefined}
+            aria-describedby={fieldErrors.email !== undefined ? "register-email-error" : undefined}
+            onChange={(e) => {
+              setEmail(e.target.value);
+              clearField("email");
+            }}
             required
           />
+          {fieldErrors.email !== undefined && (
+            <p id="register-email-error" className="alert alert--error" role="alert">
+              {fieldErrors.email}
+            </p>
+          )}
         </div>
         <div className="field">
           <label htmlFor="register-password">Password (10–128 characters)</label>
@@ -150,9 +181,21 @@ export function RegisterPage(): ReactElement {
             type="password"
             autoComplete="new-password"
             value={password}
-            onChange={(e) => setPassword(e.target.value)}
+            aria-invalid={fieldErrors.password !== undefined}
+            aria-describedby={
+              fieldErrors.password !== undefined ? "register-password-error" : undefined
+            }
+            onChange={(e) => {
+              setPassword(e.target.value);
+              clearField("password");
+            }}
             required
           />
+          {fieldErrors.password !== undefined && (
+            <p id="register-password-error" className="alert alert--error" role="alert">
+              {fieldErrors.password}
+            </p>
+          )}
         </div>
         <button type="submit" className="btn btn--primary" disabled={busy}>
           {busy ? "Creating…" : "Create account"}

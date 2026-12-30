@@ -7,6 +7,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { useState, type ReactElement } from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { ModelInfo } from "../../api/client";
@@ -102,5 +103,55 @@ describe("AutofitOptions", () => {
     expect(families).toContain("max-height:");
     expect(families).toContain("overflow-y: auto");
     expect(ruleBody(".autofit-options")).toContain("display: flex");
+  });
+
+  it("shows a validation message for invalid option values", () => {
+    render(
+      <AutofitOptions
+        models={MODELS}
+        options={{
+          ...DEFAULT_AUTOFIT_OPTIONS,
+          maxParameters: "11",
+          nStarts: 9,
+          cvFolds: 1,
+          seed: "-1",
+        }}
+        onChange={vi.fn()}
+      />,
+    );
+    const alert = screen.getByRole("alert");
+    expect(alert.textContent).toMatch(/max parameters/i);
+    expect(alert.textContent).toMatch(/multistarts/i);
+    expect(alert.textContent).toMatch(/cv folds/i);
+    expect(alert.textContent).toMatch(/seed/i);
+  });
+
+  it("surfaces a field's error as the user types an invalid value and clears it when fixed", () => {
+    function Harness(): ReactElement {
+      const [options, setOptions] = useState(DEFAULT_AUTOFIT_OPTIONS);
+      return <AutofitOptions models={MODELS} options={options} onChange={setOptions} />;
+    }
+    render(<Harness />);
+    expect(screen.queryByRole("alert")).toBeNull();
+
+    fireEvent.change(screen.getByLabelText(/Max parameters/), { target: { value: "11" } });
+    expect(screen.getByRole("alert").textContent).toMatch(/max parameters/i);
+    fireEvent.change(screen.getByLabelText(/Max parameters/), { target: { value: "6" } });
+    expect(screen.queryByRole("alert")).toBeNull();
+
+    fireEvent.change(screen.getByLabelText(/Multistarts/), { target: { value: "9" } });
+    expect(screen.getByRole("alert").textContent).toMatch(/multistarts/i);
+    fireEvent.change(screen.getByLabelText(/Multistarts/), { target: { value: "8" } });
+    expect(screen.queryByRole("alert")).toBeNull();
+
+    fireEvent.change(screen.getByLabelText(/CV folds/), { target: { value: "1" } });
+    expect(screen.getByRole("alert").textContent).toMatch(/cv folds/i);
+    fireEvent.change(screen.getByLabelText(/CV folds/), { target: { value: "2" } });
+    expect(screen.queryByRole("alert")).toBeNull();
+
+    fireEvent.change(screen.getByLabelText("Seed"), { target: { value: "-1" } });
+    expect(screen.getByRole("alert").textContent).toMatch(/seed/i);
+    fireEvent.change(screen.getByLabelText("Seed"), { target: { value: "0" } });
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 });

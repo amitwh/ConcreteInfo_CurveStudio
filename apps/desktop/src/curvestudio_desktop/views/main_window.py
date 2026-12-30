@@ -16,6 +16,9 @@ from PySide6.QtGui import (
     QActionGroup,
     QCloseEvent,
     QDesktopServices,
+    QDragEnterEvent,
+    QDragMoveEvent,
+    QDropEvent,
     QKeySequence,
     QShowEvent,
 )
@@ -52,8 +55,10 @@ from curvestudio_desktop.theme import (
     Preference,
     Scheme,
     apply_theme,
+    font_scale_preference,
     set_theme_preference,
     theme_preference,
+    theme_signals,
 )
 from curvestudio_desktop.views.analysis_panel import AnalysisPanel
 from curvestudio_desktop.views.data_table import DatasetTableModel, DataTableDock
@@ -105,6 +110,9 @@ _EXPANDED_PREFIX = "main_window/expanded/"
 _SHOW_TOP3_KEY = "view/showTop3"
 _COLLAPSED_EXTENT = 40
 _UNBOUNDED = 16777215  # QWIDGETSIZE_MAX
+_PROJECT_SUFFIX = ".cstudio"
+_DATA_SUFFIXES = frozenset({".csv", ".tsv", ".txt", ".json", ".xlsx"})
+"""What a file dropped on the window is: a project, or a data file for the import flow."""
 #: Where each panel belongs. View → Panels re-homes a panel here, so a panel that was
 #: floated, closed or docked into a neighbour's slot always comes back to its own place.
 _DOCK_HOME: dict[str, Qt.DockWidgetArea] = {
@@ -183,6 +191,7 @@ class MainWindow(QMainWindow):
         self.setWindowIcon(app_icon())
         self.setMinimumSize(*MINIMUM_SIZE)
         self.setObjectName("mainWindow")
+        self.setAcceptDrops(True)
 
         self.analysis = AnalysisController(
             controller, self.selection, settings=self._settings, parent=self
@@ -337,7 +346,7 @@ class MainWindow(QMainWindow):
         self.action_save_as = self._action(
             "Save &as…", QKeySequence(QKeySequence.StandardKey.SaveAs), "Save to a new file"
         )
-        self.action_save_as.triggered.connect(lambda: self.controller.save_as())
+        self.action_save_as.triggered.connect(lambda: self._save_as_async())
 
         self.action_import = self._action(
             "&Import data…", QKeySequence("Ctrl+I"), "Import a data file"
@@ -358,6 +367,12 @@ class MainWindow(QMainWindow):
             "&Undo", QKeySequence(QKeySequence.StandardKey.Undo), "Undo the last change"
         )
         self.action_undo.triggered.connect(lambda: self.controller.undo())
+
+        self.action_redo = self._action(
+            "&Redo", QKeySequence("Ctrl+Shift+Z"), "Redo the last undone change"
+        )
+        self.action_redo.setShortcuts([QKeySequence("Ctrl+Shift+Z"), QKeySequence("Ctrl+Y")])
+        self.action_redo.triggered.connect(lambda: self.controller.redo())
 
         self.action_preferences = self._action(
             "Preferences…", QKeySequence("Ctrl+,"), "Report byline and theme"
@@ -508,6 +523,7 @@ class MainWindow(QMainWindow):
 
         edit_menu = bar.addMenu("&Edit")
         edit_menu.addAction(self.action_undo)
+        edit_menu.addAction(self.action_redo)
         edit_menu.addSeparator()
         edit_menu.addAction(self.action_preferences)
 
@@ -629,6 +645,19 @@ class MainWindow(QMainWindow):
         toolbar.addSeparator()
         toolbar.addAction(self.action_reset_view)
         toolbar.addAction(self.action_export_plot)
+        self._apply_action_accessibility()
+
+    def _apply_action_accessibility(self) -> None:
+        """Announce every icon-only toolbar control to screen readers."""
+        for action in self._toolbar.actions():
+            if action.isSeparator():
+                continue
+            button = self._toolbar.widgetForAction(action)
+            if not isinstance(button, QToolButton):
+                continue
+            label = action.text().replace("&", "").rstrip("…").strip() or action.toolTip()
+            button.setAccessibleName(label)
+            button.setAccessibleDescription(action.toolTip() or label)
 
     def _apply_icons(self) -> None:
         """(Re-)render every icon and shortcut tooltip for the current theme."""
@@ -641,13 +670,18 @@ class MainWindow(QMainWindow):
             action.setIcon(icon(self._panel_icon_names[name]))
         for bar in self._title_bars.values():
             bar.refresh_icons()
+        self._apply_action_accessibility()
 
     def apply_theme_preference(self, preference: Preference, *, persist: bool = True) -> None:
         """Switch the light/dark/system theme immediately and remember the choice."""
         app = QApplication.instance()
         resolved: Scheme = "light"
         if app is not None:
-            resolved = apply_theme(cast("QApplication", app), preference=preference)
+            resolved = apply_theme(
+                cast("QApplication", app),
+                preference=preference,
+                font_scale=font_scale_preference(self._settings),
+            )
         if persist:
             set_theme_preference(preference, self._settings)
         self._theme_preference = preference
@@ -706,6 +740,8 @@ class MainWindow(QMainWindow):
             button.setObjectName(f"footerLink-{icon_name}")
             button.setIcon(icon(icon_name))
             button.setToolTip(tooltip + " — opens in your browser")
+            button.setAccessibleName(tooltip)
+            button.setAccessibleDescription(tooltip + " — opens in your browser")
             button.setCursor(Qt.CursorShape.PointingHandCursor)
             button.setAutoRaise(True)
             button.clicked.connect(
@@ -803,6 +839,9 @@ class MainWindow(QMainWindow):
         controller.status_message.connect(self.statusBar().showMessage)
         controller.recent_files_changed.connect(self._refresh_recent_menu)
         controller.undo_available_changed.connect(self.action_undo.setEnabled)
+        controller.redo_available_changed.connect(self.action_redo.setEnabled)
+        self.action_undo.setEnabled(controller.can_undo)
+        self.action_redo.setEnabled(controller.can_redo)
         self.project_dock.tree.on_dataset_selected(self._on_tree_selection)
         self.project_dock.tree.on_dataset_menu(self._show_dataset_menu)
         self.project_dock.tree.on_analysis_selected(self._on_tree_analysis)
@@ -830,13 +869,61 @@ class MainWindow(QMainWindow):
         panel.summary.openDetailsRequested.connect(self.open_details)
         panel.summary.exportRequested.connect(self.export_results)
         self.details_dialog.exportRequested.connect(self.export_results)
+        theme_signals().schemeChanged.connect(self._on_theme_scheme_changed)
         self._refresh_recent_menu()
+
+    def _on_theme_scheme_changed(self, scheme: str) -> None:
+        """A live system-theme change repainted the palette: refresh icons and the plot."""
+        self._apply_icons()
+        self.plot_view.apply_scheme(scheme)
 
     # -- imports -----------------------------------------------------------------------------
 
     def import_file(self, path: Path) -> bool:
-        """Programmatic import (selftest, drag-drop later, tests): file into project."""
+        """Programmatic import (selftest, drag-drop, tests): file into project."""
         return self.controller.import_dataset_file(path)
+
+    @staticmethod
+    def _drop_paths(mime: object) -> list[Path]:
+        """The local files a drop event carries (empty for text, URLs or remote URIs)."""
+        from PySide6.QtCore import QMimeData
+
+        if not isinstance(mime, QMimeData) or not mime.hasUrls():
+            return []
+        return [Path(url.toLocalFile()) for url in mime.urls() if url.isLocalFile()]
+
+    def _accepted_drop_paths(self, event: object) -> list[Path]:
+        mime = event.mimeData() if hasattr(event, "mimeData") else None
+        return [
+            path
+            for path in self._drop_paths(mime)
+            if path.suffix.lower() in _DATA_SUFFIXES or path.suffix.lower() == _PROJECT_SUFFIX
+        ]
+
+    def dragEnterEvent(self, event: QDragEnterEvent) -> None:
+        if self._accepted_drop_paths(event):
+            event.acceptProposedAction()
+        else:
+            event.ignore()
+
+    def dragMoveEvent(self, event: QDragMoveEvent) -> None:
+        if self._accepted_drop_paths(event):
+            event.acceptProposedAction()
+        else:
+            event.ignore()
+
+    def dropEvent(self, event: QDropEvent) -> None:
+        """A dropped project opens as a project; a dropped data file goes to import."""
+        paths = self._accepted_drop_paths(event)
+        if not paths:
+            event.ignore()
+            return
+        for path in paths:
+            if path.suffix.lower() == _PROJECT_SUFFIX:
+                self._open_recent(path)
+            else:
+                self.import_file(path)
+        event.acceptProposedAction()
 
     def open_import_dialog(self) -> None:
         dialog = ImportDialog(parent=self, jobs=self.jobs)
@@ -978,7 +1065,7 @@ class MainWindow(QMainWindow):
         else:
             self.analysis.showing_stored_autofit(dataset_id, None)
             panel.autofit_view.clear()
-        if not self._suppress_autostart:
+        if not self._suppress_autostart and not self.controller.replaying_history:
             self.analysis.maybe_autostart(dataset_id)
         self._refresh_export_actions()
 

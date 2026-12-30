@@ -305,7 +305,9 @@ export function StatsReport({
         <Text style={styles.title}>{report.title}</Text>
         <Text style={styles.subtitle}>
           {report.datasetName !== null ? `${report.datasetName} · ` : ""}
-          {`${report.tool} · Confidence level ${report.level}`}
+          {report.level !== null
+            ? `${report.tool} · Confidence level ${report.level}`
+            : report.tool}
         </Text>
         <Text style={styles.generated}>
           {`Generated ${report.generatedAt} IST · CurveStudio v${report.version}`}

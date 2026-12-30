@@ -1,5 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState, type ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { SpreadsheetPaste } from "./SpreadsheetPaste";
 
@@ -66,5 +67,37 @@ describe("SpreadsheetPaste", () => {
     onClose.mockClear();
     await user.click(screen.getByRole("button", { name: "Cancel" }));
     expect(onClose).toHaveBeenCalled();
+  });
+
+  it("traps Tab inside the dialog and restores focus on close", async () => {
+    function Host(): ReactElement {
+      const [open, setOpen] = useState(false);
+      return (
+        <>
+          <button type="button" onClick={() => setOpen(true)}>
+            Open paste
+          </button>
+          {open && <SpreadsheetPaste onImport={() => {}} onClose={() => setOpen(false)} />}
+        </>
+      );
+    }
+    const user = userEvent.setup();
+    render(<Host />);
+    const opener = screen.getByRole("button", { name: "Open paste" });
+    await user.click(opener);
+
+    // Focus starts on the first grid cell; the close and cancel controls bound the trap.
+    expect(document.activeElement).toBe(screen.getByLabelText("A1"));
+    const close = screen.getByRole("button", { name: "Close" });
+    const cancel = screen.getByRole("button", { name: "Cancel" });
+    close.focus();
+    await user.tab({ shift: true });
+    expect(document.activeElement).toBe(cancel);
+    await user.tab();
+    expect(document.activeElement).toBe(close);
+
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.activeElement).toBe(opener);
   });
 });

@@ -7,7 +7,20 @@
 
 import { useMemo, type ReactElement } from "react";
 import type { ModelInfo } from "../../api/client";
-import { DEFAULT_AUTOFIT_OPTIONS, type AutoFitOptions } from "./useAutofit";
+import {
+  autofitOptionErrors,
+  DEFAULT_AUTOFIT_OPTIONS,
+  type AutoFitOptions,
+} from "./useAutofit";
+
+/** A numeric field may be empty while the user edits it; NaN renders as blank. */
+function numberInputValue(value: number): number | string {
+  return Number.isFinite(value) ? value : "";
+}
+
+function parseNumberInput(raw: string): number {
+  return raw.trim() === "" ? Number.NaN : Number(raw);
+}
 
 export interface AutofitOptionsProps {
   models: ModelInfo[];
@@ -26,6 +39,7 @@ export function AutofitOptions({
     () => [...new Set(models.map((model) => model.category))].sort((a, b) => a.localeCompare(b)),
     [models],
   );
+  const errors = useMemo(() => autofitOptionErrors(options), [options]);
 
   const toggleFamily = (category: string, checked: boolean): void => {
     const families = new Set(options.families);
@@ -90,10 +104,10 @@ export function AutofitOptions({
             type="number"
             min={1}
             max={8}
-            value={options.nStarts}
+            value={numberInputValue(options.nStarts)}
             disabled={disabled}
             aria-label="Multistarts per model"
-            onChange={(e) => onChange({ ...options, nStarts: Number(e.target.value) || 1 })}
+            onChange={(e) => onChange({ ...options, nStarts: parseNumberInput(e.target.value) })}
           />
         </label>
         <label className="field">
@@ -102,10 +116,10 @@ export function AutofitOptions({
             type="number"
             min={2}
             max={10}
-            value={options.cvFolds}
+            value={numberInputValue(options.cvFolds)}
             disabled={disabled}
             aria-label="Cross-validation folds"
-            onChange={(e) => onChange({ ...options, cvFolds: Number(e.target.value) || 2 })}
+            onChange={(e) => onChange({ ...options, cvFolds: parseNumberInput(e.target.value) })}
           />
         </label>
         <label className="field">
@@ -121,6 +135,13 @@ export function AutofitOptions({
           />
         </label>
       </div>
+      {errors.length > 0 && (
+        <ul className="alert alert--error autofit-options__errors" role="alert">
+          {errors.map((error) => (
+            <li key={error}>{error}</li>
+          ))}
+        </ul>
+      )}
       <p className="hint">The same seed fits the same numbers, so the ranking is reproducible.</p>
     </div>
   );

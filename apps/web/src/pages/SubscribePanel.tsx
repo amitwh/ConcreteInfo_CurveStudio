@@ -27,6 +27,16 @@ const MANAGING = new Set(["active", "pending"]);
 /** The statuses a subscription ends in; the panel then says so and offers Subscribe again. */
 const ENDED = new Set(["cancelled", "completed", "expired"]);
 
+/** Only an absolute https link may be opened as Razorpay's hosted checkout. */
+function httpsCheckoutUrl(raw: string): string | null {
+  try {
+    const url = new URL(raw);
+    return url.protocol === "https:" ? url.toString() : null;
+  } catch {
+    return null;
+  }
+}
+
 export function SubscribePanel(): ReactElement {
   const statusQuery = useQuery({ queryKey: BILLING_KEY, queryFn: () => api.getBillingStatus() });
 
@@ -89,6 +99,7 @@ function Panel({
 
   const [busy, setBusy] = useState(false);
   const [subscribeError, setSubscribeError] = useState<unknown>(null);
+  const [checkoutUrl, setCheckoutUrl] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const [cancelError, setCancelError] = useState<string | null>(null);
@@ -102,13 +113,35 @@ function Panel({
     subscribeInflight.current = true;
     setBusy(true);
     setSubscribeError(null);
+    setCheckoutUrl(null);
+    // Open the tab synchronously inside the click: popup blockers only allow window.open
+    // during a user gesture, not after the API request returns.
+    const tab = window.open("", "_blank");
+    if (tab !== null) tab.opener = null;
     api
       .subscribe()
       .then((out) => {
-        window.open(out.checkout_url, "_blank", "noopener,noreferrer");
-        setAwaiting(true);
+        const url = httpsCheckoutUrl(out.checkout_url);
+        if (url === null) {
+          tab?.close();
+          setAwaiting(false);
+          setSubscribeError("the checkout address from the server is not a secure https link");
+          return;
+        }
+        if (tab !== null && !tab.closed) {
+          tab.location.href = url;
+          tab.focus();
+          setAwaiting(true);
+        } else {
+          // A blocked popup leaves the checkout reachable through a direct link instead.
+          setCheckoutUrl(url);
+          setAwaiting(true);
+        }
       })
-      .catch((error: unknown) => setSubscribeError(error))
+      .catch((error: unknown) => {
+        tab?.close();
+        setSubscribeError(error);
+      })
       .finally(() => {
         subscribeInflight.current = false;
         setBusy(false);
@@ -182,8 +215,20 @@ function Panel({
             )}
             {status.open && awaiting && (
               <p className="alert alert--warning profile-verify" role="status">
-                Complete the payment in the Razorpay window. The plan starts here only once
-                Razorpay confirms it.
+                {checkoutUrl === null ? (
+                  <>
+                    Complete the payment in the Razorpay window. The plan starts here only
+                    once Razorpay confirms it.
+                  </>
+                ) : (
+                  <>
+                    Your browser blocked the Razorpay window.{" "}
+                    <a href={checkoutUrl} target="_blank" rel="noopener noreferrer">
+                      Open the checkout
+                    </a>{" "}
+                    to pay; the plan starts here only once Razorpay confirms it.
+                  </>
+                )}
                 <button
                   type="button"
                   className="btn btn--small"

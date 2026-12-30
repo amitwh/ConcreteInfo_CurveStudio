@@ -85,10 +85,33 @@ describe("RegisterPage", () => {
     renderRegister();
     const user = userEvent.setup();
     await user.type(screen.getByLabelText("Email"), "a@b.co");
-    await user.type(screen.getByLabelText("Password (10–128 characters)"), "short");
+    const password = screen.getByLabelText("Password (10–128 characters)");
+    await user.type(password, "short");
     await user.click(screen.getByRole("button", { name: "Create account" }));
     expect((await screen.findByRole("alert")).textContent).toMatch(/10 and 128/);
+    expect(password.getAttribute("aria-invalid")).toBe("true");
+    expect(password.getAttribute("aria-describedby")).toBe("register-password-error");
+    expect(document.getElementById("register-password-error")?.textContent).toMatch(/10 and 128/);
     expect(register).not.toHaveBeenCalled();
+  });
+
+  it("links an invalid email error to the email field and clears it when edited", async () => {
+    const register = vi.spyOn(api, "register").mockResolvedValue(USER);
+    renderRegister();
+    const user = userEvent.setup();
+    const email = screen.getByLabelText("Email");
+    await user.type(email, "not-an-email");
+    await user.type(screen.getByLabelText("Password (10–128 characters)"), "longenoughpass");
+    await user.click(screen.getByRole("button", { name: "Create account" }));
+
+    expect((await screen.findByRole("alert")).textContent).toMatch(/valid email/i);
+    expect(email.getAttribute("aria-invalid")).toBe("true");
+    expect(email.getAttribute("aria-describedby")).toBe("register-email-error");
+    expect(register).not.toHaveBeenCalled();
+
+    await user.type(email, "x");
+    expect(email.getAttribute("aria-invalid")).toBe("false");
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("keeps the form usable after a server error", async () => {

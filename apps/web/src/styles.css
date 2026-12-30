@@ -3331,11 +3331,6 @@ html[data-theme="dark"] .about-logo {
     font-size: 16px;
   }
 
-  .btn,
-  .modal__header .btn {
-    min-height: 2.25rem;
-  }
-
   .ws-tab__close {
     opacity: 1;
   }
@@ -4156,5 +4151,21 @@ html[data-theme="dark"] .about-logo {
 
   .stats-start {
     margin: 1.5rem auto;
+  }
+}
+
+/* Touch screens get 44 px controls without changing the density of mouse layouts. */
+@media (pointer: coarse) {
+  .btn,
+  .modal__header .btn {
+    min-height: 44px;
+  }
+}
+
+/* Reduced motion: loading and running indicators stay legible without animation. */
+@media (prefers-reduced-motion: reduce) {
+  .spinner,
+  .job-status__dot--running {
+    animation: none;
   }
 }

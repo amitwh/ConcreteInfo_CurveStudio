@@ -136,3 +136,48 @@ def test_a_run_from_the_statistics_page_is_kept_in_the_project(
     assert stored.id == analysis_store.safe_analysis_id("stat-", dataset_id, "descriptives")
     assert stored.config == {"tool": "descriptives", "values": "y"}
     assert analysis_store.stat_from_analysis(stored) == _result()
+
+
+@pytest.mark.parametrize(
+    "config",
+    [{"values": "y"}, {"tool": None}, {"tool": 42}, {"tool": ""}],
+    ids=["missing", "null", "number", "empty"],
+)
+def test_a_malformed_stat_config_loads_and_refreshes_with_a_fallback_label(
+    make_window, qtbot, write_file, tmp_path, config
+) -> None:
+    """A hand-edited archive keeps loading: the tree labels the row, never crashes."""
+    import pandas as pd
+
+    from curvestudio.data import Dataset
+    from curvestudio.project import Project, ProjectDataset, load_project, save_project
+
+    frame = pd.DataFrame({"x": [1.0, 2.0, 3.0], "y": [2.0, 4.0, 6.0]})
+    dataset = Dataset("stats", frame)
+    result = _result().model_dump(mode="json")
+    malformed = Analysis.model_construct(
+        id="stat-ds-descriptives",
+        dataset_id="ds",
+        kind="stat",
+        config=config,
+        result=result,
+        note="",
+        created_at=None,
+    )
+    project = Project(
+        name="Malformed",
+        created_at="2026-11-17T10:00:00+05:30",
+        datasets=(ProjectDataset(id="ds", name="stats", dataset=dataset),),
+        analyses=(malformed,),
+    )
+    target = tmp_path / "malformed.cstudio"
+    save_project(project, target)
+    loaded = load_project(target)
+    assert loaded.analyses[0].config == config
+
+    window = make_window()
+    qtbot.addWidget(window)
+    window.project_tree.refresh(loaded, "ds")
+    item = window.project_tree.dataset_items()[0]
+    assert item.childCount() == 1
+    assert item.child(0).text(0) == "Statistics"

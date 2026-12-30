@@ -29,7 +29,11 @@ async function rememberShell(cache, response) {
   await Promise.allSettled(urls.map((url) => cache.add(url)));
 }
 
+/** A worker installing over an active one is an update; a first install has none. */
+let isUpdate = false;
+
 self.addEventListener("install", (event) => {
+  isUpdate = self.registration.active !== null;
   event.waitUntil(
     caches
       .open(CACHE)
@@ -52,7 +56,9 @@ self.addEventListener("activate", (event) => {
     caches
       .keys()
       .then((keys) => Promise.all(keys.filter((key) => key !== CACHE).map((key) => caches.delete(key))))
-      .then(() => self.clients.claim()),
+      // Only an update claims open pages: claiming on the first install would swap the
+      // page's controller and make a tab reload while it is being used.
+      .then(() => (isUpdate ? self.clients.claim() : undefined)),
   );
 });
 

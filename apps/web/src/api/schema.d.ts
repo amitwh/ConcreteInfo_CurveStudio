@@ -736,6 +736,11 @@ export interface paths {
          *     ``GET /jobs/{id}`` (progress and the best rows so far); the finished run is an
          *     ``/autofits/{id}``. A request the engine refuses (too few points, unknown family, an
          *     unusable custom equation) is a 422 whose ``detail.code`` names the reason.
+         *
+         *     Only one run per dataset is active at a time: a submission while one is queued or
+         *     running returns that run's job id (still 202, same body) and does not start a second
+         *     job or spend the daily allowance again. Once the run has finished, submitting starts a
+         *     new run as usual.
          */
         post: operations["create_autofit_api_v1_datasets__dataset_id__autofit_post"];
         delete?: never;
@@ -3936,6 +3941,12 @@ export interface components {
          *     residuals have no variance. ``acf_bound`` is ``1.96/sqrt(n)``. ``flagged_high_leverage``
          *     (``h > 2k/n``) and ``flagged_high_influence`` (Cook's ``> 4/n``) index the active arrays;
          *     leverage-one points are in both.
+         *
+         *     ``status`` is ``"not_applicable"`` for an exact fit (the same criterion as
+         *     :func:`run_diagnostics`): the residuals are rounding noise, so the influence series are
+         *     all ``None``, ``acf`` is empty and ``flagged_high_influence`` is empty, and ``note``
+         *     says why.  On such a fit the per-point raw series and leverage still describe the
+         *     fitted model.
          */
         ResidualSet: {
             /** Acf */
@@ -3960,6 +3971,8 @@ export interface components {
             leverage: number[];
             /** Leverage Threshold */
             leverage_threshold: number;
+            /** Note */
+            note: string | null;
             /** Qq Ordered */
             qq_ordered: number[];
             /** Qq Theoretical */
@@ -3970,6 +3983,11 @@ export interface components {
             scale_location: (number | null)[];
             /** Standardized */
             standardized: (number | null)[];
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ok" | "not_applicable";
             /** Studentized External */
             studentized_external: (number | null)[];
             /** Weighted Residuals */
@@ -4310,10 +4328,10 @@ export interface components {
          *
          *     ``interpretation`` is one to three plain sentences for a person; ``methods_fragment`` is
          *     one a methods paragraph can carry as it stands. ``level`` is the confidence level the
-         *     intervals were built at. ``excluded`` lists the rows the tool left out and why: a tool
-         *     gives it what :func:`list_excluded` returns, at most :data:`MAX_LISTED_EXCLUDED` rows,
-         *     and ``excluded_unlisted`` counts the rest. No tool subclasses this: a result is built from
-         *     its blocks and nothing else.
+         *     intervals were built at, or ``None`` for a tool that builds no interval. ``excluded``
+         *     lists the rows the tool left out and why: a tool gives it what :func:`list_excluded`
+         *     returns, at most :data:`MAX_LISTED_EXCLUDED` rows, and ``excluded_unlisted`` counts the
+         *     rest. No tool subclasses this: a result is built from its blocks and nothing else.
          */
         ToolResult: {
             /**
@@ -4340,7 +4358,7 @@ export interface components {
             /** Interpretation */
             interpretation: string;
             /** Level */
-            level: number;
+            level?: number | null;
             /** Methods Fragment */
             methods_fragment: string;
             /**

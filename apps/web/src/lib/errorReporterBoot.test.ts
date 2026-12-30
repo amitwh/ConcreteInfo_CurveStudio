@@ -12,6 +12,8 @@ const source = (path: string): string => readFileSync(resolve(SRC, path), "utf-8
 let beacon: Mock<(url: string | URL, data?: BodyInit | null) => boolean>;
 
 beforeEach(() => {
+  // Reporting is opt-in; the crash here is one the visitor consented to.
+  localStorage.setItem("curvestudio.errorReports", "on");
   beacon = vi.fn(() => true);
   Object.defineProperty(navigator, "sendBeacon", { configurable: true, value: beacon });
 });

@@ -18,11 +18,34 @@ import {
 import { WorkspacePage } from "./WorkspacePage";
 
 // jsdom cannot host a real Plotly graph; this test is about the workspace's UI state.
+const plotMocks = vi.hoisted(() => ({
+  exportPlotPngDataUrl: vi.fn(async (_root: HTMLElement | null) => "data:image/png;base64,AAAA"),
+  exportStatsPdf: vi.fn(async (..._args: unknown[]) => {}),
+}));
+
 vi.mock("../components/PlotChart", () => ({
-  PlotChart: () => <div data-testid="plot" />,
+  PlotChart: ({
+    outerRef,
+    ariaLabel,
+  }: {
+    outerRef?: { current: HTMLDivElement | null };
+    ariaLabel: string;
+  }) => (
+    <div
+      ref={(element) => {
+        if (outerRef !== undefined) outerRef.current = element;
+      }}
+      data-testid="plot"
+      data-aria-label={ariaLabel}
+    />
+  ),
   downloadPlotPng: () => {},
   downloadPlotSvg: () => {},
-  exportPlotPngDataUrl: async () => null,
+  exportPlotPngDataUrl: plotMocks.exportPlotPngDataUrl,
+}));
+
+vi.mock("../lib/report/statsExport", () => ({
+  exportStatsPdf: plotMocks.exportStatsPdf,
 }));
 
 type DatasetOut = components["schemas"]["DatasetOut"];
@@ -295,6 +318,17 @@ const STAT_RESULT: StatResultOut = {
         band: null,
         note: null,
       },
+      {
+        kind: "scatter",
+        title: "Second plot",
+        x_label: "Row",
+        y_label: "Value",
+        x: [3, 4],
+        y: [6, 8],
+        lines: [],
+        band: null,
+        note: null,
+      },
     ],
     interpretation: "The column was summarised.",
     methods_fragment: "Means were summarised.",
@@ -338,6 +372,9 @@ function route(path: string, options?: RequestInit): Promise<unknown> {
     return Promise.resolve(DETAIL_BIG);
   }
   if (path === "/datasets/ds-2/fits") return Promise.resolve([]);
+  if ((path === "/datasets/ds-1" || path === "/datasets/ds-2") && options?.method === "DELETE") {
+    return Promise.resolve(null);
+  }
   if (path === "/datasets/ds-1/autofits") return Promise.resolve([SUMMARY]);
   if (path === "/autofits/af-1") return Promise.resolve(STORED);
   if (path === "/datasets/ds-1/fits") return Promise.resolve([FIT_SUMMARY]);
@@ -381,6 +418,9 @@ beforeEach(() => {
   fitBundleFails = false;
   // The workspace's fetch cache is module-level: a test must not meet another's data.
   clearWorkspaceCache();
+  window.sessionStorage.clear();
+  plotMocks.exportPlotPngDataUrl.mockClear();
+  plotMocks.exportStatsPdf.mockClear();
   request = vi.spyOn(api, "request").mockImplementation(
     (async (path: string, options?: RequestInit) =>
       route(String(path), options)) as unknown as typeof api.request,
@@ -391,6 +431,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
   setWebglSupportedForTests(null);
+  window.sessionStorage.clear();
 });
 
 /** Let the mocked promises resolve and React apply the resulting state. */
@@ -487,6 +528,22 @@ describe("WorkspacePage — opened results open in a modal", () => {
     const dialog = screen.getByRole("dialog", { name: "Opened result — Exponential decay" });
     expect(within(dialog).getByRole("alert").textContent).toContain("the fit could not be read");
     expect(within(dialog).queryByText("Model equation")).toBeNull();
+  });
+
+  it("shows the server's failure reason in the modal when the opened-row job fails", async () => {
+    await selectDataset();
+
+    fireEvent.click(screen.getByRole("button", { name: "Row actions for Exponential decay" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Open full results" }));
+    await flush();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(300);
+    });
+    await flush();
+
+    const dialog = screen.getByRole("dialog", { name: "Opened result — Exponential decay" });
+    expect(within(dialog).getByRole("alert").textContent).toContain("the fit failed");
+    expect(within(dialog).queryByText(/not available right now/)).toBeNull();
   });
 });
 
@@ -729,6 +786,124 @@ describe("WorkspacePage — statistics mode", () => {
     await flush();
 
     expect(screen.queryByText(/this dataset holds 250,000 rows/)).not.toBeNull();
+  });
+
+  it("draws the result's plots once and exports the selected plot", async () => {
+    await runDescriptives();
+    expect(screen.getAllByTestId("plot")).toHaveLength(1);
+    const tabs = screen.getAllByRole("tab");
+    expect(tabs.map((tab) => tab.textContent)).toEqual(["Values against row", "Second plot"]);
+
+    fireEvent.click(tabs[1] as HTMLElement);
+    await flush();
+    expect(screen.getByTestId("plot").getAttribute("data-aria-label")).toBe("Second plot");
+
+    fireEvent.click(screen.getByRole("button", { name: "Export PDF" }));
+    await flush();
+    await flush();
+
+    expect(plotMocks.exportStatsPdf).toHaveBeenCalledTimes(1);
+    const call = plotMocks.exportStatsPdf.mock.calls[0] as unknown as [
+      unknown,
+      { plotImages: Array<{ title: string; note: string | null; image: string }> },
+    ];
+    expect(call[1].plotImages).toEqual([
+      { title: "Second plot", note: null, image: "data:image/png;base64,AAAA" },
+    ]);
+    const root = plotMocks.exportPlotPngDataUrl.mock.calls.at(-1)?.[0] as HTMLElement | null;
+    expect(root?.getAttribute("data-aria-label")).toBe("Second plot");
+  });
+});
+
+describe("WorkspacePage — load failures and deleting datasets", () => {
+  it("retries the dataset list after a load failure", async () => {
+    let fail = true;
+    request.mockImplementation(
+      (async (path: string, options?: RequestInit) => {
+        if (String(path) === "/datasets" && fail) {
+          fail = false;
+          throw new Error("list failed");
+        }
+        return route(String(path), options);
+      }) as unknown as typeof api.request,
+    );
+    renderPage();
+    await flush();
+
+    const sidebar = screen.getByRole("region", { name: "Datasets" });
+    expect(within(sidebar).getByRole("alert").textContent).toContain("list failed");
+    fireEvent.click(within(sidebar).getByRole("button", { name: "Retry" }));
+    await flush();
+
+    expect(screen.getByTitle("growth.csv")).toBeTruthy();
+  });
+
+  it("retries a failed detail load for the selected dataset", async () => {
+    let fail = true;
+    request.mockImplementation(
+      (async (path: string, options?: RequestInit) => {
+        if (String(path) === "/datasets/ds-1?points=20000" && fail) {
+          fail = false;
+          throw new Error("detail failed");
+        }
+        return route(String(path), options);
+      }) as unknown as typeof api.request,
+    );
+    renderPage("manual");
+    await flush();
+    await flush();
+
+    fireEvent.click(screen.getByTitle("growth.csv"));
+    await flush();
+    expect(screen.getByRole("alert").textContent).toContain("detail failed");
+
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await flush();
+
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect((screen.getByRole("button", { name: "Fit" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("selects a remaining dataset when the selected one is deleted", async () => {
+    bigListed = true;
+    renderPage("manual");
+    await flush();
+    await flush();
+
+    fireEvent.click(screen.getByTitle("growth.csv"));
+    await flush();
+    await flush();
+    expect(document.querySelector(".dataset--selected")?.textContent).toContain("growth.csv");
+
+    const row = document.querySelector(".dataset--selected") as HTMLElement;
+    fireEvent.click(within(row).getByRole("button", { name: "Delete growth.csv" }));
+    fireEvent.click(within(row).getByRole("button", { name: "Delete" }));
+    await flush();
+    await flush();
+
+    const sidebar = screen.getByRole("region", { name: "Datasets" });
+    expect(within(sidebar).queryByTitle("growth.csv")).toBeNull();
+    expect(document.querySelector(".dataset--selected")?.textContent).toContain("gen-1m.csv");
+    expect(request).toHaveBeenCalledWith("/datasets/ds-2?points=20000");
+  });
+
+  it("clears to the empty workspace when the last dataset is deleted", async () => {
+    renderPage("manual");
+    await flush();
+    await flush();
+
+    fireEvent.click(screen.getByTitle("growth.csv"));
+    await flush();
+    await flush();
+
+    const row = document.querySelector(".dataset--selected") as HTMLElement;
+    fireEvent.click(within(row).getByRole("button", { name: "Delete growth.csv" }));
+    fireEvent.click(within(row).getByRole("button", { name: "Delete" }));
+    await flush();
+    await flush();
+
+    expect(screen.queryByTitle("growth.csv")).toBeNull();
+    expect(screen.getByRole("region", { name: "Get started" })).toBeTruthy();
   });
 });
 
@@ -1035,5 +1210,79 @@ describe("WorkspacePage — the workspace's fetch cache", () => {
     expect(getDetail("ds-1", 20000)).toBeNull();
     expect(getFits("ds-1")).toBeNull();
     page.unmount();
+  });
+});
+
+describe("WorkspacePage — resuming an in-flight job", () => {
+  function callsTo(path: string): number {
+    return request.mock.calls.filter(([p]) => String(p) === path).length;
+  }
+
+  it("resumes a manual-fit job after the workspace remounts and refreshes the cached fits", async () => {
+    const running: JobOut = {
+      ...FAILED_JOB,
+      kind: "fit",
+      status: "running",
+      result_ref: null,
+    };
+    const succeeded: JobOut = {
+      ...FAILED_JOB,
+      kind: "fit",
+      status: "succeeded",
+      result_ref: "fit-1",
+      error_code: null,
+      error_message: null,
+    };
+    let jobResult: JobOut = running;
+    request.mockImplementation((async (path: string, options?: RequestInit) => {
+      if (String(path) === "/datasets/ds-1/fits" && options?.method === "POST") {
+        return { job_id: "job-1" };
+      }
+      if (String(path) === "/jobs/job-1") return jobResult;
+      return route(String(path), options);
+    }) as unknown as typeof api.request);
+
+    const first = renderPage("manual");
+    await flush();
+    await flush();
+    fireEvent.click(screen.getByTitle("growth.csv"));
+    await flush();
+    await flush();
+    expect(callsTo("/datasets/ds-1/fits")).toBe(1);
+
+    fireEvent.change(screen.getByLabelText("Model"), { target: { value: "__polynomial__" } });
+    fireEvent.click(screen.getByRole("button", { name: "Fit" }));
+    await flush();
+    expect(request).toHaveBeenCalledWith("/datasets/ds-1/fits", {
+      method: "POST",
+      body: expect.any(String),
+    });
+    first.unmount(); // the job keeps running server-side; the poller stops
+
+    jobResult = succeeded;
+    const second = renderPage("manual");
+    await flush();
+    await flush();
+    fireEvent.click(screen.getByTitle("growth.csv"));
+    await flush();
+    await flush();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(300);
+    });
+    await flush();
+    await flush();
+
+    // The remount reattached to the same job instead of losing it, loaded its fit and
+    // invalidated the cached fits list so the next mount fetches fresh history.
+    expect(callsTo("/jobs/job-1")).toBeGreaterThan(0);
+    expect(callsTo("/fits/fit-1")).toBeGreaterThan(0);
+    const fitsGets = request.mock.calls.filter(
+      ([path, options]) =>
+        String(path) === "/datasets/ds-1/fits" && options?.method !== "POST",
+    ).length;
+    expect(fitsGets).toBe(2);
+    expect(getFits("ds-1")).toBeNull();
+    expect(window.sessionStorage.length).toBe(0);
+    second.unmount();
   });
 });

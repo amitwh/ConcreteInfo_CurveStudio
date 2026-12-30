@@ -46,6 +46,18 @@ describe("StatsResult — the heading and the level", () => {
     renderResult();
     expect(screen.getByText("Confidence level: 95%")).toBeTruthy();
   });
+
+  it("omits the confidence level when the tool builds no interval", () => {
+    render(<StatsResult result={{ ...FIXTURE_RESULT, level: null }} />);
+    expect(screen.queryByText(/Confidence level:/)).toBeNull();
+  });
+
+  it("draws the result's plots once", () => {
+    renderResult();
+    expect(FIXTURE_RESULT.plots.length).toBeGreaterThan(0);
+    expect(screen.getAllByTestId("plot")).toHaveLength(1);
+    expect(screen.getByRole("region", { name: "Plots" })).toBeTruthy();
+  });
 });
 
 describe("StatsResult — estimates", () => {

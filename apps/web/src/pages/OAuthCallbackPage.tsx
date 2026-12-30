@@ -2,8 +2,10 @@
  * /oauth/callback — the API redirects here once the provider has vouched for the user.
  *
  * The query carries a single-use exchange code; claim it, adopt the token pair through
- * the auth context, then land in the workspace. The ref guard is what makes the effect
- * safe under React's StrictMode double-invocation (a code may only be claimed once).
+ * the auth context, then land in the workspace. The code is stripped from the address bar
+ * and history with `history.replaceState` as soon as it is read, so a reload or a shared
+ * history entry never carries it again. The ref guard is what makes the effect safe under
+ * React's StrictMode double-invocation (a code may only be claimed once).
  */
 
 import { useEffect, useRef, useState, type ReactElement } from "react";
@@ -13,6 +15,18 @@ import { api } from "../api/client";
 import { Loading } from "../components/States";
 
 const INVALID = "This sign-in link is invalid or has expired";
+
+/** Remove `name` from the address bar and current history entry without a navigation. */
+function stripQueryParam(name: string): void {
+  const url = new URL(window.location.href);
+  if (!url.searchParams.has(name)) return;
+  url.searchParams.delete(name);
+  window.history.replaceState(
+    window.history.state,
+    "",
+    `${url.pathname}${url.search}${url.hash}`,
+  );
+}
 
 export function OAuthCallbackPage(): ReactElement {
   const { adoptSession } = useAuth();
@@ -25,6 +39,7 @@ export function OAuthCallbackPage(): ReactElement {
     if (started.current) return;
     started.current = true;
     const code = new URLSearchParams(location.search).get("code");
+    stripQueryParam("code");
     if (code === null || code === "") {
       setError(INVALID);
       return;

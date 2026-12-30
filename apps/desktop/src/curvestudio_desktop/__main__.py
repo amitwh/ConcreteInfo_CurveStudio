@@ -3,6 +3,7 @@
 import argparse
 import sys
 from multiprocessing import freeze_support
+from pathlib import Path
 
 from curvestudio_desktop import __version__
 
@@ -29,6 +30,12 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="print one line per start-up phase (seconds from process start), then run",
     )
+    parser.add_argument(
+        "project",
+        nargs="?",
+        type=Path,
+        help="optional .cstudio project file to open in the first window",
+    )
     args = parser.parse_args(argv)
     if args.startup_timing:
         from curvestudio_desktop import startup_timing
@@ -43,7 +50,7 @@ def main(argv: list[str] | None = None) -> int:
         startup_timing.mark("app_module")
     if args.selftest:
         return run_selftest()
-    return run_app()
+    return run_app(project=args.project)
 
 
 if __name__ == "__main__":

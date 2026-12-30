@@ -54,10 +54,17 @@ if (import.meta.env.PROD) installPreloadRecovery(window);
 // navigations and never touches /api.
 if (import.meta.env.PROD && "serviceWorker" in navigator) {
   // A new deployment replaces the worker behind the open page: reload once, so the tab
-  // never mixes a new document with chunks (or a form) from the build before it.
+  // never mixes a new document with chunks (or a form) from the build before it. The
+  // first install claims no live page, so reload only when a controller was already
+  // controlling this page (or after one is adopted); a first install never reloads.
+  let hadController = navigator.serviceWorker.controller !== null;
   let reloaded = false;
   navigator.serviceWorker.addEventListener("controllerchange", () => {
     if (reloaded) return;
+    if (!hadController) {
+      hadController = true;
+      return;
+    }
     reloaded = true;
     window.location.reload();
   });

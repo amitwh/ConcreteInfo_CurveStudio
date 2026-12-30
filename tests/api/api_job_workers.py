@@ -7,6 +7,7 @@ from typing import Any
 import api_job_workers_scratch as scratch
 
 from curvestudio_api.audit_worker import run_cross_validation_job
+from curvestudio_api.autofit_worker import run_autofit_job
 from curvestudio_api.worker import run_fit_job
 
 
@@ -115,6 +116,12 @@ def sleeping_autofit_worker(**_arguments: Any) -> dict[str, Any]:
     """An Auto-fit run that never ends (it accepts the ``report=`` the real one gets)."""
     time.sleep(600)
     return {"ok": False, "code": "NEVER", "message": "unreachable"}
+
+
+def slow_autofit_worker(**arguments: Any) -> dict[str, Any]:
+    """A real Auto-fit run after a short wait, so a second submit lands while it is active."""
+    time.sleep(1.5)
+    return run_autofit_job(**arguments)
 
 
 def child_spawning_worker(*, pid_file: str, **_arguments: Any) -> dict[str, Any]:

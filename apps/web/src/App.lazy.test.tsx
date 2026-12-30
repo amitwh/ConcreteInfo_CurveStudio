@@ -144,7 +144,7 @@ describe("the on-demand routes and their loading states", () => {
     expect(loadingState("Opening your workspace…")).toBeTruthy();
     await waitFor(() => expect(lazyPages.imports["workspace"] ?? 0).toBeGreaterThanOrEqual(1));
     // the shell itself is not held back by the page it frames
-    expect(await screen.findByRole("tablist", { name: "Workspaces" })).toBeTruthy();
+    expect(await screen.findByRole("list", { name: "Workspaces" })).toBeTruthy();
   });
 
   it.each([

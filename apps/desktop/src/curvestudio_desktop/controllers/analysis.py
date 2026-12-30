@@ -11,6 +11,7 @@ delivered on the GUI thread. Every finished run and every fit is stored in the p
 project tree restores a stored result without refitting. The controller uses QtCore only.
 """
 
+import json
 from collections.abc import Callable, Mapping
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, Literal, cast
@@ -63,6 +64,8 @@ MODE_MANUAL = "manual"
 MODE_STATS = "stats"
 _MODE_KEY = "analysis/mode"
 _RANK_KEY = "analysis/rank_by"
+_AUTOFIT_OPTIONS_KEY = "analysis/autofit_options"
+_MAX_AUTOFIT_SEED = 2**31 - 1
 RANK_VALUES: tuple[str, ...] = ("best_overall", "r2", "adj_r2", "rmse", "aicc", "bic", "cv_rmse")
 """The rank criteria as their stored strings, in the canonical order — readable before the
 model library has loaded (they mirror ``RankBy``, which costs the fitting-stack import)."""
@@ -76,6 +79,68 @@ _MODE_MESSAGES = {
 
 FitSubmit = Callable[[Callable[["FitBundle"], None], Callable[[BaseException], None]], object]
 """How ``_start_fit`` reaches the runner: the two callbacks it wants delivered."""
+
+
+def _validated_autofit_int(value: object, low: int, high: int) -> int | None:
+    if isinstance(value, bool) or not isinstance(value, int):
+        return None
+    return value if low <= value <= high else None
+
+
+def _stored_autofit_values(raw: object) -> dict[str, Any]:
+    """Read and validate the persisted Auto-fit options (plain JSON, no engine import)."""
+    if not isinstance(raw, str) or not raw:
+        return {}
+    try:
+        data = json.loads(raw)
+    except ValueError, TypeError:
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    values: dict[str, Any] = {}
+    families = data.get("families")
+    if isinstance(families, str):
+        values["families"] = families
+    exhaustive = data.get("exhaustive")
+    if isinstance(exhaustive, bool):
+        values["exhaustive"] = exhaustive
+    if "max_params" in data:
+        max_params = data.get("max_params")
+        if max_params is None:
+            values["max_params"] = None
+        else:
+            valid_max = _validated_autofit_int(max_params, 1, 20)
+            if valid_max is not None:
+                values["max_params"] = valid_max
+    if "n_starts" in data:
+        valid_starts = _validated_autofit_int(data.get("n_starts"), 1, 8)
+        if valid_starts is not None:
+            values["n_starts"] = valid_starts
+    if "cv_folds" in data:
+        cv_folds = data.get("cv_folds")
+        if cv_folds is None:
+            values["cv_folds"] = None
+        else:
+            valid_folds = _validated_autofit_int(cv_folds, 2, 20)
+            if valid_folds is not None:
+                values["cv_folds"] = valid_folds
+    if "seed" in data:
+        seed = _validated_autofit_int(data.get("seed"), 0, _MAX_AUTOFIT_SEED)
+        if seed is not None:
+            values["seed"] = seed
+    return values
+
+
+def _autofit_options_update(values: dict[str, Any]) -> dict[str, Any]:
+    update: dict[str, Any] = {}
+    if "families" in values:
+        text = str(values["families"])
+        families = tuple(part.strip() for part in text.replace(";", ",").split(",") if part.strip())
+        update["families"] = families or None
+    for key in ("exhaustive", "max_params", "n_starts", "cv_folds", "seed"):
+        if key in values:
+            update[key] = values[key]
+    return update
 
 
 def _store() -> Any:
@@ -234,11 +299,20 @@ class AnalysisController(QObject):
         self._store(_RANK_KEY, rank_by.value)
         self.rank_by_changed.emit(rank_by)
 
+    def stored_autofit_options(self) -> dict[str, Any]:
+        """The persisted Auto-fit UI options (plain values; empty when unset or invalid)."""
+        if self._settings is None:
+            return {}
+        return _stored_autofit_values(self._settings.value(_AUTOFIT_OPTIONS_KEY, ""))
+
     def autofit_options(self) -> AutoFitConfig:
         from curvestudio.discovery import AutoFitConfig
 
         if self._options is None:
             self._options = AutoFitConfig(workers=desktop_workers())
+            stored = self.stored_autofit_options()
+            if stored:
+                self._options = self._options.model_copy(update=_autofit_options_update(stored))
         return self._options
 
     def selection_active_id(self) -> str | None:
@@ -248,6 +322,17 @@ class AnalysisController(QObject):
     def set_autofit_options(self, config: AutoFitConfig) -> None:
         """The options the next run uses (also what an auto-started run uses)."""
         self._options = config
+        if self._settings is not None:
+            payload = {
+                "families": "" if config.families is None else ", ".join(config.families),
+                "exhaustive": bool(config.exhaustive),
+                "max_params": config.max_params,
+                "n_starts": int(config.n_starts),
+                "cv_folds": config.cv_folds,
+                "seed": int(config.seed),
+            }
+            self._settings.setValue(_AUTOFIT_OPTIONS_KEY, json.dumps(payload))
+            self._settings.sync()
 
     def _stored_mode(self) -> str:
         value = self._settings.value(_MODE_KEY, MODE_AUTOFIT) if self._settings else MODE_AUTOFIT
@@ -391,8 +476,8 @@ class AnalysisController(QObject):
         def finished(result: AutoFitResult, ds: str = dataset_id, s: int = serial) -> None:
             self._finish_autofit(ds, s, result)
 
-        def failed(exc: BaseException, ds: str = dataset_id) -> None:
-            self._fail_autofit(ds, exc)
+        def failed(exc: BaseException, ds: str = dataset_id, s: int = serial) -> None:
+            self._fail_autofit(ds, s, exc)
 
         self._jobs.submit(
             analysis_jobs.run_autofit,
@@ -440,7 +525,9 @@ class AnalysisController(QObject):
                 f"in {result.elapsed_seconds:.1f} s"
             )
 
-    def _fail_autofit(self, dataset_id: str, error: BaseException) -> None:
+    def _fail_autofit(self, dataset_id: str, serial: int, error: BaseException) -> None:
+        if serial != self._run_serial:
+            return  # superseded (a newer run started); its state is not ours to clear
         self._cancel = None
         self._running_dataset = None
         self.autofit_failed.emit(_reason_of(error))
@@ -683,7 +770,7 @@ class AnalysisController(QObject):
     def _xy_for(self, dataset_id: str) -> XY | None:
         if self._selection.active_id == dataset_id:
             return self._selection.xy()
-        dataset = self._selection.active_dataset()
+        dataset = self._selection.dataset(dataset_id)
         if dataset is None:
             return None
         columns = self._selection.columns(dataset_id)

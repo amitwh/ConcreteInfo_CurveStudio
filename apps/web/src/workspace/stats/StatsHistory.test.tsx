@@ -48,10 +48,10 @@ describe("StatsHistory", () => {
     expect(onDelete).toHaveBeenCalledWith("r-1");
   });
 
-  it("renders nothing when there are no stored results", () => {
-    const { container } = render(
-      <StatsHistory results={[]} onSelect={() => {}} onDelete={() => {}} />,
-    );
-    expect(container.firstChild).toBeNull();
+  it("shows an explicit empty state when there are no stored results", () => {
+    render(<StatsHistory results={[]} onSelect={() => {}} onDelete={() => {}} />);
+    expect(screen.getByLabelText("Statistics history")).toBeTruthy();
+    expect(screen.getByText("Stored results")).toBeTruthy();
+    expect(screen.getByText(/No stored results yet/)).toBeTruthy();
   });
 });

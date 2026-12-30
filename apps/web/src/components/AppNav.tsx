@@ -309,19 +309,19 @@ export function AppNav({
           />
         </Link>
         <nav aria-label="Main" className="app-nav">
-          <Link to="/" aria-current={overlay === null ? "page" : undefined}>
+          <Link to="/" aria-label="Workspace" aria-current={overlay === null ? "page" : undefined}>
             <LayoutDashboard className="icon" aria-hidden="true" focusable="false" />
             <span className="nav__label">Workspace</span>
           </Link>
-          <Link to="/help" aria-current={overlay === "help" ? "page" : undefined}>
+          <Link to="/help" aria-label="Help" aria-current={overlay === "help" ? "page" : undefined}>
             <BookOpen className="icon" aria-hidden="true" focusable="false" />
             <span className="nav__label">Help</span>
           </Link>
-          <Link to="/feedback" aria-current={overlay === "feedback" ? "page" : undefined}>
+          <Link to="/feedback" aria-label="Feedback" aria-current={overlay === "feedback" ? "page" : undefined}>
             <MessageSquareText className="icon" aria-hidden="true" focusable="false" />
             <span className="nav__label">Feedback</span>
           </Link>
-          <Link to="/about" aria-current={overlay === "about" ? "page" : undefined}>
+          <Link to="/about" aria-label="About" aria-current={overlay === "about" ? "page" : undefined}>
             <Info className="icon" aria-hidden="true" focusable="false" />
             <span className="nav__label">About</span>
           </Link>
@@ -332,6 +332,7 @@ export function AppNav({
               type="button"
               className="btn btn--small btn--install"
               onClick={() => void install()}
+              aria-label="Install CurveStudio on this device"
               title="Install CurveStudio on this device"
             >
               <MonitorDown className="icon" aria-hidden="true" focusable="false" />
@@ -356,8 +357,8 @@ export function AppNav({
           )}
         </div>
       </div>
-      <div className="ws-bar" aria-label="Workspaces">
-        <ul className="ws-tabs" role="tablist" aria-label="Workspaces">
+      <div className="ws-bar">
+        <ul className="ws-tabs" aria-label="Workspaces">
           {workspaces.map((workspace) => (
             <WorkspaceTab
               key={workspace.id}

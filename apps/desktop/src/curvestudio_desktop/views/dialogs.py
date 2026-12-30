@@ -357,7 +357,12 @@ class CrashDialog(QDialog):
 
 
 def show_crash_dialog(details: str) -> None:
-    """Open (and wait on) the crash dialog; the app exits after it is dismissed."""
+    """Open (and wait on) the crash dialog; whether the app then exits depends on the error.
+
+    A top-level exception still ends the process after the dialog is dismissed (the
+    default hook re-raises), while an error caught inside the Qt event loop leaves the
+    app running — so the dialog promises the user can keep working, never a forced exit.
+    """
     if QApplication.instance() is None:
         print(details, flush=True)
         return

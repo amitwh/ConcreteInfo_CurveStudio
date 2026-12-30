@@ -1,6 +1,7 @@
 """Widget smoke tests: the shell builds, docks exist, data reaches table and plot."""
 
 import time
+from pathlib import Path
 
 from desktop_data import CLIPBOARD_COMMA_TEXT, GOOD_CSV, MANY_CSV, NONPOSITIVE_CSV
 from PySide6.QtCore import Qt, qVersion
@@ -457,3 +458,74 @@ def test_about_dialog_shows_licence_and_version(qtbot) -> None:
     assert __version__ in text
     assert "AGPL" in text
     assert "PySide6" in text and qVersion()[:3] in text
+
+
+class _FakeDropEvent:
+    """A minimal drag/drop event carrying local file URLs."""
+
+    def __init__(self, paths) -> None:
+        from PySide6.QtCore import QMimeData, QUrl
+
+        self._mime = QMimeData()
+        self._mime.setUrls([QUrl.fromLocalFile(str(path)) for path in paths])
+        self.accepted = False
+        self.ignored = False
+
+    def mimeData(self):
+        return self._mime
+
+    def acceptProposedAction(self) -> None:
+        self.accepted = True
+
+    def ignore(self) -> None:
+        self.ignored = True
+
+
+def test_dropping_a_data_file_imports_it_and_a_project_opens(
+    make_window, qtbot, controller, write_file, tmp_path, monkeypatch
+) -> None:
+    window = make_window()
+    qtbot.addWidget(window)
+    assert window.acceptDrops() is True
+
+    csv_path = write_file("dropped.csv", GOOD_CSV)
+    drag = _FakeDropEvent([csv_path])
+    window.dragEnterEvent(drag)  # type: ignore[arg-type]
+    assert drag.accepted
+
+    drop = _FakeDropEvent([csv_path])
+    window.dropEvent(drop)  # type: ignore[arg-type]
+    assert drop.accepted
+    assert len(window.controller.project.datasets) == 1
+    assert window.controller.project.datasets[0].name == "dropped"
+
+    opened: list[Path] = []
+    monkeypatch.setattr(controller, "open_project", lambda path: opened.append(path) or True)
+    project = tmp_path / "arch.cstudio"
+    project.write_text("archive", encoding="utf-8")
+    project_drop = _FakeDropEvent([project])
+    window.dropEvent(project_drop)  # type: ignore[arg-type]
+    assert opened == [project]
+
+    ignored = _FakeDropEvent([tmp_path / "image.png"])
+    window.dragEnterEvent(ignored)  # type: ignore[arg-type]
+    assert ignored.ignored
+
+
+def test_save_as_menu_runs_off_the_gui_thread(
+    make_window, qtbot, controller, write_file, tmp_path, monkeypatch
+) -> None:
+    """File → Save as… uses the background job, never the blocking controller.save_as()."""
+    window = make_window()
+    qtbot.addWidget(window)
+    assert window.import_file(write_file("points.csv", GOOD_CSV))
+    target = tmp_path / "copy.cstudio"
+    controller.paths.save_paths.append(target)
+    sync_calls: list[bool] = []
+    monkeypatch.setattr(controller, "save_as", lambda: sync_calls.append(True) or False)
+
+    window.action_save_as.trigger()
+    assert sync_calls == []
+    qtbot.waitUntil(lambda: controller.path == target, timeout=5000)
+    assert target.is_file()
+    assert controller.is_dirty is False

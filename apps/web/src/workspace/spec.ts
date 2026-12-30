@@ -131,15 +131,28 @@ export function buildFitSpec(
     if (advanced.loss !== "linear") spec.loss = advanced.loss;
     if (advanced.useWeights) spec.use_weights = true;
 
+    // A custom model's parameter set is the names it actually declares; keys left over
+    // from a longer list must not travel with the spec.
+    const allowedNames =
+      selection.kind === "custom"
+        ? new Set(
+            selection.parameters
+              .split(/[,\s]+/)
+              .map((name) => name.trim())
+              .filter((name) => name !== ""),
+          )
+        : null;
     const initial: Record<string, number> = {};
     const bounds: Record<string, [number | null, number | null]> = {};
     for (const [name, raw] of Object.entries(advanced.initial)) {
+      if (allowedNames !== null && !allowedNames.has(name)) continue;
       if (raw.trim() === "") continue; // cleared means unset, exactly like the bound fields
       const value = parseFloatStrict(raw);
       if (value === null) errors.push(`the initial value for '${name}' is not a number`);
       else initial[name] = value;
     }
     for (const name of [...Object.keys(advanced.lower), ...Object.keys(advanced.upper)]) {
+      if (allowedNames !== null && !allowedNames.has(name)) continue;
       if (name in bounds) continue;
       // A field that was never filled (missing key) is empty, i.e. unset — not an error.
       const lowerRaw = advanced.lower[name] ?? "";

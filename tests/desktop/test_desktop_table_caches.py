@@ -256,3 +256,19 @@ def test_a_data_reset_invalidates_the_format_cache() -> None:
     model.endResetModel()  # what a real data reset calls: resetInternalData clears
     assert not model._display_cache
     assert model.data(index) == "7.25"  # re-formatted, not the stale "1"
+
+
+def test_the_format_cache_is_bounded_and_evicted_cells_still_render() -> None:
+    rows = 6000
+    frame = pd.DataFrame(
+        {"x": [float(row) for row in range(rows)], "y": [float(row) * 2 for row in range(rows)]}
+    )
+    model = DatasetTableModel(_dataset(frame), "x", "y", None)
+    for row in range(rows):
+        model.data(model.index(row, 0))
+        model.data(model.index(row, 1))
+    assert len(model._display_cache) <= 4096  # never one entry per cell viewed
+    # cells evicted from the cache still format to the same text as a fresh model
+    assert model.data(model.index(0, 0)) == _format_number(0.0)
+    assert model.data(model.index(rows - 1, 1)) == _format_number((rows - 1) * 2.0)
+    assert len(model._display_cache) <= 4096

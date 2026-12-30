@@ -26,6 +26,7 @@ import {
 } from "../api/client";
 import { ErrorBox, Loading, errorText } from "../components/States";
 import { exportPlotPngDataUrl } from "../components/PlotChart";
+import { explainCode } from "../messages";
 import { useTheme } from "../components/ThemeToggle";
 import { useJobPolling } from "../hooks/useJobPolling";
 import { ModeSwitch } from "../workspace/ModeSwitch";
@@ -42,11 +43,15 @@ import { DEFAULT_AUTOFIT_OPTIONS, useAutofit, type AutoFitOptions } from "../wor
 import { rowCurveBundle } from "../workspace/autofit/rowCurve";
 import { StatsHistory } from "../workspace/stats/StatsHistory";
 import { StatsPanel } from "../workspace/stats/StatsPanel";
-import { StatsPlots } from "../workspace/stats/StatsPlots";
 import { StatsResult } from "../workspace/stats/StatsResult";
 import { useStatsTools } from "../workspace/stats/useStatsTools";
 import { loadMode, saveMode, type WorkspaceMode } from "../workspace/mode";
 import { chartSamplePoints } from "../workspace/traces";
+import {
+  clearPendingJob,
+  readPendingJob,
+  savePendingJob,
+} from "../workspace/pendingJob";
 import {
   dropDataset,
   fetchDetail,
@@ -87,6 +92,7 @@ export function WorkspacePage({
   onModeChange,
 }: WorkspacePageProps = {}): ReactElement {
   const { user } = useAuth();
+  const userId = user?.id ?? null;
   const { theme } = useTheme();
   const dark = theme === "dark";
 
@@ -158,6 +164,8 @@ export function WorkspacePage({
   const [statBusy, setStatBusy] = useState(false);
   const [statError, setStatError] = useState<unknown>(null);
   const [statPlotIndex, setStatPlotIndex] = useState(0);
+  /** The live root of the selected statistics plot, captured for the PDF report. */
+  const statPlotRef = useRef<HTMLDivElement | null>(null);
   const [statExportBusy, setStatExportBusy] = useState(false);
 
   const loadBundle = useCallback(async (fitId: string, source: BundleSource): Promise<void> => {
@@ -195,19 +203,41 @@ export function WorkspacePage({
       // The job stored a fit: the dataset's cached history is out of date from here on.
       // Drop it, and refresh the live list straight into the panel — not through the
       // cache, so the invalidation survives until the next mount revalidates it.
+      clearPendingJob(userId, selectedId);
       invalidateFits(selectedId);
       void refreshFits(selectedId);
     }
   });
 
   // An opened-row job that ends without a fit (failed, cancelled, lost contact) must
-  // unlock the ranking table again; the inline error (if any) stays visible.
+  // unlock the ranking table again and tell the modal why, with the server's own reason
+  // rather than a generic "not available".
+  const { phase: pollPhase, code: pollCode, message: pollMessage } = poller.state;
   useEffect(() => {
-    const phase = poller.state.phase;
-    if (phase === "failed" || phase === "error" || phase === "cancelled") {
-      setOpenRowBusy(null);
+    if (pollPhase !== "failed" && pollPhase !== "error" && pollPhase !== "cancelled") return;
+    setOpenRowBusy(null);
+    if (pendingSourceRef.current !== "opened-row") return;
+    setOpenRowError(
+      pollPhase === "failed"
+        ? explainCode(pollCode, pollMessage, "the fit failed")
+        : pollPhase === "error"
+          ? (pollMessage ?? "the fit's status could not be read")
+          : "the fit was cancelled",
+    );
+  }, [pollPhase, pollCode, pollMessage]);
+
+  // A job that reaches a terminal state is no longer pending: forget its stored id, but
+  // only when it is still the job this state followed (a newer job may have replaced it).
+  useEffect(() => {
+    const { phase, jobId } = poller.state;
+    if (
+      selectedId !== null &&
+      jobId !== undefined &&
+      (phase === "succeeded" || phase === "failed" || phase === "cancelled" || phase === "error")
+    ) {
+      clearPendingJob(userId, selectedId, jobId);
     }
-  }, [poller.state.phase]);
+  }, [poller.state, selectedId, userId]);
 
   const loadDatasets = useCallback(async (): Promise<void> => {
     const cached = getDatasets();
@@ -343,6 +373,13 @@ export function WorkspacePage({
       // yet the clear above emptied the list; load it again so the results stay on screen.
       if (modeRef.current === "stats" && reselecting) void loadStatHistory(id);
       poller.reset();
+      // A manual fit or opened-row job the previous mount left running is reattached
+      // rather than lost (its id is scoped to this user and dataset).
+      const pending = readPendingJob(userId, id);
+      if (pending !== null) {
+        pendingSourceRef.current = pending.source;
+        poller.start(pending.jobId);
+      }
       // Auto-fit leads: ensure a run (or the latest stored one) right after selection —
       // but only in Auto-fit mode, so Statistics and Manual fit spend no run.
       autofit.ensure(id, modeRef.current);
@@ -373,8 +410,30 @@ export function WorkspacePage({
         setDetailLoading(false);
       }
     },
-    [autofit, loadFits, onSelectionChange, poller],
+    [autofit, loadFits, onSelectionChange, poller, userId],
   );
+
+  /** Retry the selected dataset's detail load after a failure. */
+  const retryDetail = useCallback(async (): Promise<void> => {
+    if (selectedId === null) return;
+    const datasetId = selectedId;
+    const chartPoints = chartSamplePoints(
+      datasetsRef.current.find((dataset) => dataset.id === datasetId)?.n_rows,
+    );
+    setDetailError(null);
+    setDetailLoading(true);
+    try {
+      const cached = getDetail(datasetId, chartPoints);
+      const loaded = cached ?? (await fetchDetail(datasetId, chartPoints));
+      if (selectedIdRef.current !== datasetId) return;
+      setDetail(loaded);
+    } catch (error) {
+      if (selectedIdRef.current !== datasetId) return;
+      setDetailError(error);
+    } finally {
+      if (selectedIdRef.current === datasetId) setDetailLoading(false);
+    }
+  }, [selectedId]);
 
   // A workspace remembers its dataset: select it once the list is in (a remembered
   // dataset that no longer exists falls back to the most recent one, so the workspace
@@ -399,13 +458,14 @@ export function WorkspacePage({
           { method: "POST", body: JSON.stringify(spec) },
         );
         pendingSourceRef.current = "manual";
+        savePendingJob(userId, selectedId, created.job_id, "manual");
         poller.start(created.job_id);
       } catch (error) {
         // A spec the engine rejects (bad equation, unknown model) lands here, inline.
         setFitError(errorText(error, "the fit could not be started"));
       }
     },
-    [selectedId, poller],
+    [selectedId, poller, userId],
   );
 
   const onUploaded = useCallback(
@@ -424,12 +484,25 @@ export function WorkspacePage({
       // The dataset is gone: the cached list, detail and fits must not outlive it.
       invalidateDatasets();
       dropDataset(id);
-      setDatasets((current) => current.filter((d) => d.id !== id));
+      const remaining = datasetsRef.current.filter((d) => d.id !== id);
+      setDatasets(remaining);
+      clearPendingJob(userId, id);
       autofit.clear(id);
       if (selectedId === id) {
+        setOpenResult(null);
+        setOpenRowBusy(null);
+        setOpenRowError(null);
+        const next = remaining[0];
+        if (next !== undefined) {
+          // Move the workspace to a remaining dataset instead of leaving it blank.
+          void selectDataset(next.id, next.n_rows);
+          return;
+        }
         setSelectedId(null);
         onSelectionChange?.(null);
         setDetail(null);
+        setDetailError(null);
+        setDetailLoading(false);
         setBundle(null);
         setActiveFitId(null);
         setFits([]);
@@ -441,7 +514,7 @@ export function WorkspacePage({
         poller.reset();
       }
     },
-    [autofit, onSelectionChange, selectedId, poller],
+    [autofit, onSelectionChange, selectDataset, selectedId, poller, userId],
   );
 
   const onDeleteFit = useCallback(
@@ -523,10 +596,11 @@ export function WorkspacePage({
     setStatError(null);
     setStatExportBusy(true);
     try {
-      const activePlot = statShown.result.plots[statPlotIndex] ?? null;
-      const image = await exportPlotPngDataUrl(
-        document.querySelector<HTMLElement>(".stats-workbench .js-plotly-plot"),
-      );
+      const plots = statShown.result.plots;
+      const selected =
+        plots.length === 0 ? 0 : Math.min(Math.max(statPlotIndex, 0), plots.length - 1);
+      const activePlot = plots[selected] ?? null;
+      const image = await exportPlotPngDataUrl(statPlotRef.current);
       const { exportStatsPdf } = await import("../lib/report/statsExport");
       await exportStatsPdf(statShown.result, {
         version: __APP_VERSION__,
@@ -620,13 +694,14 @@ export function WorkspacePage({
           return;
         }
         pendingSourceRef.current = "opened-row";
+        savePendingJob(userId, selectedId, created.job_id, "opened-row");
         poller.start(created.job_id);
       } catch (error) {
         setOpenRowError(errorText(error, "the row could not be opened"));
         setOpenRowBusy(null);
       }
     },
-    [autoState.stored?.id, loadBundle, poller, selectedId],
+    [autoState.stored?.id, loadBundle, poller, selectedId, userId],
   );
 
   const onUseManually = useCallback(
@@ -733,6 +808,7 @@ export function WorkspacePage({
         selectedId={selectedId}
         loading={datasetsLoading}
         loadError={datasetsError}
+        onRetryLoad={() => void loadDatasets()}
         onSelect={(id) => void selectDataset(id)}
         onUploaded={onUploaded}
         onDeleted={onDeletedDataset}
@@ -773,15 +849,6 @@ export function WorkspacePage({
             {mode === "stats" ? (
               statShown !== null ? (
                 <div className="stats-workbench">
-                  {statShown.result.plots.length > 0 && (
-                    <section className="panel" aria-label="Statistical plots">
-                      <StatsPlots
-                        plots={statShown.result.plots}
-                        index={statPlotIndex}
-                        onSelect={setStatPlotIndex}
-                      />
-                    </section>
-                  )}
                   <section className="panel" aria-label="Statistical result">
                     <div className="stats-result-bar">
                       <button
@@ -793,7 +860,12 @@ export function WorkspacePage({
                         {statExportBusy ? "Preparing…" : "Export PDF"}
                       </button>
                     </div>
-                    <StatsResult result={statShown.result} />
+                    <StatsResult
+                      result={statShown.result}
+                      plotIndex={statPlotIndex}
+                      onPlotIndexChange={setStatPlotIndex}
+                      plotRef={statPlotRef}
+                    />
                   </section>
                 </div>
               ) : (
@@ -836,7 +908,18 @@ export function WorkspacePage({
               </>
             )}
             {detailLoading && <Loading label="Loading dataset…" />}
-            {detailError !== null && <ErrorBox error={detailError} />}
+            {detailError !== null && (
+              <>
+                <ErrorBox error={detailError} />
+                <button
+                  type="button"
+                  className="btn btn--small"
+                  onClick={() => void retryDetail()}
+                >
+                  Retry
+                </button>
+              </>
+            )}
           </div>
     
           <div className="workspace__side">

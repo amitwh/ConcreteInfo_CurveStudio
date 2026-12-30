@@ -396,13 +396,13 @@ export const REPRODUCIBILITY_NOTE =
 /** The research requirements table: the requirement, then what the software does about it. */
 export const REQUIREMENTS: ReadonlyArray<readonly [string, string]> = [
   ["Choose a model on evidence", "Fits every applicable model and ranks them by AICc, BIC, adjusted R² and cross-validated error. Models that draw the same curve share a rank."],
-  ["Report uncertainty honestly", "Parameter standard errors and 95 % confidence intervals; confidence and prediction bands; bootstrap; Monte Carlo propagation."],
+  ["Report uncertainty honestly", "Parameter standard errors and 95 % confidence intervals; confidence and prediction bands; cross-validated error."],
   ["Show that the fit hides nothing", "Residual diagnostics: Shapiro–Wilk, Anderson–Darling, Durbin–Watson, Ljung–Box, Breusch–Pagan, leverage and influence."],
   ["Trust the arithmetic", "Checked against NIST StRD certified datasets. A fit that does not converge is reported as failed, never replaced by a plausible answer."],
   ["Use your own equation", "Custom models with named parameters, start values and bounds."],
   ["Account for measurement error", "Weighted least squares."],
   ["Reproduce it next year", REPRODUCIBILITY_NOTE],
-  ["Publish and archive", "Reports in CSV, JSON, XLSX and PDF; plots as PNG, SVG and PDF."],
+  ["Publish and archive", "Reports in CSV, JSON, XLSX and PDF; plots as PNG and SVG (the desktop app also exports plots as PDF)."],
 ];
 
 /** The residual tests the report runs, as the brochure's note on the numbers. */
@@ -636,7 +636,7 @@ export const EXPORT_FORMATS: ReadonlyArray<{ format: string; kind: string }> = [
 
 /** What an export carries with it. */
 export const EXPORT_NOTE =
-  "Reports in CSV, JSON, XLSX and PDF; plots as PNG, SVG and PDF. Each export carries the " +
+  "Reports in CSV, JSON, XLSX and PDF; plots as PNG and SVG (the desktop app also exports plots as PDF). Each export carries the " +
   "input data, the fitted parameters, the statistics and the residual diagnostics in one report.";
 
 /** The desktop app's four points. */

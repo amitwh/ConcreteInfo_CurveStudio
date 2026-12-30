@@ -55,4 +55,49 @@ describe("Modal", () => {
     unmount();
     expect(document.body.style.overflow).toBe("");
   });
+
+  it("keeps Tab and Shift+Tab inside the panel", async () => {
+    const user = userEvent.setup();
+    render(
+      <>
+        <button type="button">Outside</button>
+        <Modal title="Trap" onClose={() => {}}>
+          <button type="button">First</button>
+          <button type="button">Last</button>
+        </Modal>
+      </>,
+    );
+    const dialog = screen.getByRole("dialog", { name: "Trap" });
+    const close = screen.getByRole("button", { name: "Close" });
+    const first = screen.getByRole("button", { name: "First" });
+    const last = screen.getByRole("button", { name: "Last" });
+    expect(document.activeElement).toBe(dialog);
+
+    await user.tab();
+    expect(document.activeElement).toBe(close);
+    await user.tab();
+    expect(document.activeElement).toBe(first);
+    await user.tab();
+    expect(document.activeElement).toBe(last);
+    await user.tab();
+    expect(document.activeElement).toBe(close);
+    await user.tab({ shift: true });
+    expect(document.activeElement).toBe(last);
+  });
+
+  it("returns focus to the control that opened the dialog", () => {
+    const outside = document.createElement("button");
+    outside.textContent = "Opener";
+    document.body.appendChild(outside);
+    outside.focus();
+    const { unmount } = render(
+      <Modal title="Help" onClose={() => {}}>
+        <p>Body</p>
+      </Modal>,
+    );
+    expect(document.activeElement).toBe(screen.getByRole("dialog"));
+    unmount();
+    expect(document.activeElement).toBe(outside);
+    outside.remove();
+  });
 });

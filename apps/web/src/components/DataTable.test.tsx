@@ -72,4 +72,13 @@ describe("DataTable", () => {
     render(<DataTable columns={columns} rows={ROWS} caption="Counts" empty={EMPTY} />);
     expect(within(screen.getByRole("table", { name: "Counts" })).getAllByRole("cell")).toHaveLength(2);
   });
+
+  it("wraps the table in a horizontal scroll container", () => {
+    const { container } = render(
+      <DataTable columns={COLUMNS} rows={ROWS} caption="Installs by version" empty={EMPTY} />,
+    );
+    const wrap = container.querySelector(".table-wrap");
+    expect(wrap).not.toBeNull();
+    expect(wrap?.contains(screen.getByRole("table", { name: "Installs by version" }))).toBe(true);
+  });
 });

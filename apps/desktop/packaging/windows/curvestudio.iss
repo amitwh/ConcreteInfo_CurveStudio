@@ -27,6 +27,7 @@ Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
 PrivilegesRequired=lowest
+ChangesAssociations=yes
 
 [Files]
 Source: "..\..\..\..\dist\curvestudio-desktop\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs
@@ -42,6 +43,13 @@ Name: "{autodesktop}\ConcreteInfo CurveStudio"; Filename: "{app}\curvestudio-des
 
 [Tasks]
 Name: "desktopicon"; Description: "Create a &desktop shortcut"; GroupDescription: "Additional icons:"
+
+[Registry]
+; Associate .cstudio project files with the installed app (double-click / Open with).
+Root: HKCR; Subkey: ".cstudio"; ValueType: string; ValueName: ""; ValueData: "ConcreteInfoCurveStudio.Project"; Flags: uninsdeletevalue
+Root: HKCR; Subkey: "ConcreteInfoCurveStudio.Project"; ValueType: string; ValueName: ""; ValueData: "CurveStudio project"; Flags: uninsdeletekey
+Root: HKCR; Subkey: "ConcreteInfoCurveStudio.Project\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\curvestudio-desktop.exe,0"
+Root: HKCR; Subkey: "ConcreteInfoCurveStudio.Project\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\curvestudio-desktop.exe"" ""%1"""
 
 [Run]
 Filename: "{app}\curvestudio-desktop.exe"; Description: "Launch ConcreteInfo CurveStudio"; Flags: nowait postinstall skipifsilent

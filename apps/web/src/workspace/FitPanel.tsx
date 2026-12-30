@@ -5,7 +5,7 @@
  * the server and its message is shown inline on submit.
  */
 
-import { useEffect, useMemo, useState, type ReactElement } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import { Search } from "lucide-react";
 import type { DatasetDetailOut, ModelInfo } from "../api/client";
 import { fmtEquation } from "../format";
@@ -67,6 +67,14 @@ function prefillParameters(
   return { initial, lower, upper };
 }
 
+/** A custom equation's parameter names, parsed the same way the rows and the spec are. */
+function parseParameterNames(text: string): string[] {
+  return text
+    .split(/[,\s]+/)
+    .map((name) => name.trim())
+    .filter((name) => name !== "");
+}
+
 export function FitPanel({ dataset, models, busy, onFit, fitError, preset }: FitPanelProps): ReactElement {
   const [search, setSearch] = useState("");
   const [selectedId, setSelectedId] = useState<string>("");
@@ -108,13 +116,57 @@ export function FitPanel({ dataset, models, busy, onFit, fitError, preset }: Fit
     () => (isRegistered ? (models.find((m) => m.id === selectedId) ?? null) : null),
     [isRegistered, models, selectedId],
   );
+  const customParameters = useMemo(
+    () => (isCustom ? parseParameterNames(parameterNames) : []),
+    [isCustom, parameterNames],
+  );
 
   // Reset (and re-prefill) the per-parameter inputs whenever the model or the dataset
-  // changes, so no stale bounds/initials silently ride along into the next fit.
+  // changes, keeping only the keys that belong to the new model's parameter set: no stale
+  // bounds/initials may silently ride along into the next fit. Editing a custom
+  // equation's parameter list keeps the values of names that still exist.
   const datasetId = dataset?.id ?? null;
+  const parameterScope =
+    isRegistered && activeModel !== null
+      ? `registered:${activeModel.id}`
+      : isCustom
+        ? `custom:${customParameters.join(",")}`
+        : isPolynomial
+          ? "polynomial"
+          : "none";
+  const parameterKey = `${datasetId ?? ""}|${parameterScope}`;
+  const lastParameterKeyRef = useRef<string | null>(null);
   useEffect(() => {
-    setAdvanced((current) => ({ ...current, ...prefillParameters(activeModel) }));
-  }, [datasetId, activeModel]);
+    const previous = lastParameterKeyRef.current;
+    lastParameterKeyRef.current = parameterKey;
+    if (previous === parameterKey) return;
+    const sameCustomList =
+      previous !== null &&
+      previous.startsWith(`${datasetId ?? ""}|custom:`) &&
+      parameterScope.startsWith("custom:");
+    setAdvanced((current) => {
+      if (sameCustomList) {
+        const allowed = new Set(customParameters);
+        const retainOnly = (record: Record<string, string>): Record<string, string> =>
+          Object.fromEntries(
+            Object.entries(record).filter(([name]) => allowed.has(name)),
+          );
+        return {
+          ...current,
+          initial: retainOnly(current.initial),
+          lower: retainOnly(current.lower),
+          upper: retainOnly(current.upper),
+        };
+      }
+      const defaults = prefillParameters(activeModel);
+      return {
+        ...current,
+        initial: {},
+        lower: defaults.lower,
+        upper: defaults.upper,
+      };
+    });
+  }, [activeModel, customParameters, datasetId, parameterKey, parameterScope]);
 
   // An Auto-fit row's "Use this model manually": select that model (or polynomial
   // degree) once, when the preset arrives.
@@ -138,14 +190,14 @@ export function FitPanel({ dataset, models, busy, onFit, fitError, preset }: Fit
       }));
     }
     if (isCustom) {
-      return parameterNames
-        .split(/[,\s]+/)
-        .map((name) => name.trim())
-        .filter((name) => name !== "")
-        .map((name) => ({ name, description: "custom parameter", unit: "" }));
+      return customParameters.map((name) => ({
+        name,
+        description: "custom parameter",
+        unit: "",
+      }));
     }
     return [];
-  }, [isRegistered, isCustom, activeModel, parameterNames]);
+  }, [isRegistered, isCustom, activeModel, customParameters]);
 
   const update = (patch: Partial<AdvancedOptions>): void => {
     setAdvanced((current) => ({ ...current, ...patch }));

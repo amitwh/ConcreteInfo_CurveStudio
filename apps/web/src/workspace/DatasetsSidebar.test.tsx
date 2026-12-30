@@ -11,6 +11,7 @@ function renderSidebar(): HTMLElement {
       selectedId={null}
       loading={false}
       loadError={null}
+      onRetryLoad={() => {}}
       onSelect={() => {}}
       onUploaded={() => {}}
       onDeleted={() => {}}
@@ -91,6 +92,7 @@ describe("DatasetsSidebar — pasting a spreadsheet block", () => {
         selectedId={null}
         loading={false}
         loadError={null}
+        onRetryLoad={() => {}}
         onSelect={() => {}}
         onUploaded={() => {}}
         onDeleted={() => {}}
@@ -113,6 +115,29 @@ describe("DatasetsSidebar — pasting a spreadsheet block", () => {
   });
 });
 
+describe("DatasetsSidebar — load failure", () => {
+  it("shows the failure with a Retry control", async () => {
+    const onRetryLoad = vi.fn();
+    render(
+      <DatasetsSidebar
+        datasets={[]}
+        selectedId={null}
+        loading={false}
+        loadError={new Error("list failed")}
+        onRetryLoad={onRetryLoad}
+        onSelect={() => {}}
+        onUploaded={() => {}}
+        onDeleted={() => {}}
+        collapsed={false}
+        onToggleCollapse={() => {}}
+      />,
+    );
+    expect(screen.getByRole("alert").textContent).toContain("list failed");
+    await userEvent.setup().click(screen.getByRole("button", { name: "Retry" }));
+    expect(onRetryLoad).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("DatasetsSidebar — collapse", () => {
   it("shows a collapse control that hides the upload flow", async () => {
     const onToggleCollapse = vi.fn();
@@ -123,6 +148,7 @@ describe("DatasetsSidebar — collapse", () => {
         selectedId={null}
         loading={false}
         loadError={null}
+        onRetryLoad={() => {}}
         onSelect={() => {}}
         onUploaded={() => {}}
         onDeleted={() => {}}
@@ -145,6 +171,7 @@ describe("DatasetsSidebar — collapse", () => {
         selectedId={null}
         loading={false}
         loadError={null}
+        onRetryLoad={() => {}}
         onSelect={() => {}}
         onUploaded={() => {}}
         onDeleted={() => {}}

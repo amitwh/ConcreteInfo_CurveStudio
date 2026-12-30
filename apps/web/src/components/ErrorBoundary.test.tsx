@@ -46,6 +46,8 @@ async function beaconsEvents(): Promise<ErrorReportEvent[]> {
 }
 
 beforeEach(() => {
+  // Reporting is opt-in: these tests are about a visitor who has switched it on.
+  localStorage.setItem("curvestudio.errorReports", "on");
   vi.spyOn(console, "error").mockImplementation(() => {});
   fetchMock = vi.fn<(input: RequestInfo | URL, init?: RequestInit) => Promise<Response>>();
   fetchMock.mockImplementation(() => Promise.resolve(new Response(null, { status: 204 })));

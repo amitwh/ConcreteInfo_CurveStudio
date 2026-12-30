@@ -5997,7 +5997,7 @@
       },
       "ResidualSet": {
         "additionalProperties": false,
-        "description": "Per-point residual diagnostics and plot-ready series for one fit.\n\nPer-point lists (``x`` to ``scale_location``) hold the active points in input order and\nhave equal length. ``standardized``, ``studentized_external``, ``cooks_distance`` and\n``scale_location`` are ``None`` where undefined (leverage-one points, a zero residual\nvariance, or too few degrees of freedom). ``qq_theoretical``/``qq_ordered`` pair the\nnormal quantiles at the Blom positions ``(i - 0.375)/(n + 0.25)`` with the sorted\nweighted residuals. ``hist_edges``/``hist_counts`` histogram the weighted residuals\n(Freedman-Diaconis bins, Sturges when the IQR is 0, or ``bins`` equal bins).\n\n``acf`` is the demeaned, biased autocorrelation of the weighted residuals taken in\nascending-x order (ties keep input order) at lags ``0..nlags``; it is empty when the\nresiduals have no variance. ``acf_bound`` is ``1.96/sqrt(n)``. ``flagged_high_leverage``\n(``h > 2k/n``) and ``flagged_high_influence`` (Cook's ``> 4/n``) index the active arrays;\nleverage-one points are in both.",
+        "description": "Per-point residual diagnostics and plot-ready series for one fit.\n\nPer-point lists (``x`` to ``scale_location``) hold the active points in input order and\nhave equal length. ``standardized``, ``studentized_external``, ``cooks_distance`` and\n``scale_location`` are ``None`` where undefined (leverage-one points, a zero residual\nvariance, or too few degrees of freedom). ``qq_theoretical``/``qq_ordered`` pair the\nnormal quantiles at the Blom positions ``(i - 0.375)/(n + 0.25)`` with the sorted\nweighted residuals. ``hist_edges``/``hist_counts`` histogram the weighted residuals\n(Freedman-Diaconis bins, Sturges when the IQR is 0, or ``bins`` equal bins).\n\n``acf`` is the demeaned, biased autocorrelation of the weighted residuals taken in\nascending-x order (ties keep input order) at lags ``0..nlags``; it is empty when the\nresiduals have no variance. ``acf_bound`` is ``1.96/sqrt(n)``. ``flagged_high_leverage``\n(``h > 2k/n``) and ``flagged_high_influence`` (Cook's ``> 4/n``) index the active arrays;\nleverage-one points are in both.\n\n``status`` is ``\"not_applicable\"`` for an exact fit (the same criterion as\n:func:`run_diagnostics`): the residuals are rounding noise, so the influence series are\nall ``None``, ``acf`` is empty and ``flagged_high_influence`` is empty, and ``note``\nsays why.  On such a fit the per-point raw series and leverage still describe the\nfitted model.",
         "properties": {
           "acf": {
             "items": {
@@ -6074,6 +6074,17 @@
             "title": "Leverage Threshold",
             "type": "number"
           },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
           "qq_ordered": {
             "items": {
               "type": "number"
@@ -6123,6 +6134,14 @@
             "title": "Standardized",
             "type": "array"
           },
+          "status": {
+            "enum": [
+              "ok",
+              "not_applicable"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
           "studentized_external": {
             "items": {
               "anyOf": [
@@ -6171,7 +6190,9 @@
           "leverage_threshold",
           "cooks_threshold",
           "flagged_high_leverage",
-          "flagged_high_influence"
+          "flagged_high_influence",
+          "status",
+          "note"
         ],
         "title": "ResidualSet",
         "type": "object"
@@ -6956,7 +6977,7 @@
       },
       "ToolResult": {
         "additionalProperties": false,
-        "description": "What one statistical tool returns: the only thing a renderer is shown.\n\n``interpretation`` is one to three plain sentences for a person; ``methods_fragment`` is\none a methods paragraph can carry as it stands. ``level`` is the confidence level the\nintervals were built at. ``excluded`` lists the rows the tool left out and why: a tool\ngives it what :func:`list_excluded` returns, at most :data:`MAX_LISTED_EXCLUDED` rows,\nand ``excluded_unlisted`` counts the rest. No tool subclasses this: a result is built from\nits blocks and nothing else.",
+        "description": "What one statistical tool returns: the only thing a renderer is shown.\n\n``interpretation`` is one to three plain sentences for a person; ``methods_fragment`` is\none a methods paragraph can carry as it stands. ``level`` is the confidence level the\nintervals were built at, or ``None`` for a tool that builds no interval. ``excluded``\nlists the rows the tool left out and why: a tool gives it what :func:`list_excluded`\nreturns, at most :data:`MAX_LISTED_EXCLUDED` rows, and ``excluded_unlisted`` counts the\nrest. No tool subclasses this: a result is built from its blocks and nothing else.",
         "properties": {
           "assumptions": {
             "default": [],
@@ -6995,8 +7016,15 @@
             "type": "string"
           },
           "level": {
-            "title": "Level",
-            "type": "number"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Level"
           },
           "methods_fragment": {
             "title": "Methods Fragment",
@@ -7072,7 +7100,6 @@
         "required": [
           "tool",
           "title",
-          "level",
           "interpretation",
           "methods_fragment",
           "counts"
@@ -9340,7 +9367,7 @@
     },
     "/api/v1/datasets/{dataset_id}/autofit": {
       "post": {
-        "description": "Queue an Auto-fit run: every applicable model is fitted and ranked. Follow it with\n``GET /jobs/{id}`` (progress and the best rows so far); the finished run is an\n``/autofits/{id}``. A request the engine refuses (too few points, unknown family, an\nunusable custom equation) is a 422 whose ``detail.code`` names the reason.",
+        "description": "Queue an Auto-fit run: every applicable model is fitted and ranked. Follow it with\n``GET /jobs/{id}`` (progress and the best rows so far); the finished run is an\n``/autofits/{id}``. A request the engine refuses (too few points, unknown family, an\nunusable custom equation) is a 422 whose ``detail.code`` names the reason.\n\nOnly one run per dataset is active at a time: a submission while one is queued or\nrunning returns that run's job id (still 202, same body) and does not start a second\njob or spend the daily allowance again. Once the run has finished, submitting starts a\nnew run as usual.",
         "operationId": "create_autofit_api_v1_datasets__dataset_id__autofit_post",
         "parameters": [
           {

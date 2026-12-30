@@ -16,6 +16,8 @@ export type JobPhase = "idle" | "polling" | "succeeded" | "failed" | "cancelled"
 
 export interface JobState {
   phase: JobPhase;
+  /** The job this state is following (absent when idle). */
+  jobId?: string;
   /** Last status seen from the server (queued / running / …). */
   status?: JobOut["status"];
   /** The job's latest progress snapshot, when the server records one. */
@@ -78,16 +80,16 @@ export function useJobPolling(onFinished: (fitId: string) => void): {
       switch (job.status) {
         case "queued":
         case "running":
-          setState({ phase: "polling", status: job.status, progress: job.progress });
+          setState({ phase: "polling", status: job.status, progress: job.progress, jobId });
           schedule(Math.min(delayRef.current * 2, MAX_DELAY_MS));
           return;
         case "succeeded":
           stop();
           if (job.result_ref !== null) {
-            setState({ phase: "succeeded", status: job.status, fitId: job.result_ref });
+            setState({ phase: "succeeded", status: job.status, fitId: job.result_ref, jobId });
             finishedRef.current(job.result_ref);
           } else {
-            setState({ phase: "error", message: "the job finished but returned no fit" });
+            setState({ phase: "error", message: "the job finished but returned no fit", jobId });
           }
           return;
         case "failed":
@@ -97,18 +99,19 @@ export function useJobPolling(onFinished: (fitId: string) => void): {
             status: job.status,
             message: job.error_message ?? "the fit failed",
             code: job.error_code,
+            jobId,
           });
           return;
         case "cancelled":
           stop();
-          setState({ phase: "cancelled", status: job.status });
+          setState({ phase: "cancelled", status: job.status, jobId });
           return;
       }
     } catch (error) {
       if (stoppedRef.current) return;
       if (error instanceof ApiError && error.status !== 0) {
         stop();
-        setState({ phase: "error", message: error.message });
+        setState({ phase: "error", message: error.message, jobId });
         return;
       }
       failuresRef.current += 1;
@@ -117,6 +120,7 @@ export function useJobPolling(onFinished: (fitId: string) => void): {
         setState({
           phase: "error",
           message: "lost contact with the server while the job was running",
+          jobId,
         });
         return;
       }
@@ -132,7 +136,7 @@ export function useJobPolling(onFinished: (fitId: string) => void): {
       jobIdRef.current = jobId;
       delayRef.current = MIN_DELAY_MS;
       failuresRef.current = 0;
-      setState({ phase: "polling", status: "queued" });
+      setState({ phase: "polling", status: "queued", jobId });
       schedule(MIN_DELAY_MS);
     },
     [schedule, stop],
@@ -144,14 +148,14 @@ export function useJobPolling(onFinished: (fitId: string) => void): {
     try {
       const job = await api.request<JobOut>(`/jobs/${jobId}/cancel`, { method: "POST" });
       stop();
-      setState({ phase: "cancelled", status: job.status });
+      setState({ phase: "cancelled", status: job.status, jobId });
     } catch (error) {
       // 409 means the job finished between our poll and the cancel: the next poll (or
       // the terminal state it already set) wins; anything else is a real error.
       if (error instanceof ApiError && error.status === 409) return;
       if (!(error instanceof ApiError) || error.status === 0) return; // transient; keep polling
       stop();
-      setState({ phase: "error", message: error.message });
+      setState({ phase: "error", message: error.message, jobId });
     }
   }, [stop]);
 

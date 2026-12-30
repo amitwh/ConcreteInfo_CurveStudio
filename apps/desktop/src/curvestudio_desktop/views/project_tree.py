@@ -19,9 +19,16 @@ STAT_LABEL = "Statistics"
 
 
 def _stat_label(analysis: Analysis, titles: Mapping[str, str]) -> str:
-    """A stored statistics result's row: "Statistics — <tool title>"."""
-    tool = analysis.config["tool"]  # the model keeps a "stat" analysis's tool name here
-    return f"{STAT_LABEL} — {titles.get(tool, tool)}"
+    """A stored statistics result's row: "Statistics — <tool title>", or "Statistics".
+
+    A hand-edited or older archive's config may lack a usable tool name; the row still
+    gets a label instead of taking the whole project tree down with a KeyError.
+    """
+    config = analysis.config if isinstance(analysis.config, Mapping) else {}
+    tool = config.get("tool")
+    if isinstance(tool, str) and tool:
+        return f"{STAT_LABEL} — {titles.get(tool, tool)}"
+    return STAT_LABEL
 
 
 class ProjectTree(QTreeWidget):

@@ -16,7 +16,7 @@ import tempfile
 import threading
 import time
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager, redirect_stderr, redirect_stdout
+from contextlib import contextmanager, redirect_stderr, redirect_stdout, suppress
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import TracebackType
@@ -80,8 +80,9 @@ def append_crash_log(details: str, *, directory: Path | None = None) -> Exceptio
 
     An entry is a header line followed by the traceback and a blank line. A file that has
     reached :data:`CRASH_LOG_MAX_BYTES` is rotated first: it becomes ``crash.log.1``,
-    replacing any previous one. Never raises: a full disk must not stand between a crash
-    and its dialog, so the error is handed back to the caller to mention on stderr.
+    replacing any previous one. The log and its rotation are readable by the user only
+    (mode 0600 on POSIX). Never raises: a full disk must not stand between a crash and
+    its dialog, so the error is handed back to the caller to mention on stderr.
     """
     try:
         target = app_data_dir() if directory is None else directory
@@ -89,9 +90,20 @@ def append_crash_log(details: str, *, directory: Path | None = None) -> Exceptio
         path = target / CRASH_LOG_NAME
         with _crash_log_lock:
             if path.exists() and path.stat().st_size >= CRASH_LOG_MAX_BYTES:
-                path.replace(target / CRASH_LOG_ROTATED_NAME)
-            with path.open("a", encoding="utf-8") as handle:
-                handle.write(f"{crash_log_header()}\n{details.rstrip()}\n\n")
+                rotated = target / CRASH_LOG_ROTATED_NAME
+                path.replace(rotated)
+                with suppress(OSError):
+                    os.chmod(rotated, 0o600)
+            descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+            try:
+                with suppress(OSError):
+                    os.chmod(path, 0o600)  # tighten a file created by an earlier version
+                with os.fdopen(descriptor, "a", encoding="utf-8") as handle:
+                    descriptor = -1  # ownership passed to the file object
+                    handle.write(f"{crash_log_header()}\n{details.rstrip()}\n\n")
+            finally:
+                if descriptor != -1:
+                    os.close(descriptor)
     except Exception as failure:
         return failure
     return None
@@ -229,7 +241,7 @@ def build_main_window(
     injects its throwaway INI so it neither reads nor writes the user's config.
     """
     from curvestudio_desktop.controllers.project import ProjectController
-    from curvestudio_desktop.theme import apply_theme, theme_preference
+    from curvestudio_desktop.theme import apply_theme, font_scale_preference, theme_preference
     from curvestudio_desktop.views.dialogs import (
         DialogConfirmationProvider,
         DialogPathProvider,
@@ -240,7 +252,11 @@ def build_main_window(
     store = settings if settings is not None else QSettings()
     app = QApplication.instance()
     if app is not None:  # the remembered look applies before any icon is built
-        apply_theme(cast("QApplication", app), preference=theme_preference(store))
+        apply_theme(
+            cast("QApplication", app),
+            preference=theme_preference(store),
+            font_scale=font_scale_preference(store),
+        )
     controller = ProjectController(
         confirmation=DialogConfirmationProvider(),
         paths=DialogPathProvider(),
@@ -252,8 +268,13 @@ def build_main_window(
     return MainWindow(controller, settings=store, registry=registry, persist_layout=persist_layout)
 
 
-def run_app(argv: list[str] | None = None) -> int:
-    """Start the application: theme, crash guard, main window, event loop."""
+def run_app(argv: list[str] | None = None, *, project: Path | None = None) -> int:
+    """Start the application: theme, crash guard, main window, event loop.
+
+    ``project`` is an optional ``.cstudio`` path from the command line or a desktop
+    file association; the first window opens it, and a load failure is reported through
+    the window's normal error dialog rather than ending start-up.
+    """
     from curvestudio_desktop import startup_timing
     from curvestudio_desktop.theme import apply_theme
     from curvestudio_desktop.windows import WindowRegistry
@@ -272,7 +293,7 @@ def run_app(argv: list[str] | None = None) -> int:
         parent=app,
         settings=store,
     )
-    registry.spawn()
+    registry.spawn(Path(project) if project is not None else None)
     # The window is up: load the model library behind it (it refreshes the window when
     # it lands) and warm one Auto-fit worker, so an early run pays less of its start-up.
     # Deferred one turn of the event loop: the window's first paint must not compete with

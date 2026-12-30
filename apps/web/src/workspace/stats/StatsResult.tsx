@@ -7,7 +7,7 @@
  * dash, a p-value is read through `pText`, and a verdict states evidence, never proof.
  */
 
-import { Fragment, useState, type ReactElement } from "react";
+import { Fragment, useState, type ReactElement, type RefObject } from "react";
 import type {
   HypothesisTest,
   StatCheck,
@@ -23,6 +23,12 @@ import { StatsPlots } from "./StatsPlots";
 
 export interface StatsResultProps {
   result: ToolResult;
+  /** Which plot is selected; the component keeps its own state when omitted. */
+  plotIndex?: number;
+  /** Called when the reader chooses another plot (used with a controlled `plotIndex`). */
+  onPlotIndexChange?: (index: number) => void;
+  /** The live root of the selected plot, for the PDF export's capture. */
+  plotRef?: RefObject<HTMLDivElement | null>;
 }
 
 const DASH = "—";
@@ -201,15 +207,27 @@ function ResultTable({ table }: { table: StatTable }): ReactElement {
   );
 }
 
-export function StatsResult({ result }: StatsResultProps): ReactElement {
-  const [plotIndex, setPlotIndex] = useState(0);
+export function StatsResult({
+  result,
+  plotIndex: controlledPlotIndex,
+  onPlotIndexChange,
+  plotRef,
+}: StatsResultProps): ReactElement {
+  const [localPlotIndex, setLocalPlotIndex] = useState(0);
+  const plotIndex = controlledPlotIndex ?? localPlotIndex;
+  const selectPlot = (index: number): void => {
+    if (controlledPlotIndex === undefined) setLocalPlotIndex(index);
+    onPlotIndexChange?.(index);
+  };
   const listed = result.excluded.slice(0, EXCLUDED_LISTED_MAX);
   const remaining = result.excluded.length - listed.length + result.excluded_unlisted;
 
   return (
     <div>
       <h2>{result.title}</h2>
-      <p className="hint">{`Confidence level: ${confidenceText(result.level)}`}</p>
+      {result.level != null && (
+        <p className="hint">{`Confidence level: ${confidenceText(result.level)}`}</p>
+      )}
 
       <section aria-label="Estimates">
         <h3>Estimates</h3>
@@ -278,7 +296,12 @@ export function StatsResult({ result }: StatsResultProps): ReactElement {
       {result.plots.length > 0 && (
         <section aria-label="Plots">
           <h3>Plots</h3>
-          <StatsPlots plots={result.plots} index={plotIndex} onSelect={setPlotIndex} />
+          <StatsPlots
+            plots={result.plots}
+            index={plotIndex}
+            onSelect={selectPlot}
+            plotRef={plotRef}
+          />
         </section>
       )}
 

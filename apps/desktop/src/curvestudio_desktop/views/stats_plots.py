@@ -16,7 +16,7 @@ the outliers beyond them).
 
 from typing import TYPE_CHECKING, Any
 
-from curvestudio_desktop.theme import current_scheme
+from curvestudio_desktop.theme import current_scheme, current_tokens
 
 if TYPE_CHECKING:
     import pyqtgraph as pg
@@ -34,12 +34,15 @@ if TYPE_CHECKING:
 NOTE_NAME = "statsPlotNote"
 """The object name of the label a plot's note is drawn in."""
 
-_MUTED = "#8C8C8C"
-"""The neutral pen of a reference line and of the box-plot furniture."""
 _LINE_WIDTH = 1.2
 _BOX_WIDTH = 0.6
 _CAP_WIDTH = 0.25
 _NOTE_Z = 20.0
+
+
+def _muted_colour() -> str:
+    """The neutral pen of a reference line and box-plot furniture, from the active theme."""
+    return current_tokens()["muted"]
 
 
 def draw_stats_plot(plot_item: pg.PlotItem, plot: Plot) -> list[Any]:
@@ -121,7 +124,7 @@ def _reference_line(plot_item: pg.PlotItem, line: Line) -> pg.PlotDataItem:
     item = pg.PlotDataItem(
         np.asarray([line.x0, line.x1], dtype=np.float64),
         np.asarray([line.y0, line.y1], dtype=np.float64),
-        pen=pg.mkPen(_MUTED, width=_LINE_WIDTH),
+        pen=pg.mkPen(_muted_colour(), width=_LINE_WIDTH),
     )
     plot_item.addItem(item)
     return item
@@ -213,6 +216,7 @@ def _box(plot_item: pg.PlotItem, plot: BoxPlot, *, dark: bool) -> list[Any]:
     from curvestudio_plotting.palette import curve_style, data_color
 
     neutral = data_color(dark=dark)
+    muted = _muted_colour()
 
     accent, _width = curve_style(1)
     items: list[Any] = []
@@ -226,7 +230,7 @@ def _box(plot_item: pg.PlotItem, plot: BoxPlot, *, dark: bool) -> list[Any]:
             height=[box.q3 - box.q1],
             width=_BOX_WIDTH,
             brush=pg.mkBrush(neutral),
-            pen=pg.mkPen(_MUTED),
+            pen=pg.mkPen(muted),
         )
         median = pg.PlotDataItem(
             [x - _BOX_WIDTH / 2.0, x + _BOX_WIDTH / 2.0],
@@ -255,7 +259,7 @@ def _box(plot_item: pg.PlotItem, plot: BoxPlot, *, dark: bool) -> list[Any]:
                 box.upper_whisker,
             ],
             connect="pairs",
-            pen=pg.mkPen(_MUTED, width=_LINE_WIDTH),
+            pen=pg.mkPen(muted, width=_LINE_WIDTH),
         )
         items.extend((body, median, whiskers))
         for item in (body, median, whiskers):

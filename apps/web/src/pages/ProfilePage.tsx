@@ -31,6 +31,16 @@ import { fmtBytes, fmtDate } from "../format";
 /** The profile's key in the query cache; every change below writes its answer here. */
 const ME_KEY = ["me"] as const;
 
+/** Only an absolute https link may be offered as a billing portal target. */
+function httpsPortalUrl(raw: string): string | null {
+  try {
+    const url = new URL(raw);
+    return url.protocol === "https:" ? url.toString() : null;
+  } catch {
+    return null;
+  }
+}
+
 export function ProfilePage(): ReactElement {
   const meQuery = useQuery({ queryKey: ME_KEY, queryFn: () => api.me() });
 
@@ -82,10 +92,10 @@ function Profile({ me }: { me: MeOut }): ReactElement {
         change={async (error_reports) => api.updatePreferences({ error_reports })}
         hint={
           <>
-            When something goes wrong, an anonymous report helps us fix it. Reports never
-            include your account, your projects or your data. Activating a licence sends your
-            account id and the licence key to ConcreteInfo's licensing service, which stores
-            nothing else about your account.
+            When something goes wrong, an anonymous report helps us fix it — sent only while
+            this switch is on. Reports never include your account, your projects or your
+            data. Activating a licence sends your account id and the licence key to
+            ConcreteInfo's licensing service, which stores nothing else about your account.
           </>
         }
       />
@@ -224,8 +234,8 @@ function AccountSection({ me }: { me: MeOut }): ReactElement {
   const saveName = async (event: FormEvent<HTMLFormElement>): Promise<void> => {
     event.preventDefault();
     const trimmed = name.trim();
-    if (trimmed === "") {
-      section.fail("Enter a name.");
+    if (trimmed.length > 100) {
+      section.fail("the name must be at most 100 characters");
       return;
     }
     await section.run(async () => {
@@ -244,6 +254,10 @@ function AccountSection({ me }: { me: MeOut }): ReactElement {
 
   const changePassword = async (event: FormEvent<HTMLFormElement>): Promise<void> => {
     event.preventDefault();
+    if (newPassword.length < 10 || newPassword.length > 128) {
+      section.fail("the password must be between 10 and 128 characters");
+      return;
+    }
     const changed = await section.run(async () => {
       const next = await api.changePassword(currentPassword, newPassword);
       onSaved(next);
@@ -354,6 +368,7 @@ function PlanSection({ me }: { me: MeOut }): ReactElement {
   const onSaved = useApply();
   const ids = useId();
   const { plan, usage, licence, billing } = me;
+  const portalUrl = billing == null ? null : httpsPortalUrl(billing.portal_url);
   const [licenceKey, setLicenceKey] = useState("");
   const [confirming, setConfirming] = useState(false);
   const { locked, error } = section;
@@ -443,11 +458,11 @@ function PlanSection({ me }: { me: MeOut }): ReactElement {
           </>
         ) : (
           <>
-            {billing.portal_url !== "" && (
+            {portalUrl !== null && (
               <p>
                 <a
                   className="btn"
-                  href={billing.portal_url}
+                  href={portalUrl}
                   target="_blank"
                   rel="noopener noreferrer"
                 >

@@ -197,6 +197,72 @@ def test_weight_remap_applies_weights(qtbot, write_file) -> None:
     assert outcome.xy.weights is not None
 
 
+# -- xlsx sheet selection --------------------------------------------------------------
+
+
+def _two_sheet_workbook(path):
+    from openpyxl import Workbook
+
+    workbook = Workbook()
+    first = workbook.active
+    assert first is not None
+    first.title = "First"
+    first.append(["a", "b"])
+    for row in ((1, 2.0), (2, 4.1), (3, 6.2), (4, 7.9), (5, 10.3)):
+        first.append(row)
+    second = workbook.create_sheet("Other")
+    second.append(["time", "strength"])
+    for row in ((10, 20.0), (20, 25.0), (30, 31.5), (40, 38.0), (50, 44.5)):
+        second.append(row)
+    workbook.save(path)
+    return path
+
+
+def test_xlsx_with_multiple_sheets_offers_a_selector_and_imports_the_chosen_sheet(
+    qtbot, tmp_path
+) -> None:
+    path = _two_sheet_workbook(tmp_path / "workbook.xlsx")
+    dialog = ImportDialog(path=path)
+    qtbot.addWidget(dialog)
+
+    assert dialog.sheet_choices() == ["First", "Other"]
+    assert dialog.sheet_selector_visible() is True
+    assert dialog.selected_sheet() == "First"
+    assert dialog.column_choices() == ["a", "b"]
+    assert dialog.outcome() is not None and dialog.outcome().xy is not None
+
+    dialog.select_sheet("Other")
+    assert dialog.selected_sheet() == "Other"
+    assert dialog.column_choices() == ["time", "strength"]
+    outcome = dialog.outcome()
+    assert outcome is not None and outcome.xy is not None
+    assert (outcome.x_column, outcome.y_column) == ("time", "strength")
+    assert outcome.columns == ("time", "strength")
+    assert dialog.ok_enabled() is True
+
+
+def test_xlsx_with_one_sheet_hides_the_selector_and_still_imports(qtbot, tmp_path) -> None:
+    from openpyxl import Workbook
+
+    workbook = Workbook()
+    sheet = workbook.active
+    assert sheet is not None
+    sheet.title = "Only"
+    sheet.append(["x", "y"])
+    for row in ((1, 2.0), (2, 4.1), (3, 6.2), (4, 7.9), (5, 10.3)):
+        sheet.append(row)
+    path = tmp_path / "single.xlsx"
+    workbook.save(path)
+
+    dialog = ImportDialog(path=path)
+    qtbot.addWidget(dialog)
+    assert dialog.sheet_choices() == ["Only"]
+    assert dialog.sheet_selector_visible() is False
+    outcome = dialog.outcome()
+    assert outcome is not None and outcome.xy is not None
+    assert (outcome.x_column, outcome.y_column) == ("x", "y")
+
+
 # -- the embedded spreadsheet grid -------------------------------------------------------
 
 

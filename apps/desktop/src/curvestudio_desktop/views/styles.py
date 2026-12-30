@@ -178,6 +178,11 @@ QTableView::item:selected, QTreeWidget::item:selected, QListWidget::item:selecte
     background: $selection;
     color: $heading;
 }
+QTableView:focus, QTreeWidget:focus, QTreeView:focus, QListWidget:focus {
+    border: 2px solid $accent;
+    outline: 2px solid $accent;
+    outline-offset: -2px;
+}
 QTableCornerButton::section {
     background: $bg;
     border: none;
@@ -203,6 +208,23 @@ QPushButton:disabled {
     background: $bg;
     color: $muted;
     border-color: $border;
+}
+/* A visible keyboard-focus ring for every interactive control, in both themes. */
+QPushButton:focus, QToolButton:focus {
+    outline: 2px solid $accent;
+    outline-offset: 1px;
+}
+QPushButton[role="primary"]:focus, QPushButton[role="destructive"]:focus,
+QPushButton[segment="true"]:checked:focus {
+    outline: 2px solid $heading;
+    outline-offset: 1px;
+}
+QCheckBox:focus, QRadioButton:focus {
+    outline: 2px solid $accent;
+    outline-offset: 1px;
+}
+QCheckBox:focus::indicator, QRadioButton:focus::indicator {
+    border: 2px solid $accent;
 }
 QPushButton[role="primary"] {
     background: $accent;
@@ -266,6 +288,8 @@ QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox, QPlainTextEdit {
 }
 QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus, QPlainTextEdit:focus {
     border-color: $accent;
+    outline: 2px solid $accent;
+    outline-offset: -2px;
 }
 QLineEdit:disabled, QComboBox:disabled, QSpinBox:disabled,
 QDoubleSpinBox:disabled, QPlainTextEdit:disabled {
@@ -485,6 +509,13 @@ QTableView#rankingTable::item {
 }
 QHeaderView#rankingTableHeader::section {
     padding: 5px 4px;
+}
+QLabel#emptyStartTitle {
+    font-size: 13pt;
+    font-weight: 600;
+}
+QLabel#emptyStartIntro, QLabel#emptyStartRecentTitle {
+    color: $muted;
 }
 """
 )

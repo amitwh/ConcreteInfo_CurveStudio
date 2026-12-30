@@ -238,9 +238,10 @@ class StatsResultView(QWidget):
         column.setSpacing(6)
         self._texts.append(result.title)
         column.addWidget(_line("statsTitle", result.title))
-        level = f"{result.level * 100:g}% confidence"
-        self._texts.append(level)
-        column.addWidget(_line("statsLevel", level))
+        if result.level is not None:
+            level = f"{result.level * 100:g}% confidence"
+            self._texts.append(level)
+            column.addWidget(_line("statsLevel", level))
         if result.estimates:
             self._add_estimates(column, result)
         if result.tests:

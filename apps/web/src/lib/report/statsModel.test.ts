@@ -83,6 +83,11 @@ describe("statsReportModel", () => {
     expect(report.reportNo).toBe("CS-20261213-080005");
   });
 
+  it("leaves the confidence level absent when the tool builds no interval", () => {
+    const report = statsReportModel(result({ level: null }), META);
+    expect(report.level).toBeNull();
+  });
+
   it("formats a missing number as an em dash, never a zero", () => {
     const report = statsReportModel(result(), META);
     expect(report.estimates[1]).toEqual({

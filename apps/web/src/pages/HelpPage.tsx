@@ -111,7 +111,10 @@ function jumpTo(id: string): void {
   const element = document.getElementById(id);
   if (element === null) return;
   if (typeof element.scrollIntoView === "function") {
-    element.scrollIntoView({ behavior: "smooth", block: "start" });
+    const reduced =
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    element.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "start" });
   }
 }
 

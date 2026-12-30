@@ -10,6 +10,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useState,
   type ReactNode,
@@ -40,7 +41,9 @@ export function preferredTheme(): Theme {
 export function ThemeProvider({ children }: { children: ReactNode }): ReactNode {
   const [theme, setTheme] = useState<Theme>(preferredTheme);
 
-  useEffect(() => {
+  // The inline script in index.html sets this before first paint; this keeps it in step
+  // before paint on every toggle too.
+  useLayoutEffect(() => {
     document.documentElement.dataset.theme = theme;
   }, [theme]);
 

@@ -270,6 +270,38 @@ describe("RankingTable", () => {
     expect(onOpen).toHaveBeenCalledWith("c");
   });
 
+  it("does not treat Enter on a row control as opening the selected row", async () => {
+    const rows = [row("a", { rank: 1 })];
+    const onSelect = vi.fn();
+    const onOpen = vi.fn();
+    render(
+      <RankingTable
+        rows={rows}
+        selectedId="a"
+        curvesAvailable={new Set(["a"])}
+        onSelect={onSelect}
+        onOpen={onOpen}
+      />,
+    );
+    const user = userEvent.setup();
+
+    const actions = screen.getByRole("button", { name: "Row actions for Model a" });
+    actions.focus();
+    await user.keyboard("{Enter}");
+    expect(onOpen).not.toHaveBeenCalled();
+
+    const copy = screen.getByRole("button", { name: "Copy equation" });
+    copy.focus();
+    await user.keyboard("{Enter}");
+    expect(onOpen).not.toHaveBeenCalled();
+
+    // Arrow keys from a control also stay with the control, not the table selection.
+    onSelect.mockClear();
+    copy.focus();
+    await user.keyboard("{ArrowDown}");
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+
   it("exposes the actions cell class that anchors the sticky column", () => {
     renderTable([row("a")]);
     const header = screen.getByRole("columnheader", { name: "Actions" });

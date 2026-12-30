@@ -57,7 +57,7 @@ if TYPE_CHECKING:
     from curvestudio.data import Dataset
     from curvestudio.tools.stats import Plot, ToolInfo, ToolResult
     from curvestudio.tools.stats.registry import RequestField
-from curvestudio_desktop.jobs import JobRunner
+from curvestudio_desktop.jobs import JobHandle, JobRunner
 from curvestudio_desktop.views.searchable_combo import SearchableComboBox
 from curvestudio_desktop.views.stats_result_view import StatsResultView
 
@@ -321,6 +321,8 @@ class StatsView(QWidget):
         self._run_dataset: str | None = None
         self._run_tool: str | None = None
         self._run_choices: dict[str, Any] = {}
+        self._run_handle: JobHandle | None = None
+        self._run_serial = 0
         self._message: str | None = None
         self._shown_result: ToolResult | None = None
         self._shown_dataset: str | None = None
@@ -337,6 +339,11 @@ class StatsView(QWidget):
         self.tool_preview.setAccessibleName("What this will do")
         self.run_button = QPushButton(RUN_TEXT)
         self.run_button.setObjectName("statsRunButton")
+        self.cancel_button = QPushButton("Cancel")
+        self.cancel_button.setObjectName("statsCancelButton")
+        self.cancel_button.setToolTip("Stop the running statistics tool")
+        self.cancel_button.hide()
+        self.cancel_button.clicked.connect(self._cancel_run)
         self.status_label = QLabel("")
         self.status_label.setObjectName("statsStatusLabel")
         self.status_label.setWordWrap(True)
@@ -353,7 +360,10 @@ class StatsView(QWidget):
         form_layout.addWidget(self.tool_summary)
         form_layout.addWidget(self.tool_preview)
         form_layout.addWidget(fields_host)
-        form_layout.addWidget(self.run_button)
+        run_row = QHBoxLayout()
+        run_row.addWidget(self.run_button)
+        run_row.addWidget(self.cancel_button)
+        form_layout.addLayout(run_row)
         form_layout.addWidget(self.status_label)
         form_layout.addStretch(1)
         form_scroll = QScrollArea()
@@ -606,8 +616,11 @@ class StatsView(QWidget):
         if self._running:
             self.run_button.setEnabled(False)
             self.run_button.setText(RUNNING_TEXT)
+            self.cancel_button.setVisible(True)
+            self.cancel_button.setEnabled(True)
             self.status_label.setText("")
             return
+        self.cancel_button.hide()
         reason = self._missing_reason()
         self.run_button.setEnabled(reason is None)
         self.run_button.setText(RUN_TEXT)
@@ -646,16 +659,52 @@ class StatsView(QWidget):
         self._run_dataset = self._selection.active_id
         self._run_tool = tool
         self._run_choices = dict(choices)
+        self._run_handle = None
+        self._run_serial += 1
+        serial = self._run_serial
         self._update_run_state()
-        self._jobs.submit(
+
+        def on_result(result: ToolResult, s: int = serial) -> None:
+            if s != self._run_serial:
+                return
+            self._on_result(result)
+
+        def on_error(error: BaseException, s: int = serial) -> None:
+            if s != self._run_serial:
+                return
+            self._on_error(error)
+
+        def on_settled(s: int = serial) -> None:
+            if s != self._run_serial:
+                return
+            self._on_settled()
+
+        handle = self._jobs.submit(
             _stats_jobs().run_selected,
             dataset,
             tool,
             choices,
-            on_result=self._on_result,
-            on_error=self._on_error,
-            on_settled=self._on_settled,
+            on_result=on_result,
+            on_error=on_error,
+            on_settled=on_settled,
         )
+        if self._running and self._run_serial == serial:
+            # synchronous runners settle inside submit(); only a still-running job keeps a handle
+            self._run_handle = handle
+
+    def _cancel_run(self) -> None:
+        """Stop the running statistics job: cancel its handle and reset the form at once."""
+        if not self._running:
+            return
+        handle = self._run_handle
+        self._run_handle = None
+        self._run_serial += 1  # a late result or settle from the old job is dropped
+        self._running = False
+        cancel = getattr(handle, "cancel", None)
+        if callable(cancel):
+            cancel()
+        self._message = "Cancelled."
+        self._update_run_state()
 
     def _on_result(self, result: ToolResult) -> None:
         if not self._still_current():

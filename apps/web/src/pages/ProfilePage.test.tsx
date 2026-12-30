@@ -223,22 +223,18 @@ describe("ProfilePage — Account", () => {
     expect(screen.getByDisplayValue("Amit H")).toBeTruthy();
   });
 
-  it("refuses a blank name in the page, without a request", async () => {
+  it("clears the name when the field is blank", async () => {
     const user = await opened();
     const input = screen.getByLabelText("Name");
     expect(input.getAttribute("maxlength")).toBe("100");
     // styles.css styles inputs by their type attribute: without it the field is unstyled
     expect(input.getAttribute("type")).toBe("text");
 
+    vi.mocked(api.updateMe).mockResolvedValue({ ...ME, name: "" });
     await user.clear(input);
     await user.click(screen.getByRole("button", { name: "Save" }));
-    expect((await screen.findByRole("alert")).textContent).toMatch(/enter a name/i);
-
-    await user.type(input, "   ");
-    await user.click(screen.getByRole("button", { name: "Save" }));
-    expect(screen.getByRole("alert").textContent).toMatch(/enter a name/i);
-    expect(api.updateMe).not.toHaveBeenCalled();
-    expect(auth.updateUser).not.toHaveBeenCalled();
+    await waitFor(() => expect(api.updateMe).toHaveBeenCalledWith(""));
+    expect(auth.updateUser).toHaveBeenCalledWith({ ...ME, name: "" });
   });
 
   it("shows the server's reason when it refuses a name", async () => {
@@ -277,6 +273,16 @@ describe("ProfilePage — Account", () => {
     expect(auth.updateUser).toHaveBeenCalledWith(ME);
     expect(await statusText()).toBe("Password changed. Other devices were signed out.");
     expect(screen.getByLabelText("New password")).toHaveProperty("value", "");
+  });
+
+  it("rejects a new password outside 10–128 characters without calling the API", async () => {
+    const user = await opened();
+    await user.type(screen.getByLabelText("Current password"), "old-pass-123");
+    await user.type(screen.getByLabelText("New password"), "short");
+    await user.click(screen.getByRole("button", { name: "Change password" }));
+
+    expect((await screen.findByRole("alert")).textContent).toMatch(/10 and 128/);
+    expect(api.changePassword).not.toHaveBeenCalled();
   });
 
   it("shows the server's message for a wrong current password", async () => {
@@ -414,6 +420,15 @@ describe("ProfilePage — the licence card", () => {
     const plan = section("Plan and usage");
     expect(within(plan).queryByRole("link", { name: "Upgrade" })).toBeNull();
     expect(within(plan).getByLabelText(/licence key/i)).toBeTruthy();
+  });
+
+  it.each([
+    "http://licence.example.test/pricing",
+    "javascript:alert(1)",
+    "licence.example.test/pricing",
+  ])("rejects a non-https portal address %s and shows no Upgrade link", async (portalUrl) => {
+    await opened({ ...ME, billing: { portal_url: portalUrl } });
+    expect(within(section("Plan and usage")).queryByRole("link", { name: "Upgrade" })).toBeNull();
   });
 
   it("shows the held licence's status and expiry, and no activation controls", async () => {

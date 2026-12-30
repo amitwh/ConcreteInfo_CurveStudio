@@ -1,11 +1,12 @@
 """FitAuditView: what a finished fit's evidence shows, check by check — the Fit audit tab.
 
-The audit is ``curvestudio.tools.audit_fit``: a pure, fast reading of the bundle, computed in
-place each time a bundle is shown, so the view keeps no numbers of its own and rewords
-nothing. At the top sit the overall verdict and the audit's summary, with the counts it
-rests on and the rows that took no part. Then comes one block per check, in the audit's
-order: a badge, the title, the evidence, the statistic and the threshold a verdict turned
-on (each when the check has it), the explanation, and the next step when there is one. A
+The audit is ``curvestudio.tools.audit_fit``: a pure reading of the bundle, computed in a
+background job each time a bundle is shown (the result of a fit shown earlier is dropped),
+so the view keeps no numbers of its own and rewords nothing. At the top sit the overall
+verdict and the audit's summary, with the counts it rests on and the rows that took no
+part. Then comes one block per check, in the audit's order: a badge, the title, the
+evidence, the statistic and the threshold a verdict turned on (each when the check has
+it), the explanation, and the next step when there is one. A
 check that had no number to read (``not_applicable``) is quiet: its title, the evidence
 that says why, and a next step when the tool set one. A verdict is a statement of evidence,
 never of proof — the tools' wording obeys this, and none of it is reworded here.
@@ -25,7 +26,7 @@ interest in any job still running for the fit that was.
 
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Literal, Protocol
+from typing import TYPE_CHECKING, Any, Literal, Protocol
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
@@ -39,6 +40,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from curvestudio_desktop.jobs import JobRunner
 from curvestudio_desktop.views.fit_summary import apply_status_badge, apply_verdict_badge
 
 if TYPE_CHECKING:
@@ -66,6 +68,13 @@ FOLD_CHOICES: tuple[tuple[str, int | Literal["loo"]], ...] = (
 RUN_TEXT = "Run cross-validation check"
 RUN_AGAIN_TEXT = "Run again"
 RUNNING_TEXT = "Running cross-validation…"
+
+
+def _analysis_jobs() -> Any:
+    """The job bodies module, imported on first use (it pulls the tools stack)."""
+    from curvestudio_desktop.controllers import analysis_jobs
+
+    return analysis_jobs
 
 
 class CrossValidateCaller(Protocol):
@@ -249,14 +258,21 @@ class FitAuditView(QWidget):
     """The Fit audit tab's content: an audit laid out as the tools give it."""
 
     def __init__(
-        self, parent: QWidget | None = None, *, cross_validate_fn: CrossValidateCaller | None = None
+        self,
+        parent: QWidget | None = None,
+        *,
+        cross_validate_fn: CrossValidateCaller | None = None,
+        jobs: JobRunner | None = None,
     ) -> None:
         super().__init__(parent)
         self._cross_validate_fn = cross_validate_fn
+        self._jobs = jobs if jobs is not None else JobRunner(self)
         self._bundle: FitBundle | None = None
         self._spec: FitSpec | None = None
         self._ranking: AutoFitResult | None = None
         self._audit: FitAudit | None = None
+        self._audit_serial = 0
+        """Counts shown fits: a late audit result for a fit shown earlier is dropped."""
         self._blocks: list[_Block] = []
         self._cv: CrossValidation | None = None
         self._cv_serial = 0
@@ -335,25 +351,59 @@ class FitAuditView(QWidget):
     def clear(self) -> None:
         """No fit is shown: nothing of the fit that was stays on the tab."""
         self._bundle = self._spec = self._ranking = None
+        self._audit_serial += 1  # a still-running audit for the fit that was is dropped
         self._reset_cross_validation()
         self._lay_out(None)
         self._sync_cross_validation_button()
 
     def _audit_and_lay_out(self) -> None:
-        """Audit the shown fit with whatever cross-validation it has, then lay the audit out."""
-        from curvestudio.tools import ToolError, audit_fit
+        """Audit the shown fit with whatever cross-validation it has, then lay the audit out.
 
+        The computation runs on a worker (or inline when the injected runner is the
+        synchronous one); the serial marks which shown fit the result belongs to.
+        """
         bundle = self._bundle
         if bundle is None:
             return
-        try:
-            audit = audit_fit(bundle, spec=self._spec, ranking=self._ranking, cv=self._cv)
-        except ToolError as exc:  # a bundle with no observations: the tool's own words say so
-            self._lay_out(None)
-            apply_status_badge(self.overall_badge, "Not applicable", state="not_applicable")
-            self._show(self.summary_label, str(exc))
-            return
+        self._audit_serial += 1
+        serial = self._audit_serial
+        spec, ranking, cv = self._spec, self._ranking, self._cv
+        self._lay_out(None)  # never show the previous fit's audit while this one computes
+        self._sync_cross_validation_button()
+
+        def delivered(result: Any) -> None:
+            self._deliver_audit(serial, result)
+
+        def failed(error: BaseException) -> None:
+            self._audit_failed(serial, error)
+
+        self._jobs.submit(
+            _analysis_jobs().audit_fit_job,
+            bundle,
+            spec,
+            ranking,
+            cv,
+            on_result=delivered,
+            on_error=failed,
+        )
+
+    def _deliver_audit(self, serial: int, audit: FitAudit) -> None:
+        if serial != self._audit_serial:
+            return  # a fit shown earlier (or cleared): its audit is not on the tab now
         self._lay_out(audit)
+        self._sync_cross_validation_button()
+
+    def _audit_failed(self, serial: int, error: BaseException) -> None:
+        if serial != self._audit_serial:
+            return
+        from curvestudio.tools import ToolError
+
+        if not isinstance(error, ToolError):
+            raise error
+        self._lay_out(None)
+        apply_status_badge(self.overall_badge, "Not applicable", state="not_applicable")
+        self._show(self.summary_label, str(error))
+        self._sync_cross_validation_button()
 
     def _lay_out(self, audit: FitAudit | None) -> None:
         self._audit = audit

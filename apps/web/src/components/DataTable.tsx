@@ -65,48 +65,50 @@ export function DataTable<T extends RowData>({
   if (rows.length === 0) return <>{empty}</>;
 
   return (
-    <table className="table table--compact">
-      <caption className="sr-only">{caption}</caption>
-      <thead>
-        {table.getHeaderGroups().map((group) => (
-          <tr key={group.id}>
-            {group.headers.map((header) => (
-              <th
-                key={header.id}
-                scope="col"
-                className={header.column.columnDef.meta?.num ? "num" : undefined}
-              >
-                {header.isPlaceholder
-                  ? null
-                  : flexRender(header.column.columnDef.header, header.getContext())}
-              </th>
-            ))}
-          </tr>
-        ))}
-      </thead>
-      <tbody>
-        {table.getRowModel().rows.map((row) => (
-          <tr key={row.id}>
-            {row.getAllCells().map((cell) => {
-              const meta = cell.column.columnDef.meta;
-              const render = cell.column.columnDef.cell;
-              const context = cell.getContext();
-              // flexRender wraps a cell function in an element; its text is read here for the title.
-              const value = typeof render === "function" ? render(context) : render;
-              const content = isText(value) ? value : flexRender(render, context);
-              const className = [meta?.num ? "num" : "", meta?.truncate ? "truncate" : ""]
-                .filter(Boolean)
-                .join(" ");
-              const title = meta?.truncate && isText(value) ? String(value) : undefined;
-              return (
-                <td key={cell.id} className={className === "" ? undefined : className} title={title}>
-                  {content}
-                </td>
-              );
-            })}
-          </tr>
-        ))}
-      </tbody>
-    </table>
+    <div className="table-wrap">
+      <table className="table table--compact">
+        <caption className="sr-only">{caption}</caption>
+        <thead>
+          {table.getHeaderGroups().map((group) => (
+            <tr key={group.id}>
+              {group.headers.map((header) => (
+                <th
+                  key={header.id}
+                  scope="col"
+                  className={header.column.columnDef.meta?.num ? "num" : undefined}
+                >
+                  {header.isPlaceholder
+                    ? null
+                    : flexRender(header.column.columnDef.header, header.getContext())}
+                </th>
+              ))}
+            </tr>
+          ))}
+        </thead>
+        <tbody>
+          {table.getRowModel().rows.map((row) => (
+            <tr key={row.id}>
+              {row.getAllCells().map((cell) => {
+                const meta = cell.column.columnDef.meta;
+                const render = cell.column.columnDef.cell;
+                const context = cell.getContext();
+                // flexRender wraps a cell function in an element; its text is read here for the title.
+                const value = typeof render === "function" ? render(context) : render;
+                const content = isText(value) ? value : flexRender(render, context);
+                const className = [meta?.num ? "num" : "", meta?.truncate ? "truncate" : ""]
+                  .filter(Boolean)
+                  .join(" ");
+                const title = meta?.truncate && isText(value) ? String(value) : undefined;
+                return (
+                  <td key={cell.id} className={className === "" ? undefined : className} title={title}>
+                    {content}
+                  </td>
+                );
+              })}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }

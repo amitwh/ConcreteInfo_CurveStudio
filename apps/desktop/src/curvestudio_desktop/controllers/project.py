@@ -70,9 +70,10 @@ def unique_id(name: str, taken: set[str]) -> str:
 class ProjectController(QObject):
     """Owns the current project and every operation that changes it.
 
-    Mutations (import, remove, rename) rebuild the frozen ``Project`` and push the
-    previous state onto a bounded undo stack. Open/new/save never touch the stack:
-    undo is for edits, not for file operations.
+    Mutations (import, remove, rename, analysis store) rebuild the frozen ``Project``
+    and push the previous state onto a bounded undo stack; undo/redo walk that history
+    and the dirty flag is recomputed against the saved-state marker. Open/new reset the
+    history, and save moves the marker: undo is for edits, not for file operations.
     """
 
     project_replaced = Signal()
@@ -97,6 +98,7 @@ class ProjectController(QObject):
     dirty_changed = Signal(bool)
     recent_files_changed = Signal()
     undo_available_changed = Signal(bool)
+    redo_available_changed = Signal(bool)
     status_message = Signal(str)
 
     def __init__(
@@ -121,7 +123,12 @@ class ProjectController(QObject):
         self._project: Project | None = None
         self._path: Path | None = None
         self._dirty = False
-        self._undo_stack: list[Project] = []
+        self._undo_stack: list[tuple[Project, int]] = []
+        self._redo_stack: list[tuple[Project, int]] = []
+        self._state_id = 0
+        self._saved_state_id = 0
+        self._next_state_id = 1
+        self._replaying_history = False
         self._state_provider: Callable[[], dict[str, Any]] | None = None
 
     def set_state_provider(self, provider: Callable[[], dict[str, Any]] | None) -> None:
@@ -164,6 +171,15 @@ class ProjectController(QObject):
         return bool(self._undo_stack)
 
     @property
+    def can_redo(self) -> bool:
+        return bool(self._redo_stack)
+
+    @property
+    def replaying_history(self) -> bool:
+        """Whether the current ``project_replaced`` emission is an undo/redo replay."""
+        return self._replaying_history
+
+    @property
     def confirmation(self) -> ConfirmationProvider:
         return self._confirmation
 
@@ -183,8 +199,7 @@ class ProjectController(QObject):
             return False
         self._project = new_empty_project(self._now)
         self._path = None
-        self._undo_stack.clear()
-        self._emit_undo_available()
+        self._reset_history()
         self._set_dirty(False)
         self.project_replaced.emit()
         self.status_message.emit("New project created")
@@ -230,8 +245,7 @@ class ProjectController(QObject):
             return False
         self._project = project
         self._path = path
-        self._undo_stack.clear()
-        self._emit_undo_available()
+        self._reset_history()
         self._set_dirty(False)
         self._touch_recent(path)
         self.project_replaced.emit()
@@ -287,7 +301,8 @@ class ProjectController(QObject):
         """The GUI half of saving: adopt the written state and path, clear dirty."""
         self._project = project  # the merged state is the new in-memory truth
         self._path = target
-        self._set_dirty(False)
+        self._saved_state_id = self._state_id
+        self._sync_dirty()
         self._touch_recent(target)
         self.status_message.emit(f"Saved {target.name}")
 
@@ -374,7 +389,7 @@ class ProjectController(QObject):
                 ProjectDataset(id=dataset_id, name=outcome.dataset.name, dataset=outcome.dataset),
             )
         )
-        self._set_dirty(True)
+        self._sync_dirty()
         self.dataset_imported.emit(dataset_id, outcome)
         self.datasets_changed.emit()
         self.status_message.emit(
@@ -395,7 +410,7 @@ class ProjectController(QObject):
             datasets=tuple(e for e in self._project.datasets if e.id != dataset_id),
             analyses=kept_analyses,
         )
-        self._set_dirty(True)
+        self._sync_dirty()
         self.datasets_changed.emit()
         self.status_message.emit(f"Removed dataset {entry.name}")
         return True
@@ -417,7 +432,7 @@ class ProjectController(QObject):
             for e in self._project.datasets
         )
         self._project = self._rebuilt(datasets=datasets)
-        self._set_dirty(True)
+        self._sync_dirty()
         self.dataset_renamed.emit(dataset_id)
         self.status_message.emit(f"Renamed dataset to {name}")
         return True
@@ -436,7 +451,7 @@ class ProjectController(QObject):
         kept = tuple(entry for entry in self._project.analyses if entry.id != analysis.id)
         self._push_undo()
         self._project = self._rebuilt(analyses=(*kept, analysis))
-        self._set_dirty(True)
+        self._sync_dirty()
         self.analyses_changed.emit()
 
     # -- undo -------------------------------------------------------------------------------
@@ -445,11 +460,34 @@ class ProjectController(QObject):
         """Restore the state before the last edit. Returns ``False`` at the stack bottom."""
         if not self._undo_stack:
             return False
-        self._project = self._undo_stack.pop()
-        self._emit_undo_available()
-        self._set_dirty(True)  # conservative: an undone edit still differs from the file
-        self.datasets_changed.emit()
+        self._ensure_project()
+        assert self._project is not None
+        project, state_id = self._undo_stack.pop()
+        self._redo_stack.append((self._project, self._state_id))
+        self._project = project
+        self._state_id = state_id
+        self._emit_history_available()
+        self._sync_dirty()
+        self._emit_history_replay()
         self.status_message.emit("Undid the last change")
+        return True
+
+    def redo(self) -> bool:
+        """Re-apply the last undone edit. Returns ``False`` when there is none."""
+        if not self._redo_stack:
+            return False
+        self._ensure_project()
+        assert self._project is not None
+        project, state_id = self._redo_stack.pop()
+        self._undo_stack.append((self._project, self._state_id))
+        if len(self._undo_stack) > _UNDO_LIMIT:
+            self._undo_stack.pop(0)
+        self._project = project
+        self._state_id = state_id
+        self._emit_history_available()
+        self._sync_dirty()
+        self._emit_history_replay()
+        self.status_message.emit("Redid the last undone change")
         return True
 
     # -- recent files -----------------------------------------------------------------------
@@ -518,13 +556,37 @@ class ProjectController(QObject):
     def _push_undo(self) -> None:
         self._ensure_project()
         assert self._project is not None
-        self._undo_stack.append(self._project)
+        self._undo_stack.append((self._project, self._state_id))
         if len(self._undo_stack) > _UNDO_LIMIT:
             self._undo_stack.pop(0)
-        self._emit_undo_available()
+        self._redo_stack.clear()
+        self._state_id = self._next_state_id
+        self._next_state_id += 1
+        self._emit_history_available()
 
-    def _emit_undo_available(self) -> None:
+    def _reset_history(self) -> None:
+        self._undo_stack.clear()
+        self._redo_stack.clear()
+        self._state_id = 0
+        self._saved_state_id = 0
+        self._next_state_id = 1
+        self._emit_history_available()
+
+    def _emit_history_replay(self) -> None:
+        """Announce a restored state; listeners refresh without starting new analyses."""
+        self._replaying_history = True
+        try:
+            self.project_replaced.emit()
+            self.datasets_changed.emit()
+        finally:
+            self._replaying_history = False
+
+    def _emit_history_available(self) -> None:
         self.undo_available_changed.emit(bool(self._undo_stack))
+        self.redo_available_changed.emit(bool(self._redo_stack))
+
+    def _sync_dirty(self) -> None:
+        self._set_dirty(self._state_id != self._saved_state_id)
 
     def _set_dirty(self, value: bool) -> None:
         if self._dirty != value:

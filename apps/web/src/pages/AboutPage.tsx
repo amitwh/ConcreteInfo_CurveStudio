@@ -180,7 +180,7 @@ export function AboutPage(): ReactElement {
           plain-language summary, not legal advice.
         </p>
 
-        <h2>Privacy and fair-use policy</h2>
+        <h2 id="privacy">Privacy and fair-use policy</h2>
         <p>
           <strong>Desktop:</strong> works fully offline, no account needed. Projects,
           datasets and fits are files you create. On first launch and after an upgrade the
@@ -199,25 +199,28 @@ export function AboutPage(): ReactElement {
           only the columns used for fitting, so its other columns can be analysed. Your
           data is used only to provide the service: it is not sold, and it is not shared
           for advertising. There are no third-party analytics or advertising scripts in
-          the app. Signing in keeps a token in your browser’s local storage; that is the
-          only browser state the app relies on. Deleting a dataset, a fit, or your account
+          the app. Signing in keeps a session token in your browser’s local storage, alongside
+          your workspace layout, theme preference and error-report choice; the service worker
+          caches the app shell for offline opening. Deleting a dataset, a fit, or your account
           removes the corresponding records. This web app can also send an anonymous error
-          report when something goes wrong; the Error reports note below, with its switch,
-          says how that is turned off. Sending feedback from the app submits the message
+          report when something goes wrong, but only if you turn it on; the Error reports
+          switch below controls it. Sending feedback from the app submits the message
           and the contact address you typed to the team by e-mail — nothing else.
         </p>
         {signedIn ? (
           <p>
             <strong>Error reports:</strong> signed in, the setting belongs to your account
-            and is on your profile (Profile → Privacy).
+            and is on your profile (Profile → Privacy). Reports are sent only while that
+            switch is on.
           </p>
         ) : (
           <div className="about-error-reports">
             <Switch label="Send error reports" checked={reportsEnabled} onChange={toggleReports} />
             <p className="hint">
-              When something goes wrong in this web app, it can send an anonymous report (the
-              error, where it happened, and which browser) so we can fix it. Reports never
-              include your account, your projects or your data.
+              Error reports are off unless you switch them on. When something goes wrong in
+              this web app, it can send an anonymous report (the error, where it happened, and
+              which browser) so we can fix it. Reports never include your account, your
+              projects or your data.
             </p>
           </div>
         )}

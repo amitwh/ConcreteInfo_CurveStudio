@@ -1,7 +1,7 @@
 import { StrictMode } from "react";
 import { render, screen } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../api/client";
 import { OAuthCallbackPage } from "./OAuthCallbackPage";
 
@@ -34,6 +34,8 @@ const tokens = {
 };
 
 function renderCallback(search = "?code=abc") {
+  // The page strips the code from the real address bar/history; give jsdom that URL.
+  window.history.replaceState(null, "", `/oauth/callback${search}`);
   return render(
     <StrictMode>
       <MemoryRouter initialEntries={[`/oauth/callback${search}`]}>
@@ -52,6 +54,10 @@ beforeEach(() => {
   vi.mocked(api.oauthExchange).mockReset();
 });
 
+afterEach(() => {
+  window.history.replaceState(null, "", "/");
+});
+
 describe("OAuthCallbackPage", () => {
   it("exchanges the code once, adopts the session and lands in the workspace", async () => {
     vi.mocked(api.oauthExchange).mockResolvedValue(tokens);
@@ -62,6 +68,8 @@ describe("OAuthCallbackPage", () => {
     expect(api.oauthExchange).toHaveBeenCalledWith("abc");
     expect(adoptSession).toHaveBeenCalledTimes(1);
     expect(adoptSession).toHaveBeenCalledWith(tokens);
+    // the single-use code is gone from the address bar/history entry
+    expect(window.location.search).toBe("");
   });
 
   it("shows the invalid-link message when the exchange is rejected", async () => {
@@ -70,6 +78,8 @@ describe("OAuthCallbackPage", () => {
 
     expect((await screen.findByRole("alert")).textContent).toMatch(/invalid or has expired/i);
     expect(adoptSession).not.toHaveBeenCalled();
+    // stripped on the error path too
+    expect(window.location.search).toBe("");
   });
 
   it("shows the invalid-link message when the code is missing", async () => {

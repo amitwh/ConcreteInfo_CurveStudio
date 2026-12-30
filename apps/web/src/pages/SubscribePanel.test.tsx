@@ -90,8 +90,20 @@ describe("SubscribePanel", () => {
     expect(screen.queryByText(/previous subscription/)).toBeNull();
   });
 
-  it("opens Razorpay's checkout in a new tab and waits for its confirmation", async () => {
-    const open = vi.spyOn(window, "open").mockReturnValue(null);
+  /** A placeholder tab returned by `window.open`: the checkout URL is assigned once it arrives. */
+  function fakeTab(): { opener: unknown; location: { href: string }; focus: ReturnType<typeof vi.fn>; close: ReturnType<typeof vi.fn>; closed: boolean } {
+    return {
+      opener: window,
+      location: { href: "" },
+      focus: vi.fn(),
+      close: vi.fn(),
+      closed: false,
+    };
+  }
+
+  it("opens a placeholder tab synchronously, then sends it to Razorpay's checkout", async () => {
+    const tab = fakeTab();
+    const open = vi.spyOn(window, "open").mockReturnValue(tab as unknown as Window);
     vi.spyOn(api, "subscribe").mockResolvedValue(SUBSCRIBED);
     vi.spyOn(api, "getBillingStatus").mockResolvedValue(OPEN);
     renderPanel();
@@ -99,7 +111,11 @@ describe("SubscribePanel", () => {
     await screen.findByRole("heading", { name: "Plan" });
 
     await user.click(screen.getByRole("button", { name: "Subscribe" }));
-    expect(open).toHaveBeenCalledWith(CHECKOUT_URL, "_blank", "noopener,noreferrer");
+    expect(open).toHaveBeenCalledWith("", "_blank");
+    expect(tab.opener).toBeNull();
+
+    await waitFor(() => expect(tab.location.href).toBe(CHECKOUT_URL));
+    expect(tab.focus).toHaveBeenCalled();
 
     const note = await screen.findByRole("status");
     expect(note.textContent).toMatch(/Razorpay window/i);
@@ -108,6 +124,55 @@ describe("SubscribePanel", () => {
     await user.click(within(note).getByRole("button", { name: "Refresh status" }));
     expect(api.getBillingStatus).toHaveBeenCalledTimes(2);
     expect(screen.getByRole("status").textContent).toMatch(/Razorpay window/i);
+  });
+
+  it("opens the placeholder before the subscribe request answers", async () => {
+    const tab = fakeTab();
+    const open = vi.spyOn(window, "open").mockReturnValue(tab as unknown as Window);
+    let release!: (out: SubscribeOut) => void;
+    vi.spyOn(api, "subscribe").mockReturnValue(
+      new Promise<SubscribeOut>((resolve) => {
+        release = resolve;
+      }),
+    );
+    const user = await loaded(OPEN);
+
+    await user.click(screen.getByRole("button", { name: "Subscribe" }));
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(open).toHaveBeenCalledWith("", "_blank");
+    expect(tab.location.href).toBe("");
+
+    release(SUBSCRIBED);
+    await waitFor(() => expect(tab.location.href).toBe(CHECKOUT_URL));
+  });
+
+  it("offers a direct checkout link when the popup is blocked", async () => {
+    vi.spyOn(window, "open").mockReturnValue(null);
+    vi.spyOn(api, "subscribe").mockResolvedValue(SUBSCRIBED);
+    const user = await loaded(OPEN);
+
+    await user.click(screen.getByRole("button", { name: "Subscribe" }));
+    const note = await screen.findByRole("status");
+    expect(note.textContent).toMatch(/blocked the Razorpay window/i);
+    const link = within(note).getByRole("link", { name: "Open the checkout" });
+    expect(link.getAttribute("href")).toBe(CHECKOUT_URL);
+    expect(link.getAttribute("rel")).toBe("noopener noreferrer");
+  });
+
+  it("refuses a checkout address that is not https", async () => {
+    const tab = fakeTab();
+    vi.spyOn(window, "open").mockReturnValue(tab as unknown as Window);
+    vi.spyOn(api, "subscribe").mockResolvedValue({
+      ...SUBSCRIBED,
+      checkout_url: "javascript:alert(1)",
+    });
+    const user = await loaded(OPEN);
+
+    await user.click(screen.getByRole("button", { name: "Subscribe" }));
+    expect((await screen.findByRole("alert")).textContent).toMatch(/secure https link/i);
+    expect(tab.close).toHaveBeenCalled();
+    expect(tab.location.href).toBe("");
+    expect(screen.queryByRole("status")).toBeNull();
   });
 
   it("switches to the subscription once a refresh reports it confirmed", async () => {
@@ -179,6 +244,7 @@ describe("SubscribePanel", () => {
   });
 
   it("surfaces a billing refusal's message exactly as the server words it", async () => {
+    vi.spyOn(window, "open").mockReturnValue(null);
     vi.spyOn(api, "subscribe").mockRejectedValue(
       new ApiError(
         403,

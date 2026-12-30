@@ -154,6 +154,7 @@ class AutoFitView(QWidget):
         self._build_run_row(layout)
         self._build_ranking(layout)
         self._build_sections(layout)
+        self._restore_options()
         self._timer = QTimer(self)
         self._timer.setInterval(1000)
         self._timer.timeout.connect(self._tick_elapsed)
@@ -360,6 +361,37 @@ class AutoFitView(QWidget):
         )
 
     # -- options -----------------------------------------------------------------------------
+
+    def _restore_options(self) -> None:
+        """Restore the options disclosure from QSettings without triggering a re-save."""
+        stored = self._analysis.stored_autofit_options()
+        if not stored:
+            return
+        widgets: tuple[QWidget, ...] = (
+            self.families_edit,
+            self.exhaustive_check,
+            self.max_params_spin,
+            self.n_starts_spin,
+            self.cv_folds_spin,
+            self.seed_spin,
+        )
+        blocked = [(widget, widget.blockSignals(True)) for widget in widgets]
+        try:
+            if "families" in stored:
+                self.families_edit.setText(str(stored["families"]))
+            if "exhaustive" in stored:
+                self.exhaustive_check.setChecked(bool(stored["exhaustive"]))
+            if "max_params" in stored:
+                self.max_params_spin.setValue(int(stored["max_params"] or 0))
+            if "n_starts" in stored:
+                self.n_starts_spin.setValue(int(stored["n_starts"]))
+            if "cv_folds" in stored:
+                self.cv_folds_spin.setValue(int(stored["cv_folds"] or 0))
+            if "seed" in stored:
+                self.seed_spin.setValue(int(stored["seed"]))
+        finally:
+            for widget, previous in blocked:
+                widget.blockSignals(previous)
 
     def set_config(self, config: AutoFitConfig) -> None:
         """Set the options the next run uses (tests and the selftest inject tiny configs)."""

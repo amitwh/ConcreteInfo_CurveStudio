@@ -10,12 +10,15 @@
  * 2. A report never identifies a person and never holds their data. No account id, e-mail
  *    or name, no token, no dataset content, no query string. The route is the page path
  *    without its query, any UUID shown as `{id}`, and `scrubText` blanks whatever looks like
- *    a credential in everything that leaves.
+ *    a credential in everything that leaves. Free text (an error message, a stack, a console
+ *    line, a context string, a user note) is scrubbed and capped before it leaves; a logged
+ *    object contributes only its type, never its contents.
  *
  * Nothing here logs and nothing here throws: a failure of the reporter's own that reached the
  * page would be caught by the reporter's own hooks and reported as a new error.
  *
- * With consent off nothing is collected at all: no event is built and no console line is kept.
+ * Reporting is opt-in: with consent off (the default for a visitor) nothing is collected at
+ * all: no event is built and no console line is kept.
  */
 
 /** What the API client knows about a failed answer, without the body (which may hold data). */
@@ -120,6 +123,7 @@ const SPACE =
 const REDACTED = "[REDACTED]";
 const REDACTED_JWT = "[REDACTED_JWT]";
 const REDACTED_EMAIL = "[REDACTED_EMAIL]";
+const REDACTED_NAME = "[REDACTED_NAME]";
 
 /**
  * `Authorization: <scheme> <credentials>`: the scheme stays, the credentials go. A value with
@@ -150,6 +154,15 @@ const EMAIL = new RegExp(String.raw`[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0
 const UUID = /[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}/g;
 /** The query or fragment of a URL: a sign-in or password-reset token travels there. */
 const URL_QUERY = /(https?:\/\/[^\s<>"'`?#]+)[?#][^\s<>"'`]*/g;
+/**
+ * A name-like field (`name`, `full_name`, `"name": "…"`, `username` and the like), which is
+ * personal data. The server's scrub does not know it; `scrubText` masks it after the
+ * server's rules. A word boundary keeps `filename` out.
+ */
+const NAME_FIELD = new RegExp(
+  String.raw`(^|[^\p{L}\p{N}_])((?:full_?|first_?|last_?|display_?|user_?)?name["']?[${SPACE}]*[:=][${SPACE}]*)(?:"([^"]*)"|'([^']*)'|([^${SPACE}"',;)}&]+))`,
+  "giu",
+);
 
 /** `file.ext:line` as a JavaScript stack names it, and a Python frame. */
 const JS_FRAME = new RegExp(String.raw`[${WORD}.-]+\.[A-Za-z]{1,8}:${DIGIT}+`, "gu");
@@ -183,17 +196,19 @@ export function subscribeConsent(listener: () => void): () => void {
   };
 }
 
-/** Whether reports may leave this browser right now. */
+/**
+ * Whether reports may leave this browser right now. A visitor's answer is off until they
+ * explicitly turn it on (`"on"`); an explicit `"off"` from an older build stays off.
+ */
 export function errorReportsEnabled(): boolean {
   const resolved = consentResolver?.() ?? null;
   if (resolved !== null) return resolved;
-  return localStorage.getItem(CONSENT_KEY) !== "off";
+  return localStorage.getItem(CONSENT_KEY) === "on";
 }
 
 /** The visitor's own choice; it decides whenever no account preference does. */
 export function setErrorReportsEnabled(on: boolean): void {
-  if (on) localStorage.removeItem(CONSENT_KEY);
-  else localStorage.setItem(CONSENT_KEY, "off");
+  localStorage.setItem(CONSENT_KEY, on ? "on" : "off");
   consentChanged();
 }
 
@@ -238,11 +253,28 @@ function scrubOnce(text: string): string {
     .replace(EMAIL, REDACTED_EMAIL);
 }
 
-/** The server's scrub, then a little more: ids as `{id}`, and a URL without its query. */
+/**
+ * The server's scrub, then a little more: ids as `{id}`, a URL without its query, and
+ * values of name-like fields masked.
+ */
 export function scrubText(text: string): string {
   return scrubSecrets(text)
     .replace(URL_QUERY, "$1")
-    .replace(UUID, "{id}");
+    .replace(UUID, "{id}")
+    .replace(NAME_FIELD, redactName);
+}
+
+/** The value of a name-like field goes; its quotes, if any, stay. */
+function redactName(
+  _match: string,
+  before: string,
+  prefix: string,
+  double: string | undefined,
+  single: string | undefined,
+): string {
+  if (double !== undefined) return `${before}${prefix}"${REDACTED_NAME}"`;
+  if (single !== undefined) return `${before}${prefix}'${REDACTED_NAME}'`;
+  return `${before}${prefix}${REDACTED_NAME}`;
 }
 
 /** The value of a named secret goes; its quotes, if any, stay. */

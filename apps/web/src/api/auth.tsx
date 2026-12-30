@@ -78,8 +78,18 @@ export function AuthProvider({ children }: { children: ReactNode }): ReactNode {
     await api.login(email, password);
     // The store belongs to the session that filled it: a new one starts empty.
     clearWorkspaceCache();
-    setUser(await api.me());
-    setStatus("authed");
+    try {
+      const me = await api.me();
+      setUser(me);
+      setStatus("authed");
+    } catch (error) {
+      // The token pair is already stored; a failed /me must not leave it behind for a
+      // later request to pick up while the session still reads as anonymous.
+      api.clearTokens();
+      setUser(null);
+      setStatus("anon");
+      throw error;
+    }
   }, []);
 
   const register = useCallback(async (email: string, password: string, name: string) => {
