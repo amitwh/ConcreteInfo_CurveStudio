@@ -63,8 +63,10 @@ class RequestContextMiddleware:
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
-        supplied = Headers(scope=scope).get("x-request-id")
+        request_headers = Headers(scope=scope)
+        supplied = request_headers.get("x-request-id")
         request_id = supplied if supplied and _REQUEST_ID.fullmatch(supplied) else uuid.uuid4().hex
+        authenticated = request_headers.get("authorization") is not None
         request_id_var.set(request_id)
         started = time.perf_counter()
         state: dict[str, Any] = {"status": 500, "started": False}
@@ -77,6 +79,8 @@ class RequestContextMiddleware:
                 headers["X-Request-ID"] = request_id
                 for name, value in SECURITY_HEADERS.items():
                     headers.setdefault(name, value)
+                if authenticated:
+                    headers.setdefault("Cache-Control", "no-store")
                 if self.hsts:
                     headers.setdefault("Strict-Transport-Security", HSTS)
             await send(message)

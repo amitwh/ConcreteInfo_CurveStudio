@@ -127,6 +127,8 @@ const OAUTH_ERRORS: Record<string, string> = {
   provider: "the provider could not complete sign-in — please try again",
   email_in_use:
     "An account with this e-mail already exists. Sign in the way you created it, or reset its password.",
+  email_unverified:
+    "Microsoft could not confirm this e-mail address. Confirm it with Microsoft, or sign in another way.",
 };
 
 const OAUTH_ERROR_FALLBACK = "social sign-in could not be completed; try again";
@@ -621,8 +623,24 @@ export function HomePage(): ReactElement {
   useEffect(() => {
     if (hash === "") return;
     const target = document.getElementById(hash.slice(1));
-    target?.scrollIntoView?.({ behavior: "smooth", block: "start" });
+    target?.scrollIntoView?.({
+      behavior: prefersReducedMotion() ? "auto" : "smooth",
+      block: "start",
+    });
   }, [hash]);
+
+  // A failed social sign-in lands back here with ?oauth_error=<reason>. Show it once,
+  // then take it (and any spent exchange code) out of the address bar so a reload does
+  // not repeat the message.
+  useEffect(() => {
+    const params = new URLSearchParams(search);
+    if (!params.has("oauth_error") && !params.has("code")) return;
+    params.delete("oauth_error");
+    params.delete("code");
+    const query = params.toString();
+    const next = `${window.location.pathname}${query === "" ? "" : `?${query}`}${window.location.hash}`;
+    window.history.replaceState(window.history.state, "", next);
+  }, [search]);
 
   const onSubmit = async (event: SubmitEvent<HTMLFormElement>): Promise<void> => {
     event.preventDefault();
@@ -1541,7 +1559,7 @@ export function HomePage(): ReactElement {
                 <a href={`mailto:${CONTACT_EMAIL}`}>Contact</a>
               </li>
               <li>
-                <Link to="/about">Privacy</Link>
+                <Link to="/about#privacy">Privacy</Link>
               </li>
               <li>
                 <a href="https://www.concreteinfo.in">ConcreteInfo</a>

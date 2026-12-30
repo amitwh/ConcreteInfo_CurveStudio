@@ -19,6 +19,7 @@ from curvestudio_api import oauth
 from curvestudio_api.app import create_app
 from curvestudio_api.migrations import _config, current_revision, upgrade_to_head
 from curvestudio_api.orm import AuditLog, OAuthCode, OAuthIdentity, User
+from curvestudio_api.security import hash_password
 from curvestudio_api.settings import Settings
 from curvestudio_api.timeutil import utcnow
 
@@ -400,6 +401,70 @@ def test_an_unverified_microsoft_claim_creates_an_unverified_account(
     user = stored_user(client, email)
     assert user is not None
     assert user["email_verified_at"] is None
+
+
+def test_an_unverified_microsoft_claim_is_refused_when_verification_is_required(
+    client_factory: Callable[..., TestClient],
+    settings_factory: Callable[..., Settings],
+    provider_calls: dict[str, dict[str, Any]],
+) -> None:
+    """Under the ``common`` tenant an absent ``email_verified`` is not a verification, and
+    with verification required it must not create an account or bind an identity."""
+    client = client_factory(oauth_settings(settings_factory, require_email_verification=True))
+    email = new_email()
+    provider_calls["identity"] = {"sub": "ms-unverified-blocked", "email": email, "name": "New"}
+    _, state = start(client, "microsoft")
+    redirect = callback(client, "microsoft", state=state)
+    assert redirect.status_code == 302
+    assert redirect.headers["location"] == f"{APP_URL}/login?oauth_error=email_unverified"
+    assert client.cookies.get(COOKIE) is None
+    assert stored_user(client, email) is None
+    assert stored_identities(client, "microsoft") == []
+
+
+def test_a_bound_identity_with_an_unverified_claim_is_refused_when_verification_is_required(
+    client_factory: Callable[..., TestClient],
+    settings_factory: Callable[..., Settings],
+    provider_calls: dict[str, dict[str, Any]],
+) -> None:
+    """Pre-hijack: an identity bound to a verified account must not sign in on an unverified
+    claim (e.g. after the owner reset their password but the identity stayed bound)."""
+    client = client_factory(oauth_settings(settings_factory, require_email_verification=True))
+    email = new_email()
+    now = utcnow()
+    with client.app.state.ctx.session_factory() as db:  # type: ignore[attr-defined]
+        user = User(
+            email=email,
+            password_hash=hash_password(PASSWORD),
+            name="Owner",
+            email_verified_at=now,
+        )
+        db.add(user)
+        db.flush()
+        user_id = user.id
+        db.add(
+            OAuthIdentity(
+                user_id=user_id,
+                provider="microsoft",
+                subject="ms-bound-unverified",
+                issuer=None,
+            )
+        )
+        db.commit()
+
+    provider_calls["identity"] = {
+        "sub": "ms-bound-unverified",
+        "email": email,
+        "name": "Owner",
+    }
+    _, state = start(client, "microsoft")
+    redirect = callback(client, "microsoft", state=state)
+    assert redirect.status_code == 302
+    assert redirect.headers["location"] == f"{APP_URL}/login?oauth_error=email_unverified"
+    assert client.cookies.get(COOKIE) is None
+    with client.app.state.ctx.session_factory() as db:  # type: ignore[attr-defined]
+        assert db.scalars(select(OAuthCode)).all() == []
+        assert db.scalars(select(OAuthIdentity)).all()[0].user_id == user_id
 
 
 def test_a_verified_microsoft_claim_marks_the_account_verified(

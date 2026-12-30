@@ -19,7 +19,7 @@ from curvestudio_api.security import verify_password
 API = "/api/v1"
 ME = f"{API}/me"
 NEW_PASSWORD = "orchid lantern marble fountain"
-DEFAULT_PREFERENCES = {"error_reports": True, "report_byline": False}
+DEFAULT_PREFERENCES = {"error_reports": False, "report_byline": False}
 
 
 def register(client: TestClient, email: str) -> None:
@@ -100,18 +100,21 @@ def test_name_update_trims_and_returns_me(shared_client: TestClient) -> None:
     assert len(rows) == 1
 
 
-def test_name_update_rejects_blank_and_overlong(shared_client: TestClient) -> None:
+def test_name_update_rejects_overlong_and_allows_clearing(shared_client: TestClient) -> None:
     email = new_email()
     headers = signup(shared_client, email)
     assert shared_client.patch(ME, headers=headers, json={"name": "Asha"}).status_code == 200
-    for bad in ("", "   ", "x" * 101):
+    for bad in ("x" * 101,):
         response = shared_client.patch(ME, headers=headers, json={"name": bad})
         assert response.status_code == 422, repr(bad)
         assert response.json()["error"] == "VALIDATION_ERROR"
+    cleared = shared_client.patch(ME, headers=headers, json={"name": "   "})
+    assert cleared.status_code == 200, cleared.text
+    assert cleared.json()["name"] == ""
     with shared_client.app.state.ctx.session_factory() as db:  # type: ignore[attr-defined]
         user = db.scalar(select(User).where(User.email == email))
         assert user is not None
-        assert user.name == "Asha"
+        assert user.name == ""
 
 
 def test_preferences_partial_update_and_audit(shared_client: TestClient) -> None:
@@ -119,7 +122,7 @@ def test_preferences_partial_update_and_audit(shared_client: TestClient) -> None
     headers = signup(shared_client, email)
     response = shared_client.put(f"{ME}/preferences", headers=headers, json={"report_byline": True})
     assert response.status_code == 200, response.text
-    byline_on = {"error_reports": True, "report_byline": True}
+    byline_on = {"error_reports": False, "report_byline": True}
     assert response.json()["preferences"] == byline_on
     # a new request reads the row: the change was stored, not just echoed
     assert shared_client.get(ME, headers=headers).json()["preferences"] == byline_on
@@ -140,11 +143,11 @@ def test_preferences_partial_update_and_audit(shared_client: TestClient) -> None
         assert len(audit_rows(db, user_id, "user.preferences_change")) == 1
 
     # the other key, on its own, is recorded alone
-    other = shared_client.put(f"{ME}/preferences", headers=headers, json={"error_reports": False})
-    assert other.json()["preferences"] == {"error_reports": False, "report_byline": True}
+    other = shared_client.put(f"{ME}/preferences", headers=headers, json={"error_reports": True})
+    assert other.json()["preferences"] == {"error_reports": True, "report_byline": True}
     with shared_client.app.state.ctx.session_factory() as db:  # type: ignore[attr-defined]
         rows = audit_rows(db, user_id, "user.preferences_change")
-    assert [row.detail for row in rows] == [{"report_byline": True}, {"error_reports": False}]
+    assert [row.detail for row in rows] == [{"report_byline": True}, {"error_reports": True}]
 
 
 def test_preferences_reject_unknown_key_and_empty_body(shared_client: TestClient) -> None:

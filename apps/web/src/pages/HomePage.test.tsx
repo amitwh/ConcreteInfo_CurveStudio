@@ -380,11 +380,29 @@ describe("HomePage", () => {
     );
   });
 
+  it("shows the unverified-e-mail message for ?oauth_error=email_unverified", () => {
+    renderHome("/start?oauth_error=email_unverified");
+    expect(screen.getByRole("alert").textContent).toMatch(
+      /microsoft could not confirm this e-mail address/i,
+    );
+  });
+
   it("falls back to a generic message for an unknown oauth_error", () => {
     renderHome("/start?oauth_error=something-new");
     expect(screen.getByRole("alert").textContent).toMatch(
       /social sign-in could not be completed/i,
     );
+  });
+
+  it("clears oauth_error and a spent code from the address bar after showing it", () => {
+    const replaceState = vi.spyOn(window.history, "replaceState");
+    renderHome("/start?oauth_error=provider&code=abc123");
+    expect(replaceState).toHaveBeenCalled();
+    const cleaned = String(replaceState.mock.calls.at(-1)?.[2] ?? "");
+    expect(cleaned).not.toContain("oauth_error");
+    expect(cleaned).not.toContain("code=");
+    // The message was already rendered from the redirect before the URL was cleaned.
+    expect(screen.getByRole("alert").textContent).toMatch(/provider could not complete sign-in/i);
   });
 
   it("hides the social buttons when no providers are configured", async () => {
@@ -475,7 +493,7 @@ describe("HomePage", () => {
     const contact = within(footer).getByRole("link", { name: "Contact" });
     expect(contact.getAttribute("href")).toBe("mailto:amit@concreteinfo.in");
     expect(within(footer).getByRole("link", { name: "Privacy" }).getAttribute("href")).toBe(
-      "/about",
+      "/about#privacy",
     );
     expect(
       within(footer).getByRole("link", { name: /licence \(AGPL-3\.0\)/i }).getAttribute("href"),
@@ -930,6 +948,61 @@ describe("HomePage", () => {
       fireEvent.keyDown(window.document.body, { key: "ArrowLeft" });
       expect(selected()).toBe(5);
       expect(caption()).toBe("One export, everything in it");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("pauses the showcase on focus and with its button, and roves the dot tablist", () => {
+    vi.useFakeTimers();
+    try {
+      const { container } = renderHome();
+      const stage = container.querySelector(".hp-stage") as HTMLElement;
+      const dots = within(
+        container.querySelector(".hp-stage__dots") as HTMLElement,
+      ).getAllByRole("tab");
+      const selected = (): number =>
+        dots.findIndex((dot) => dot.getAttribute("aria-selected") === "true");
+
+      // Focusing the carousel holds the rotation; leaving it resumes.
+      act(() => stage.focus());
+      expect(document.activeElement).toBe(stage);
+      act(() => {
+        vi.advanceTimersByTime(13_000);
+      });
+      expect(selected()).toBe(0);
+      act(() => stage.blur());
+      act(() => {
+        vi.advanceTimersByTime(6500);
+      });
+      expect(selected()).toBe(1);
+
+      // The pause button stops the rotation until resumed.
+      fireEvent.click(screen.getByRole("button", { name: /pause automatic slide rotation/i }));
+      act(() => {
+        vi.advanceTimersByTime(13_000);
+      });
+      expect(selected()).toBe(1);
+      fireEvent.click(screen.getByRole("button", { name: /resume automatic slide rotation/i }));
+      act(() => {
+        vi.advanceTimersByTime(6500);
+      });
+      expect(selected()).toBe(2);
+
+      // The dots are a roving tablist: only the selected dot is in the tab order.
+      expect(dots[2]?.getAttribute("tabindex")).toBe("0");
+      expect(dots[0]?.getAttribute("tabindex")).toBe("-1");
+      dots[2]?.focus();
+      fireEvent.keyDown(dots[2] as HTMLElement, { key: "ArrowRight" });
+      expect(document.activeElement).toBe(dots[3]);
+      expect(selected()).toBe(3);
+      fireEvent.keyDown(dots[3] as HTMLElement, { key: "End" });
+      expect(document.activeElement).toBe(dots[5]);
+      fireEvent.keyDown(dots[5] as HTMLElement, { key: "ArrowRight" });
+      expect(document.activeElement).toBe(dots[0]);
+      expect(selected()).toBe(0);
+      fireEvent.keyDown(dots[0] as HTMLElement, { key: "ArrowLeft" });
+      expect(document.activeElement).toBe(dots[5]);
     } finally {
       vi.useRealTimers();
     }

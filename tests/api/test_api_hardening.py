@@ -155,6 +155,20 @@ def test_token_responses_are_not_cacheable(shared_client: TestClient) -> None:
     assert refreshed.headers["cache-control"] == "no-store"
 
 
+def test_authenticated_responses_are_not_cacheable(shared_client: TestClient) -> None:
+    headers = signup(shared_client)
+    me = shared_client.get(f"{API}/me", headers=headers)
+    assert me.status_code == 200
+    assert me.headers["cache-control"] == "no-store"
+    upload(shared_client, headers, linear_csv())
+    datasets = shared_client.get(f"{API}/datasets", headers=headers)
+    assert datasets.status_code == 200
+    assert datasets.headers["cache-control"] == "no-store"
+    health = shared_client.get(f"{API}/health")
+    assert health.status_code == 200
+    assert health.headers.get("cache-control") != "no-store"
+
+
 # -- keys ------------------------------------------------------------------------------------------
 
 
@@ -204,6 +218,18 @@ def test_rsa_keys_below_2048_bits_are_refused(tmp_path: Path) -> None:
             smtp_host="smtp.example.org",
         )
     )
+
+
+def test_openapi_schema_is_not_served_in_production(
+    shared_client: TestClient, tmp_path: Path
+) -> None:
+    assert shared_client.get(f"{API}/openapi.json").status_code == 200
+    private, public = pem_pair(2048)
+    app = create_app(
+        make_settings(tmp_path, env="prod", jwt_private_key_pem=private, jwt_public_key_pem=public)
+    )
+    with TestClient(app) as client:
+        assert client.get(f"{API}/openapi.json").status_code == 404
 
 
 # -- migration 0002 --------------------------------------------------------------------------------

@@ -209,7 +209,7 @@ def send_email(to: str, subject: str, body: str, reply_to: str | None = None) ->
     """
     settings = Settings()
     if not settings.smtp_host:
-        logger.info("SMTP not configured; email to %s skipped: %s", to, subject)
+        logger.info("SMTP not configured; email skipped: %s", subject)
         return False
     try:
         message = _build_message(settings, to, subject, body, reply_to=reply_to)
@@ -225,7 +225,7 @@ def send_email(to: str, subject: str, body: str, reply_to: str | None = None) ->
                 server.login(settings.smtp_user, password)
             server.send_message(message)
     except Exception:
-        logger.exception("sending email to %s failed: %s", to, subject)
+        logger.exception("sending email failed: %s", subject)
         return False
     return True
 

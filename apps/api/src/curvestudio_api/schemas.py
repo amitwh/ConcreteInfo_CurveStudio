@@ -137,10 +137,10 @@ class MeUpdateIn(_Body):
     @field_validator("name")
     @classmethod
     def _name_text(cls, value: str) -> str:
-        """Surrounding spaces are dropped; what is left must be 1 to 100 characters."""
+        """Spaces are dropped; the rest may be empty (clears the name), at most 100 chars."""
         value = _require_utf8(value).strip()
-        if not 1 <= len(value) <= 100:
-            raise ValueError("the name must be between 1 and 100 characters")
+        if len(value) > 100:
+            raise ValueError("the name must be at most 100 characters")
         return value
 
 

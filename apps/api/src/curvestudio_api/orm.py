@@ -41,7 +41,7 @@ def _uuid() -> uuid.UUID:
     return uuid.uuid4()
 
 
-DEFAULT_PREFERENCES: dict[str, bool] = {"error_reports": True, "report_byline": False}
+DEFAULT_PREFERENCES: dict[str, bool] = {"error_reports": False, "report_byline": False}
 """The preferences an account starts with; the JSON column has no server default."""
 
 

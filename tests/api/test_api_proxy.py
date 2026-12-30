@@ -26,6 +26,16 @@ API = "/api/v1"
         (["not-an-ip"], "10.0.0.1", 1, "10.0.0.1"),  # garbage never becomes the key
         (["[2001:db8::1]"], "10.0.0.1", 1, "2001:db8::1"),
         (["1.2.3.4"], None, 0, "unknown"),
+        (["1.2.3.4"], "127.0.0.1", 1, "1.2.3.4"),  # loopback proxy
+        (["1.2.3.4"], "169.254.1.1", 1, "1.2.3.4"),  # link-local proxy
+        (["1.2.3.4"], "fd00::1", 1, "1.2.3.4"),  # IPv6 unique-local proxy
+        (["1.2.3.4"], "::ffff:10.0.0.1", 1, "1.2.3.4"),  # IPv4-mapped private proxy
+        (["1.2.3.4"], "testclient", 1, "1.2.3.4"),  # non-IP test peer stays trusted
+        (["1.2.3.4"], "203.0.113.10", 1, "203.0.113.10"),  # public peer ignores the header
+        (["1.2.3.4"], "8.8.8.8", 1, "8.8.8.8"),  # public IPv4 peer ignores the header
+        (["1.2.3.4"], "2001:4860:4860::8888", 1, "2001:4860:4860::8888"),  # public IPv6 peer
+        (["1.2.3.4"], "::ffff:8.8.8.8", 1, "::ffff:8.8.8.8"),  # IPv4-mapped public peer
+        (["1.2.3.4"], None, 1, "unknown"),  # no peer: header ignored
     ],
 )
 def test_client_address(forwarded: list[str], peer: str | None, hops: int, expected: str) -> None:

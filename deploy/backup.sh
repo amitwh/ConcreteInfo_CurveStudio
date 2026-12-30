@@ -8,6 +8,7 @@
 # Also back up deploy/.env (the JWT keys) yourself - it is not part of this dump.
 
 set -euo pipefail
+umask 077
 
 cd "$(dirname "$0")"
 
@@ -21,7 +22,18 @@ if [ -e "$file" ]; then
 fi
 mkdir -p "$out_dir"
 
-# The credentials never touch this script: the db container knows its own POSTGRES_* values.
-docker compose exec -T db sh -c 'exec pg_dump -U "$POSTGRES_USER" "$POSTGRES_DB"' | gzip -c > "$file"
+tmp=
+cleanup() {
+  if [ -n "$tmp" ] && [ -e "$tmp" ]; then
+    rm -f "$tmp"
+  fi
+}
+trap cleanup EXIT
+tmp=$(mktemp "$out_dir/.curvestudio-$stamp.XXXXXX")
 
+# The credentials never touch this script: the db container knows its own POSTGRES_* values.
+docker compose exec -T db sh -c 'exec pg_dump -U "$POSTGRES_USER" "$POSTGRES_DB"' | gzip -c > "$tmp"
+
+mv "$tmp" "$file"
+tmp=
 echo "backup: wrote $file ($(du -h "$file" | cut -f1))"

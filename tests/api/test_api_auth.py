@@ -318,7 +318,7 @@ def test_new_accounts_are_members_with_the_default_preferences(shared_client: Te
         user = db.scalar(select(User).where(User.email == email))
         assert user is not None
         assert user.role == "member"
-        assert user.preferences == {"error_reports": True, "report_byline": False}
+        assert user.preferences == {"error_reports": False, "report_byline": False}
 
 
 def test_login_stamps_last_login_and_activity_lands_once_per_ist_day(

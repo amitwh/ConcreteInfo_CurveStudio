@@ -166,6 +166,9 @@ def callback(
         logger.warning("oauth %s callback failed: %s", provider, exc)
         return _frontend_error(settings, "provider")
 
+    if not identity["email_verified"] and settings.require_email_verification:
+        return _frontend_error(settings, "email_unverified")
+
     email = str(identity["email"]).strip().lower()
     subject = str(identity["subject"])
     now = utcnow()
@@ -184,14 +187,6 @@ def callback(
         # that one never links. The identity is stored either way: from then on the subject,
         # not the address, signs the person in.
         user = db.scalar(select(User).where(func.lower(User.email) == email))
-        logger.warning(
-            "oauth debug provider=%s email=%r user=%r verified=%r tenant=%r",
-            provider,
-            email,
-            None if user is None else user.id,
-            identity["email_verified"],
-            settings.oauth_microsoft_tenant,
-        )
         if user is not None and not _may_link_by_email(provider, settings, identity):
             logger.warning(
                 "oauth %s callback: an account with this e-mail already exists; "

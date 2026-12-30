@@ -8,7 +8,7 @@ import threading
 import time
 import zipfile
 from collections.abc import Callable
-from typing import Any
+from typing import Any, get_args
 
 import api_job_workers
 import pytest
@@ -177,7 +177,19 @@ def test_the_import_child_scrubs_the_api_secrets_from_its_environment(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A crafted spreadsheet that achieved code execution must not find a token to sign."""
+    from pydantic import SecretStr
+
     from curvestudio_api.child_env import SECRET_ENV, scrub_secrets
+    from curvestudio_api.settings import Settings
+
+    secret_env = {
+        f"CURVESTUDIO_{name.upper()}"
+        for name, field in Settings.model_fields.items()
+        if field.annotation is SecretStr or SecretStr in get_args(field.annotation)
+    }
+    missing = secret_env - set(SECRET_ENV)
+    assert not missing, f"Settings secret fields missing from SECRET_ENV: {sorted(missing)}"
+    assert "CURVESTUDIO_SMTP_USER" in SECRET_ENV
 
     for name in SECRET_ENV:
         monkeypatch.setenv(name, "secret-value")

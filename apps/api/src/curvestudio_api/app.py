@@ -158,7 +158,7 @@ def create_app(
         lifespan=lifespan,
         docs_url=None,
         redoc_url=None,
-        openapi_url=f"{API_PREFIX}/openapi.json",
+        openapi_url=f"{API_PREFIX}/openapi.json" if settings.env != "prod" else None,
     )
     app.state.ctx = context
     install_error_handlers(app)
