@@ -129,7 +129,7 @@ two-column rows" test.
 | Requirement | Backing |
 |---|---|
 | Choose a model on evidence | `discovery/ranking.py` (AICc, BIC, adjusted R², cross-validated error as tie-breaker; models that draw the same curve share a rank); candidates from `discovery/candidates.py` |
-| Report uncertainty honestly | `fitting/_uncertainty.py` (parameter standard errors, 95 % confidence intervals); `statistics/bands.py` (confidence and prediction bands); `statistics/bootstrap.py`; `statistics/montecarlo.py` |
+| Report uncertainty honestly | `fitting/_uncertainty.py` (parameter standard errors, 95 % confidence intervals); `statistics/bands.py` (confidence and prediction bands); `statistics/montecarlo.py` (Monte-Carlo uncertainty propagation, carried as `monte_carlo_band` in the fit bundle — `None` with a reason when it cannot be computed — and reachable from the fit result on the web and desktop surfaces); `statistics/bootstrap.py` (bootstrap is library-only, not claimed) |
 | Show that the fit hides nothing | `diagnostics/hypothesis_tests.py` (Shapiro–Wilk, Anderson–Darling, Durbin–Watson, Ljung–Box, Breusch–Pagan); `diagnostics/residuals.py` (leverage and influence, flagged in `diagnostics/report.py`) |
 | Trust the arithmetic | `testing/nist.py` against the certified StRD datasets (`tests/numerical/test_nist_*.py`); a fit that does not converge is never ranked as a plausible answer: `discovery/result.py` keeps `not_converged`, `failed`, `timed_out` and `skipped` outcomes out of the ranking and lists them with reasons |
 | Use your own equation | `packages/core/src/curvestudio/expressions/grammar.py` (custom models with named parameters, start values and bounds) |

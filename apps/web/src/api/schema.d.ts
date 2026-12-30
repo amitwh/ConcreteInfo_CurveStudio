@@ -429,8 +429,11 @@ export interface paths {
          * Refresh
          * @description Exchange a refresh token for a new pair; the old one is revoked.
          *
-         *     Presenting a token that was already used (or revoked) means it leaked: the whole chain
-         *     of tokens descended from it is revoked and the request fails with 401.
+         *     Rotation is strict: presenting a token that was already used (or revoked) means it
+         *     leaked, so the whole chain of tokens descended from it is revoked and the request fails
+         *     with 401 — even a replay milliseconds after rotation. The old 10-second grace for the
+         *     two-tab race is gone; clients serialise refreshes across tabs instead (the web client
+         *     does so with Web Locks), trading that edge case for strict single-use tokens.
          */
         post: operations["refresh_api_v1_auth_refresh_post"];
         delete?: never;
@@ -1169,11 +1172,12 @@ export interface paths {
          * Delete Me
          * @description Delete the account and everything in it.
          *
-         *     The body must carry the part of the e-mail address before the ``@``; without it, or with
-         *     the wrong words, nothing is deleted, revoked or cancelled. Datasets, fits, jobs and refresh
-         *     tokens are removed (running jobs are stopped first). The audit trail is kept but
-         *     anonymised: ``audit_logs.user_id`` is set to NULL, the one change the append-only trigger
-         *     allows. A final ``user.delete`` row records that it happened.
+         *     The body must carry the part of the e-mail address before the ``@`` and the account
+         *     password. Without them, with the wrong typed phrase, or with a wrong password, nothing
+         *     is deleted, revoked or cancelled. Datasets, fits, jobs and refresh tokens are removed
+         *     (running jobs are stopped first). The audit trail is kept but anonymised:
+         *     ``audit_logs.user_id`` is set to NULL, the one change the append-only trigger allows. A
+         *     final ``user.delete`` row records that it happened.
          */
         delete: operations["delete_me_api_v1_me_delete"];
         options?: never;
@@ -1276,6 +1280,10 @@ export interface paths {
         /**
          * Revoke All Sessions
          * @description Sign out every other session; the one holding ``refresh_token`` stays signed in.
+         *
+         *     ``refresh_token`` must be one of this account's own live (non-revoked, unexpired) refresh
+         *     tokens; a foreign, unknown or revoked one is refused with 401 and nothing is revoked.
+         *     Every access token issued before this call is invalidated at once.
          */
         post: operations["revoke_all_sessions_api_v1_me_sessions_revoke_all_post"];
         delete?: never;
@@ -2309,11 +2317,16 @@ export interface components {
         };
         /**
          * DeleteMeIn
-         * @description Deleting the account is confirmed by typing the part of the address before the ``@``.
+         * @description Deleting the account needs both the typed phrase and the account password.
          */
         DeleteMeIn: {
             /** Confirm */
             confirm: string;
+            /**
+             * Password
+             * Format: password
+             */
+            password: string;
         };
         /**
          * DesignSpec
@@ -2683,6 +2696,8 @@ export interface components {
          *     never substituted for a failed fit. ``summary`` is the ``describe_fit`` report
          *     (information criteria, residual diagnostics, tests); ``curve`` covers the data range
          *     extended by 5 % each side; the bands are pointwise at the curve's x values.
+         *     ``monte_carlo_band`` is the parameter-uncertainty band propagated by drawing from the
+         *     fit's normal parameter distribution (mean response only; no residual noise).
          */
         FitBundle: {
             /** Bands Reason */
@@ -2694,6 +2709,7 @@ export interface components {
             data: components["schemas"]["DataSnapshot"];
             /** Equation Text */
             equation_text: string;
+            monte_carlo_band?: components["schemas"]["curvestudio__statistics__bands__Band"] | null;
             prediction_band: components["schemas"]["curvestudio__statistics__bands__Band"] | null;
             result: components["schemas"]["FitResult"];
             summary: components["schemas"]["FitReport"] | null;

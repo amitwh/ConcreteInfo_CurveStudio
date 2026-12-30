@@ -76,13 +76,15 @@ def test_compose_stack_shape() -> None:
     assert app["depends_on"]["db"]["condition"] == "service_healthy"
 
     db = services["db"]
-    assert db["image"] == "postgres:17-alpine"
+    assert db["image"].startswith("postgres:17-alpine@sha256:"), (
+        "postgres image must be digest-pinned"
+    )
     assert "POSTGRES_PASSWORD" in db["environment"]
     assert "healthcheck" in db
     assert any("postgres" in v for v in db["volumes"])
 
     caddy = services["caddy"]
-    assert caddy["image"] == "caddy:2"
+    assert caddy["image"].startswith("caddy:2@sha256:"), "caddy image must be digest-pinned"
     assert "80:80" in caddy["ports"] and "443:443" in caddy["ports"]
     assert "./Caddyfile:/etc/caddy/Caddyfile:ro" in caddy["volumes"]
 
@@ -168,6 +170,6 @@ def test_caddyfile_redirects_both_old_hosts_preserving_uri() -> None:
 
 def test_dockerfile_serves_the_caddyfile() -> None:
     dockerfile = (DEPLOY / "redirect" / "Dockerfile").read_text(encoding="utf-8")
-    assert "FROM caddy:2-alpine" in dockerfile
+    assert "FROM caddy:2-alpine@sha256:" in dockerfile
     assert "COPY Caddyfile /etc/caddy/Caddyfile" in dockerfile
     assert "EXPOSE 80 443" in dockerfile

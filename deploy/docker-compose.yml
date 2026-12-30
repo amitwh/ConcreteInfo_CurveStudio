@@ -48,7 +48,7 @@ services:
       start_period: 40s
 
   db:
-    image: postgres:17-alpine
+    image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
     restart: unless-stopped
     security_opt:
       - no-new-privileges:true
@@ -72,7 +72,7 @@ services:
     # Not published: only the app container talks to the database.
 
   caddy:
-    image: caddy:2
+    image: caddy:2@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7
     restart: unless-stopped
     security_opt:
       - no-new-privileges:true

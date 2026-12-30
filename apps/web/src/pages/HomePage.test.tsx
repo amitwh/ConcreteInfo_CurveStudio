@@ -198,6 +198,7 @@ describe("HomePage", () => {
     }
     // Spot-check the answers beside three of the rows.
     expect(scoped.getByText(/AICc, BIC, adjusted R² and cross-validated error/)).toBeTruthy();
+    expect(scoped.getByText(/Monte-Carlo uncertainty propagation/)).toBeTruthy();
     expect(scoped.getByText("Weighted least squares.")).toBeTruthy();
     expect(scoped.getByText(/NIST StRD certified datasets/)).toBeTruthy();
   });

@@ -155,7 +155,7 @@ jobs:
       - name: Windows installer (Inno Setup)
         shell: pwsh
         run: |
-          choco install -y innosetup
+          choco install -y innosetup --version=6.7.1 --no-progress
           $version = uv run python -c "from importlib import metadata; print(metadata.version('curvestudio-desktop'))"
           iscc "/DMyAppVersion=$version" "apps\desktop\packaging\windows\curvestudio.iss"
 

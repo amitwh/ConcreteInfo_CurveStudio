@@ -59,14 +59,14 @@ export interface ReleaseAsset {
 }
 
 /** The release's tag, shared by the tag line and the download addresses. */
-const RELEASE_TAG = "v1.15.0";
+const RELEASE_TAG = "v1.16.0";
 
 /** The release the page advertises. Bump the tag and these files together. */
 export const LATEST_RELEASE = {
   /** The tag of the release the page advertises. */
   tag: RELEASE_TAG,
   /** The day the release was published, written out. */
-  releasedOn: "22 December 2026",
+  releasedOn: "31 December 2026",
   /** The release's own page on GitHub. */
   url: `${RELEASES_URL}/tag/${RELEASE_TAG}`,
   /** The downloadable files that release carries: five builds, then two checksum files. */
@@ -74,27 +74,27 @@ export const LATEST_RELEASE = {
     {
       platform: "Windows",
       kind: "installer",
-      file: "curvestudio-desktop-1.15.0-windows-x86_64-setup.exe",
+      file: "curvestudio-desktop-1.16.0-windows-x86_64-setup.exe",
     },
     {
       platform: "Windows",
       kind: "portable zip",
-      file: "curvestudio-desktop-1.15.0-windows-x86_64.zip",
+      file: "curvestudio-desktop-1.16.0-windows-x86_64.zip",
     },
     {
       platform: "Linux",
       kind: "AppImage",
-      file: "curvestudio-desktop-1.15.0-linux-x86_64.AppImage",
+      file: "curvestudio-desktop-1.16.0-linux-x86_64.AppImage",
     },
     {
       platform: "Linux",
       kind: "tarball",
-      file: "curvestudio-desktop-1.15.0-linux-x86_64.tar.gz",
+      file: "curvestudio-desktop-1.16.0-linux-x86_64.tar.gz",
     },
     {
       platform: "Linux",
       kind: "Debian package",
-      file: "curvestudio-desktop_1.15.0_amd64.deb",
+      file: "curvestudio-desktop_1.16.0_amd64.deb",
     },
     {
       platform: "Windows",
@@ -396,7 +396,7 @@ export const REPRODUCIBILITY_NOTE =
 /** The research requirements table: the requirement, then what the software does about it. */
 export const REQUIREMENTS: ReadonlyArray<readonly [string, string]> = [
   ["Choose a model on evidence", "Fits every applicable model and ranks them by AICc, BIC, adjusted R² and cross-validated error. Models that draw the same curve share a rank."],
-  ["Report uncertainty honestly", "Parameter standard errors and 95 % confidence intervals; confidence and prediction bands; cross-validated error."],
+  ["Report uncertainty honestly", "Parameter standard errors and 95 % confidence intervals; confidence and prediction bands; Monte-Carlo uncertainty propagation; cross-validated error."],
   ["Show that the fit hides nothing", "Residual diagnostics: Shapiro–Wilk, Anderson–Darling, Durbin–Watson, Ljung–Box, Breusch–Pagan, leverage and influence."],
   ["Trust the arithmetic", "Checked against NIST StRD certified datasets. A fit that does not converge is reported as failed, never replaced by a plausible answer."],
   ["Use your own equation", "Custom models with named parameters, start values and bounds."],

@@ -4,6 +4,84 @@ All notable changes are listed here. Dates are IST. Format: [Keep a Changelog](h
 
 ## [Unreleased]
 
+## [1.16.0] - 2026-12-31
+
+### Added
+- **Monte-Carlo uncertainty band on every fit.** The fit bundle carries a pointwise
+  Monte-Carlo band (5000 draws from the fit covariance, deterministic seed, Student-t scaled)
+  beside the delta-method confidence and prediction bands; the web chart gains a "Monte Carlo
+  band" toggle and the desktop plot draws it as a translucent band. The home page and README
+  claim for uncertainty propagation is restored.
+- **Desktop data transforms.** Data → Transform dataset applies the core's reversible
+  operations (log, log10, sqrt, reciprocal, square, affine, exclude rows, rename) as recorded
+  project steps with undo/redo, validation messages for domain refusals, and fitting follows
+  the transformed column.
+- **Desktop Help → Check for updates.** A manual opt-in check against the GitHub latest
+  release, comparing versions and offering the release page; friendly offline handling.
+- **`erfcx` in the custom-equation language** (SymPy function, derivative, SciPy evaluation);
+  the EMG peak model is now written in the stable `erfcx` form, finite across the left flank
+  where the old closed form returned NaN at σ/τ ≥ about 30.
+- **Desktop usability:** XLSX sheet selector on import, drag-and-drop import (`.cstudio`
+  opens the project; data files go to the importer), CLI/OS "open with" project path plus
+  Linux `MimeType` and Windows `.cstudio` association, persisted Auto-fit options, Cancel for
+  statistics runs, undo/redo with savepoint dirty tracking, background fit audit, bounded
+  table display cache, UI font-size preference, live system theme, accessible names/focus
+  styles, dark-theme contrast tokens, crash-log 0600 permissions.
+- **Web usability:** public mobile header with theme toggle, dialog focus traps, roving
+  tablists, carousel pause and reduced-motion handling, horizontally scrollable admin tables,
+  compact mobile chart modebar and 44 px touch targets, pre-paint theme script, PWA
+  first-install reload fix, protected deep-link return target, URL secret stripping on
+  OAuth/reset/verify, checkout popup handling; error reporting is now opt-in by default and
+  masks name-like fields.
+- **API:** an active Auto-fit run is reused for a dataset instead of starting a duplicate
+  (no double quota); per-account login rate limit; licence activation rate limit.
+- **Engineering:** CI security job (`pip-audit`, `npm audit`), Dependabot config, wider mypy
+  scope, digest-pinned base images (python, node, postgres, caddy), pinned Inno Setup, desktop
+  release build-provenance attestations and pinned `appimagetool`, deploy rollback runbook.
+
+### Security
+- OAuth sign-in refuses unverified provider claims when e-mail verification is required
+  (Microsoft `common` tenant), for new and already-bound identities; e-mail addresses removed
+  from OAuth debug and mailer logs.
+- Access tokens are revoked on password reset/change and on sign-out-all through
+  `users.tokens_valid_after` (migration 0022); `DELETE /me` requires the current password;
+  `sessions/revoke-all` requires the caller's own live refresh token; refresh-token reuse is
+  strictly rotated (the 10-second grace removed).
+- `X-Forwarded-For` is trusted only from loopback/private peers; child-process secret scrub
+  list extended; `Cache-Control: no-store` on authenticated responses; OpenAPI schema is not
+  served in production; backup dumps use `umask 077` and atomic replacement.
+- Unauthenticated vendored licensing helper routers removed; the vendored SDK client checks
+  HTTP status, verifies configured issuer/audience, rejects future signed timestamps, handles
+  invalid heartbeats and distinguishes unlicensed from misconfigured errors.
+
+### Fixed
+- **Maths audit Critical/Major findings:** ICC(2,1) interval uses McGraw–Wong degrees of
+  freedom; Bayesian t test uses a stable non-central-t density and log-space JZS Bayes
+  factor (no overflow at n ≥ 345 or overwhelming evidence); anchored `y =` equation prefix;
+  complex results return NaN; build-time finite check for custom models; `min`/`max` NaN
+  handling; `\ln` in LaTeX; spreadsheet-safe equation display (core and web); weighted
+  RMSE/MAE/Residual SE are in y units and the cross-validation verdict is weight-scale
+  invariant; polynomial bands and fitted equation evaluated in a centred/scaled basis;
+  Ljung–Box p-value from a parametric bootstrap through the hat matrix; PCA sphericity rule
+  text, two-column KMO, PAF convergence, rank-based collinearity, kappa interval clipping
+  and perfect-agreement handling; logistic covariance scaling, scale-free separation rule,
+  Hosmer–Lemeshow tie handling; Satterthwaite mixed-model denominator df; mediation
+  bootstrap redraw; model metadata corrections (power-law peak, 5PL label, Haldane,
+  Langmuir–Hinshelwood, citations, examples, ack baselines).
+- **Catalogue equivalence:** all 28 undeclared duplicate pairs between engineering and
+  library models are declared; the duplicate harness now checks generic seeded parameter
+  sets over all 199 models including parameter-count neighbours.
+- **Silent correctness bugs:** stale fit-panel parameter inputs on model change; duplicate
+  statistics plots and wrong PDF plot capture; auto-fit/manual polling and quota loss across
+  workspace remounts; auto-fit validation errors surfaced; dataset delete/retry/failure-reason
+  dead ends; desktop undo refresh, Auto-fit failure race, `_xy_for` dataset mix-up, malformed
+  stat-config crash, Save As off the GUI thread; fit-audit exact-fit residual panel, profile
+  likelihood noiseless data, case-bootstrap degenerate replicates.
+- **Claims and docs:** unreachable bootstrap/Monte-Carlo claim removed then accurately restored
+  for the wired Monte-Carlo band; model/plot-export wording corrected; OAuth providers list;
+  version strings, migration head, `LICENSING.md`, About browser-state copy and help wording
+  aligned.
+
 ## [1.15.0] - 2026-12-22
 
 ### Added

@@ -70,6 +70,32 @@ docker compose up -d --build      # rebuilds the image and restarts the stack
 
 Schema migrations run at start-up. To pin a version, check out its tag before building.
 
+### Rolling back
+
+```bash
+cd ConcreteInfo_CurveStudio/deploy
+./backup.sh                                   # snapshot the current database first
+git checkout v1.15.0                          # the last known-good tag
+docker compose up -d --build                  # rebuild from that tag
+./smoke.sh https://YOUR_DOMAIN                # verify health, auth, upload, fit, export
+```
+
+Automatic migrations run only forward at start-up; they do not undo schema changes when an
+older image starts. If the database schema changed in the bad release, restore the snapshot
+taken before the upgrade instead of running the older image against the newer schema:
+
+```bash
+./backup.sh /var/backups/curvestudio          # keep the current state as a file
+./restore.sh backups/curvestudio-YYYYMMDD-HHMMSS.sql.gz
+docker compose up -d                          # start the checked-out tag
+```
+
+`restore.sh` drops and recreates the database from the dump; it is destructive, so only run
+it with the stack stopped or immediately followed by a compose-up of the matching version,
+and never restore a dump taken by a newer schema into an older app. On a hosted Coolify
+instance, use the deployment's rollback control (which redeploys the previous image) and the
+database backup schedule; the same caveat applies to schema migrations.
+
 ## Backup and restore
 
 ```bash

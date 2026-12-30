@@ -1935,15 +1935,24 @@
       },
       "DeleteMeIn": {
         "additionalProperties": false,
-        "description": "Deleting the account is confirmed by typing the part of the address before the ``@``.",
+        "description": "Deleting the account needs both the typed phrase and the account password.",
         "properties": {
           "confirm": {
             "title": "Confirm",
             "type": "string"
+          },
+          "password": {
+            "format": "password",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Password",
+            "type": "string",
+            "writeOnly": true
           }
         },
         "required": [
-          "confirm"
+          "confirm",
+          "password"
         ],
         "title": "DeleteMeIn",
         "type": "object"
@@ -2889,7 +2898,7 @@
       },
       "FitBundle": {
         "additionalProperties": false,
-        "description": "One fit with everything a UI or report needs.\n\n``result.status`` says whether the fit converged. When it did not (or a quantity is not\ndefined) the matching field is ``None`` and the ``*_reason`` field says why; a curve is\nnever substituted for a failed fit. ``summary`` is the ``describe_fit`` report\n(information criteria, residual diagnostics, tests); ``curve`` covers the data range\nextended by 5 % each side; the bands are pointwise at the curve's x values.",
+        "description": "One fit with everything a UI or report needs.\n\n``result.status`` says whether the fit converged. When it did not (or a quantity is not\ndefined) the matching field is ``None`` and the ``*_reason`` field says why; a curve is\nnever substituted for a failed fit. ``summary`` is the ``describe_fit`` report\n(information criteria, residual diagnostics, tests); ``curve`` covers the data range\nextended by 5 % each side; the bands are pointwise at the curve's x values.\n``monte_carlo_band`` is the parameter-uncertainty band propagated by drawing from the\nfit's normal parameter distribution (mean response only; no residual noise).",
         "properties": {
           "bands_reason": {
             "anyOf": [
@@ -2939,6 +2948,16 @@
           "equation_text": {
             "title": "Equation Text",
             "type": "string"
+          },
+          "monte_carlo_band": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/curvestudio__statistics__bands__Band"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "prediction_band": {
             "anyOf": [
@@ -7417,7 +7436,7 @@
   },
   "info": {
     "title": "CurveStudio API",
-    "version": "1.15.0"
+    "version": "1.16.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -8645,7 +8664,7 @@
     },
     "/api/v1/auth/refresh": {
       "post": {
-        "description": "Exchange a refresh token for a new pair; the old one is revoked.\n\nPresenting a token that was already used (or revoked) means it leaked: the whole chain\nof tokens descended from it is revoked and the request fails with 401.",
+        "description": "Exchange a refresh token for a new pair; the old one is revoked.\n\nRotation is strict: presenting a token that was already used (or revoked) means it\nleaked, so the whole chain of tokens descended from it is revoked and the request fails\nwith 401 — even a replay milliseconds after rotation. The old 10-second grace for the\ntwo-tab race is gone; clients serialise refreshes across tabs instead (the web client\ndoes so with Web Locks), trading that edge case for strict single-use tokens.",
         "operationId": "refresh_api_v1_auth_refresh_post",
         "requestBody": {
           "content": {
@@ -10460,7 +10479,7 @@
     },
     "/api/v1/me": {
       "delete": {
-        "description": "Delete the account and everything in it.\n\nThe body must carry the part of the e-mail address before the ``@``; without it, or with\nthe wrong words, nothing is deleted, revoked or cancelled. Datasets, fits, jobs and refresh\ntokens are removed (running jobs are stopped first). The audit trail is kept but\nanonymised: ``audit_logs.user_id`` is set to NULL, the one change the append-only trigger\nallows. A final ``user.delete`` row records that it happened.",
+        "description": "Delete the account and everything in it.\n\nThe body must carry the part of the e-mail address before the ``@`` and the account\npassword. Without them, with the wrong typed phrase, or with a wrong password, nothing\nis deleted, revoked or cancelled. Datasets, fits, jobs and refresh tokens are removed\n(running jobs are stopped first). The audit trail is kept but anonymised:\n``audit_logs.user_id`` is set to NULL, the one change the append-only trigger allows. A\nfinal ``user.delete`` row records that it happened.",
         "operationId": "delete_me_api_v1_me_delete",
         "requestBody": {
           "content": {
@@ -10754,7 +10773,7 @@
     },
     "/api/v1/me/sessions/revoke-all": {
       "post": {
-        "description": "Sign out every other session; the one holding ``refresh_token`` stays signed in.",
+        "description": "Sign out every other session; the one holding ``refresh_token`` stays signed in.\n\n``refresh_token`` must be one of this account's own live (non-revoked, unexpired) refresh\ntokens; a foreign, unknown or revoked one is refused with 401 and nothing is revoked.\nEvery access token issued before this call is invalidated at once.",
         "operationId": "revoke_all_sessions_api_v1_me_sessions_revoke_all_post",
         "requestBody": {
           "content": {
