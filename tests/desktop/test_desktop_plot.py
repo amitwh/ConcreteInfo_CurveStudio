@@ -255,6 +255,43 @@ def test_set_fit_reuses_the_drawn_items(plot: PlotView) -> None:
     assert plot._curves == [curve]
 
 
+def test_set_fit_draws_reuses_and_drops_the_monte_carlo_band(plot: PlotView) -> None:
+    """The optional Monte-Carlo band is drawn in its own neutral fill and updated in place."""
+    from curvestudio_plotting.palette import band_fill
+
+    plot.set_data(np.array([1.0, 2.0, 3.0]), np.array([2.0, 4.0, 8.0]), "x", "y")
+    plot.set_fit(
+        [1.0, 2.0, 3.0],
+        [2.0, 4.0, 8.0],
+        ([1.0, 2.0, 3.0], [1.9, 3.9, 7.9]),
+        ([1.0, 2.0, 3.0], [1.0, 3.0, 7.0]),
+        position=2,
+        name="power law",
+        monte_carlo=([1.0, 2.0, 3.0], [1.95, 3.95, 7.95]),
+    )
+    mc = plot._monte_carlo
+    assert mc is not None
+    assert mc.zValue() == 0.5
+    assert plot.band_colors() == [
+        band_fill("confidence", dark=False)[:7].lower(),
+        band_fill("prediction", dark=False)[:7].lower(),
+        band_fill("monte_carlo", dark=False)[:7].lower(),
+    ]
+    # a redraw of the same shape updates the Monte-Carlo fill in place
+    plot.set_fit(
+        [1.0, 2.0, 3.0],
+        [3.0, 5.0, 9.0],
+        ([1.0, 2.0, 3.0], [2.9, 4.9, 8.9]),
+        ([1.0, 2.0, 3.0], [1.5, 3.5, 7.5]),
+        monte_carlo=([1.0, 2.0, 3.0], [2.8, 4.8, 8.8]),
+    )
+    assert plot._monte_carlo is mc
+    # dropping the band removes its fill
+    plot.set_fit([1.0, 2.0, 3.0], [3.0, 5.0, 9.0])
+    assert plot._monte_carlo is None
+    assert plot.band_colors() == []
+
+
 def test_set_fit_overlay_reuses_curves_while_the_shape_matches(plot: PlotView) -> None:
     """An overlay of the same size reuses its items; a size change rebuilds them."""
     plot.set_data(np.array([1.0, 2.0, 3.0]), np.array([2.0, 4.0, 8.0]), "x", "y")

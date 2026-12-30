@@ -156,7 +156,7 @@ def resolve_target(
         refitted = False
         note = None
     else:
-        bundle = fit_dataset(data, spec)
+        bundle = fit_dataset(data, spec, monte_carlo=False)
         fit = bundle.result
         refitted = True
         note = REFIT_NOTE

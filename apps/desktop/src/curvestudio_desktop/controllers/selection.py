@@ -42,6 +42,7 @@ class SelectionController(QObject):
         self._active_id: str | None = None
         self._columns: dict[str, tuple[str, str, str | None]] = {}
         self._issues: dict[str, tuple[ImportIssue, ...]] = {}
+        self._name_cache: dict[str, tuple[Dataset, frozenset[str]]] = {}
         self.last_error: str | None = None
 
     def set_project(self, project: Project) -> bool:
@@ -93,16 +94,36 @@ class SelectionController(QObject):
         return self._dataset_of(dataset_id)
 
     def columns(self, dataset_id: str) -> tuple[str, str, str | None] | None:
-        """Stored choice for ``dataset_id`` or the numeric-column default."""
-        if dataset_id in self._columns:
-            return self._columns[dataset_id]
+        """Stored choice for ``dataset_id`` or the numeric-column default.
+
+        A stored choice whose column is absent from the current dataset — for example
+        after undoing a rename or a transform that added the chosen target column — falls
+        back to the default without discarding the choice, so redo can restore it.
+        """
         dataset = self._dataset_of(dataset_id)
+        if dataset_id in self._columns:
+            stored = self._columns[dataset_id]
+            if dataset is None:
+                return stored
+            names = self._column_names(dataset_id, dataset)
+            x, y, weight = stored
+            if x in names and y in names and (weight is None or weight in names):
+                return stored
         if dataset is None:
             return None
         default = default_columns(dataset)
         if default is None:
             return None
         return (default[0], default[1], None)
+
+    def _column_names(self, dataset_id: str, dataset: Dataset) -> frozenset[str]:
+        """The current columns of ``dataset``, cached while the same dataset stays current."""
+        cached = self._name_cache.get(dataset_id)
+        if cached is not None and cached[0] is dataset:
+            return cached[1]
+        names = frozenset(str(name) for name in dataset.table().columns)
+        self._name_cache[dataset_id] = (dataset, names)
+        return names
 
     def set_columns(self, dataset_id: str, x: str, y: str, weight: str | None) -> None:
         self._columns[dataset_id] = (x, y, weight)
@@ -240,3 +261,4 @@ class SelectionController(QObject):
         known = {entry.id for entry in self._project.datasets} if self._project else set()
         self._columns = {key: value for key, value in self._columns.items() if key in known}
         self._issues = {key: value for key, value in self._issues.items() if key in known}
+        self._name_cache = {key: value for key, value in self._name_cache.items() if key in known}

@@ -72,6 +72,7 @@ from curvestudio_desktop.views.import_dialog import ClipboardImportDialog, Impor
 from curvestudio_desktop.views.plot_view import OverlayCurve, PlotView
 
 if TYPE_CHECKING:
+    from curvestudio.data import Operation
     from curvestudio.discovery import AutoFitResult, RankedFit, RowCurve
     from curvestudio.tools import CrossValidation
     from curvestudio.workflow import FitBundle, FitSpec, ImportOutcome
@@ -80,7 +81,9 @@ from curvestudio_desktop.views.preferences_dialog import PreferencesDialog
 from curvestudio_desktop.views.project_tree import ProjectDock, ProjectTree
 
 if TYPE_CHECKING:
+    from curvestudio_desktop.updates import UpdateCheck
     from curvestudio_desktop.views.help_dialog import HelpDialog
+    from curvestudio_desktop.views.transform_dialog import TransformDialog
     from curvestudio_desktop.windows import WindowRegistry
 
 
@@ -360,6 +363,11 @@ class MainWindow(QMainWindow):
         )
         self.action_clipboard.triggered.connect(self.open_clipboard_dialog)
 
+        self.action_transform = self._action(
+            "Transform dataset…", None, "Clean or transform the active dataset (undoable)"
+        )
+        self.action_transform.triggered.connect(lambda: self.open_transform_dialog())
+
         self.action_quit = self._action("&Quit", QKeySequence("Ctrl+Q"), "Close CurveStudio")
         self.action_quit.triggered.connect(self.close)
 
@@ -440,6 +448,11 @@ class MainWindow(QMainWindow):
             "Send &feedback…", None, "Tell the team what works, what is wrong, or what to add"
         )
         self.action_send_feedback.triggered.connect(self.show_feedback)
+
+        self.action_check_updates = self._action(
+            "Check for updates…", None, "Check GitHub for a newer CurveStudio release"
+        )
+        self.action_check_updates.triggered.connect(self.check_for_updates)
 
         self.action_about = self._action("&About", None, "Licence and version")
         self.action_about.triggered.connect(self.show_about)
@@ -527,6 +540,9 @@ class MainWindow(QMainWindow):
         edit_menu.addSeparator()
         edit_menu.addAction(self.action_preferences)
 
+        data_menu = bar.addMenu("&Data")
+        data_menu.addAction(self.action_transform)
+
         view_menu = bar.addMenu("&View")
         self._view_menu = view_menu
         panels_menu = view_menu.addMenu("&Panels")
@@ -564,6 +580,7 @@ class MainWindow(QMainWindow):
         self.help_menu = bar.addMenu("&Help")
         self.help_menu.addAction(self.action_help_contents)
         self.help_menu.addAction(self.action_shortcuts)
+        self.help_menu.addAction(self.action_check_updates)
         self.help_menu.addAction(self.action_send_feedback)
         self.help_menu.addSeparator()
         self.help_menu.addAction(self.action_about)
@@ -833,6 +850,7 @@ class MainWindow(QMainWindow):
         controller.project_replaced.connect(self.refresh_all)
         controller.datasets_changed.connect(self._on_datasets_changed)
         controller.dataset_renamed.connect(self._on_dataset_renamed)
+        controller.dataset_updated.connect(self._on_dataset_updated)
         controller.dataset_imported.connect(self._on_dataset_imported)
         controller.analyses_changed.connect(self.refresh_tree)
         controller.dirty_changed.connect(lambda _dirty: self._refresh_title())
@@ -850,6 +868,8 @@ class MainWindow(QMainWindow):
         self.selection.active_changed.connect(self.refresh_plot)
         self.selection.active_changed.connect(self._sync_tree_selection)
         self.selection.active_changed.connect(self._on_active_dataset_changed)
+        self.selection.active_changed.connect(self._refresh_transform_action)
+        self._refresh_transform_action()
         analysis = self.analysis
         analysis.status_message.connect(self.statusBar().showMessage)
         analysis.autofit_started.connect(self._on_autofit_started)
@@ -1130,11 +1150,13 @@ class MainWindow(QMainWindow):
             return
         confidence = fit_bundle.confidence_band
         prediction = fit_bundle.prediction_band
+        monte_carlo = fit_bundle.monte_carlo_band
         self.plot_view.set_fit(
             curve.x,
             curve.y,
             (confidence.lower, confidence.upper) if confidence is not None else None,
             (prediction.lower, prediction.upper) if prediction is not None else None,
+            monte_carlo=(monte_carlo.lower, monte_carlo.upper) if monte_carlo is not None else None,
         )
         fitted = fit_bundle.result.equation_fitted or fit_bundle.result.equation
         if fitted:
@@ -1437,6 +1459,7 @@ class MainWindow(QMainWindow):
         self._refresh_title()
         self._refresh_recent_menu()
         self._refresh_export_actions()
+        self._refresh_transform_action()
 
     def _on_datasets_changed(self) -> None:
         """Datasets were added/removed: reconcile the selection, rebuild the tree.
@@ -1448,6 +1471,7 @@ class MainWindow(QMainWindow):
         self.selection.set_project(self.controller.project)
         self.refresh_tree()
         self._refresh_export_actions()
+        self._refresh_transform_action()
 
     def _on_dataset_renamed(self, dataset_id: str) -> None:
         entry = next((e for e in self.controller.project.datasets if e.id == dataset_id), None)
@@ -1562,11 +1586,99 @@ class MainWindow(QMainWindow):
         self.dataset_context_menu(dataset_id).popup(global_position)
 
     def dataset_context_menu(self, dataset_id: str) -> QMenu:
-        """Right-click menu for a dataset row: rename and remove (undo exists)."""
+        """Right-click menu for a dataset row: transform, rename and remove (undo exists)."""
         menu = QMenu(self)
+        menu.addAction("Transform…", lambda: self.open_transform_dialog(dataset_id))
         menu.addAction("Rename…", lambda: self.rename_dataset_interactive(dataset_id))
         menu.addAction("Remove", lambda: self.remove_dataset(dataset_id))
         return menu
+
+    # -- dataset transforms --------------------------------------------------------------------
+
+    def _refresh_transform_action(self) -> None:
+        """Data → Transform dataset… is available only while a dataset is active."""
+        self.action_transform.setEnabled(self.selection.active_dataset() is not None)
+
+    def make_transform_dialog(self, dataset_id: str | None = None) -> TransformDialog | None:
+        """A dialog over ``dataset_id`` (the active dataset by default), or ``None``."""
+        target_id = dataset_id if dataset_id is not None else self.selection.active_id
+        if target_id is None:
+            return None
+        dataset = self.selection.dataset(target_id)
+        if dataset is None:
+            return None
+        columns = self.selection.columns(target_id)
+        from curvestudio_desktop.views.transform_dialog import TransformDialog
+
+        return TransformDialog(
+            dataset,
+            x_column=None if columns is None else columns[0],
+            y_column=None if columns is None else columns[1],
+            weight_column=None if columns is None else columns[2],
+            parent=self,
+        )
+
+    def open_transform_dialog(self, dataset_id: str | None = None) -> None:
+        """Data → Transform dataset…: choose an operation and record it if the core accepts."""
+        target_id = dataset_id if dataset_id is not None else self.selection.active_id
+        if target_id is None:
+            return
+        dialog = self.make_transform_dialog(target_id)
+        if dialog is None:
+            return
+        if dialog.exec():
+            operation = dialog.operation()
+            if operation is not None:
+                self.apply_dataset_transform(target_id, operation)
+
+    def apply_dataset_transform(self, dataset_id: str, operation: Operation) -> bool:
+        """Apply one core operation through the controller (recorded, undoable)."""
+        return self.controller.apply_dataset_operation(dataset_id, operation)
+
+    def _on_dataset_updated(self, dataset_id: str, operation: object) -> None:
+        """A recorded dataset operation landed: re-point the selection and refresh views.
+
+        The selection controller is first pointed at the rebuilt project (the dataset
+        object changed). When the operation renamed or transformed the column a role
+        used, the selection follows the new column name, which emits the usual active
+        refresh; row-only edits refresh the active table, plot and analysis views
+        directly. The tree is rebuilt for every case.
+        """
+        columns = self.selection.columns(dataset_id)
+        self.selection.set_project(self.controller.project)
+        retargeted = False
+        if columns is not None:
+            updated = self._retargeted_columns(operation, columns)
+            if updated is not None:
+                self.selection.set_columns(dataset_id, *updated)
+                retargeted = True
+        if not retargeted and dataset_id == self.selection.active_id:
+            self.refresh_table()
+            self.refresh_plot()
+            self._refresh_analysis_views()
+        self.refresh_tree()
+        self._refresh_export_actions()
+
+    @staticmethod
+    def _retargeted_columns(
+        operation: object, columns: tuple[str, str, str | None]
+    ) -> tuple[str, str, str | None] | None:
+        """The x/y/weight choice after ``operation``, or ``None`` when it did not move."""
+        from curvestudio.data.operations import RenameColumn, TransformColumn
+
+        if isinstance(operation, RenameColumn):
+            mapping: dict[str, str] = {operation.old: operation.new}
+        elif isinstance(operation, TransformColumn):
+            mapping = {operation.source: operation.target}
+        else:
+            return None
+        x, y, weight = columns
+        updated = (
+            mapping.get(x, x),
+            mapping.get(y, y),
+            None if weight is None else mapping.get(weight, weight),
+        )
+        return updated if updated != columns else None
 
     def rename_dataset_interactive(self, dataset_id: str) -> None:
         current = ""
@@ -1898,6 +2010,38 @@ class MainWindow(QMainWindow):
         from curvestudio_desktop.views.feedback_dialog import FeedbackDialog
 
         FeedbackDialog(self).exec()
+
+    # -- update check --------------------------------------------------------------------------
+
+    def check_for_updates(self) -> None:
+        """Help → Check for updates…: one manual, non-blocking latest-release check."""
+        from curvestudio_desktop import __version__
+        from curvestudio_desktop.updates import UpdateCheck
+        from curvestudio_desktop.updates import check_for_updates as start_check
+
+        self.action_check_updates.setEnabled(False)
+        self.statusBar().showMessage("Checking for updates…")
+        started = start_check(on_result=self._on_update_result)
+        if not started:
+            self._on_update_result(
+                UpdateCheck("error", __version__, detail="the request could not be started")
+            )
+
+    def _on_update_result(self, result: UpdateCheck) -> None:
+        self.action_check_updates.setEnabled(True)
+        if result.outcome == "available" and result.latest is not None:
+            self.statusBar().showMessage(f"Version {result.latest.display_version} is available")
+        elif result.outcome == "current":
+            self.statusBar().showMessage(f"You are on the latest version {result.current_version}")
+        else:
+            self.statusBar().showMessage("Could not check for updates")
+        self.show_update_result(result)
+
+    def show_update_result(self, result: UpdateCheck) -> None:
+        """Show the result dialog; a newer release offers to open its page in the browser."""
+        from curvestudio_desktop.views.update_dialog import UpdateDialog
+
+        UpdateDialog(result, self).exec()
 
     # -- Qt events ---------------------------------------------------------------------------
 

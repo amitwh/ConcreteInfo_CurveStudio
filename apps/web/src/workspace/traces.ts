@@ -11,10 +11,30 @@ import { fmtEquation } from "../format";
 export interface ChartToggles {
   confidence: boolean;
   prediction: boolean;
+  /** Show the Monte-Carlo uncertainty-propagation band (dashed outline). */
+  monteCarlo: boolean;
   logX: boolean;
   logY: boolean;
   /** Overlay the three best-ranked models' stored curves. */
   top3: boolean;
+}
+
+type Band = NonNullable<FitBundle["confidence_band"]>;
+
+/**
+ * The generated API schema learns about `monte_carlo_band` when the OpenAPI types are
+ * regenerated; until then (and after, when the field is optional in the schema) read it
+ * through this local extension so the app compiles either way.
+ */
+export type FitBundleWithMonteCarlo = FitBundle & {
+  monte_carlo_band?: Band | null;
+};
+
+/** The bundle's Monte-Carlo band, or `null` when absent or undefined. */
+export function monteCarloBand(
+  bundle: FitBundle | FitBundleWithMonteCarlo | null,
+): Band | null {
+  return (bundle as FitBundleWithMonteCarlo | null)?.monte_carlo_band ?? null;
 }
 
 export interface AxisNames {
@@ -63,6 +83,12 @@ export const BAND_CONFIDENCE_FILL = {
 export const BAND_PREDICTION_FILL = {
   light: "rgba(140,140,140,0.12)",
   dark: "rgba(200,200,200,0.12)",
+} as const;
+
+/** The Monte-Carlo band is a dashed neutral outline, distinct from the two filled bands. */
+export const BAND_MONTE_CARLO_LINE = {
+  light: "#565656",
+  dark: "#A8A8A8",
 } as const;
 
 /** Neutral data-point colour per theme (never competes with a model colour). */
@@ -288,12 +314,16 @@ export function logAxesAllowed(
         ys.push(...band.lower, ...band.upper);
       }
     }
+    const monteCarlo = monteCarloBand(bundle);
+    if (monteCarlo !== null) {
+      ys.push(...monteCarlo.lower, ...monteCarlo.upper);
+    }
   }
   return { x: allPositive(xs), y: allPositive(ys) };
 }
 
 function bandTraces(
-  band: NonNullable<FitBundle["confidence_band"]>,
+  band: Band,
   label: string,
   color: string,
 ): PlotlyTrace[] {
@@ -316,6 +346,28 @@ function bandTraces(
       showlegend: true,
     },
   ];
+}
+
+/**
+ * The Monte-Carlo band as one dashed outline trace: upper bound, then lower bound
+ * reversed, joined by a null gap so there is no stray connecting line. One trace keeps
+ * the legend to a single entry and adds no fill over the confidence band.
+ */
+function monteCarloTrace(band: Band, label: string, color: string): PlotlyTrace {
+  const upperX = [...band.x];
+  const upperY = [...band.upper];
+  const lowerX = [...band.x].reverse();
+  const lowerY = [...band.lower].reverse();
+  return {
+    type: "scatter",
+    mode: "lines",
+    name: label,
+    x: [...upperX, null, ...lowerX],
+    y: [...upperY, null, ...lowerY],
+    line: { color, width: 1.5, dash: "dash" },
+    hoverinfo: "skip",
+    showlegend: true,
+  };
 }
 
 /**
@@ -381,6 +433,12 @@ export function buildTraces(
     if (toggles.prediction && bundle.prediction_band !== null) {
       traces.push(
         ...bandTraces(bundle.prediction_band, "95% prediction band", BAND_PREDICTION_FILL[theme]),
+      );
+    }
+    const monteCarlo = monteCarloBand(bundle);
+    if (toggles.monteCarlo && monteCarlo !== null) {
+      traces.push(
+        monteCarloTrace(monteCarlo, "95% Monte Carlo band", BAND_MONTE_CARLO_LINE[theme]),
       );
     }
   }

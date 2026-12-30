@@ -177,7 +177,7 @@ def check_spec_job(spec: FitSpec, weighted: bool) -> None:
     probe = spec.model_copy(
         update={"time_limit": min(spec.time_limit or DRY_RUN_TIME_LIMIT_S, DRY_RUN_TIME_LIMIT_S)}
     )
-    fit_dataset(probe_data, probe, compact=True)
+    fit_dataset(probe_data, probe, compact=True, monte_carlo=False)
 
 
 __all__ = [

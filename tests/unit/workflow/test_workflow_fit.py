@@ -364,14 +364,107 @@ def test_undefined_bands_keep_the_curve_and_say_why(monkeypatch: pytest.MonkeyPa
     # A converged fit without a usable covariance is not easy to provoke from real data, so
     # the statistics layer's refusal is injected to check how the bundle reports it.
     monkeypatch.setattr("curvestudio.workflow.service.confidence_band", _withhold_covariance)
+    monkeypatch.setattr("curvestudio.workflow.service.monte_carlo_band", _withhold_covariance)
     bundle = fit_dataset(quadratic_xy(), poly_spec(2))
     assert bundle.result.status is FitStatus.CONVERGED
     assert bundle.curve is not None
     assert bundle.confidence_band is None
     assert bundle.prediction_band is None
+    assert bundle.monte_carlo_band is None
     assert bundle.bands_reason is not None
     assert "NO_COVARIANCE" in bundle.bands_reason
     assert_json_safe(bundle)
+
+
+def test_converged_fit_bundle_carries_a_finite_monte_carlo_band() -> None:
+    bundle = fit_dataset(quadratic_xy(), poly_spec(2))
+    assert bundle.result.status is FitStatus.CONVERGED
+    assert bundle.bands_reason is None
+    assert bundle.curve is not None
+    band = bundle.monte_carlo_band
+    assert band is not None
+    assert band.kind == "monte_carlo"
+    assert band.level == pytest.approx(0.95)
+    assert band.x == pytest.approx(bundle.curve.x)
+    assert band.fit == pytest.approx(bundle.curve.y)
+    assert len(band.lower) == len(band.upper) == 200
+    assert all(math.isfinite(v) for v in (*band.lower, *band.upper))
+    for i in range(200):
+        assert band.lower[i] <= band.fit[i] <= band.upper[i]
+    # Parameter uncertainty only: the Monte-Carlo band sits inside the prediction band.
+    assert bundle.prediction_band is not None
+    assert min(band.lower) >= min(bundle.prediction_band.lower) - 1e-9
+    assert max(band.upper) <= max(bundle.prediction_band.upper) + 1e-9
+    assert_json_safe(bundle)
+
+
+def test_monte_carlo_band_is_invariant_to_an_x_offset() -> None:
+    widths = []
+    for offset in (0.0, 1000.0):
+        rng = np.random.default_rng(1)
+        x0 = np.linspace(0.0, 1.0, 15)
+        truth = 2.0 + 1.5 * x0 - 0.4 * x0**2 + 0.3 * x0**3
+        xy = make_xy(x0 + offset, truth + rng.normal(0.0, 0.05, x0.size), tag=f"mc-{offset}")
+        bundle = fit_dataset(xy, poly_spec(3))
+        assert bundle.result.status is FitStatus.CONVERGED
+        band = bundle.monte_carlo_band
+        assert band is not None
+        mid = len(band.x) // 2
+        widths.append(band.upper[mid] - band.lower[mid])
+    assert widths[0] > 0.0
+    assert widths[1] == pytest.approx(widths[0], rel=0.02)
+
+
+def test_monte_carlo_band_is_deterministic_across_fit_calls() -> None:
+    first = fit_dataset(quadratic_xy(), poly_spec(2))
+    second = fit_dataset(quadratic_xy(), poly_spec(2))
+    assert first.monte_carlo_band is not None
+    assert first.monte_carlo_band == second.monte_carlo_band
+
+
+def test_monte_carlo_failure_leaves_the_other_bands_intact(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def fail(*_args: Any, **_kwargs: Any) -> Any:
+        raise StatisticsError("PROPAGATION_UNSTABLE", "the draws failed (test double)")
+
+    monkeypatch.setattr("curvestudio.workflow.service.monte_carlo_band", fail)
+    bundle = fit_dataset(quadratic_xy(), poly_spec(2))
+    assert bundle.confidence_band is not None
+    assert bundle.prediction_band is not None
+    assert bundle.monte_carlo_band is None
+    assert bundle.bands_reason is not None
+    assert "PROPAGATION_UNSTABLE" in bundle.bands_reason
+    assert_json_safe(bundle)
+
+
+def test_nonfinite_monte_carlo_band_is_dropped_with_a_reason(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from curvestudio.statistics import monte_carlo_band as real_monte_carlo_band
+
+    def nonfinite(*args: Any, **kwargs: Any) -> Any:
+        band = real_monte_carlo_band(*args, **kwargs)
+        lower = [math.nan, *band.lower[1:]]
+        return band.model_copy(update={"lower": lower})
+
+    monkeypatch.setattr("curvestudio.workflow.service.monte_carlo_band", nonfinite)
+    bundle = fit_dataset(quadratic_xy(), poly_spec(2))
+    assert bundle.confidence_band is not None
+    assert bundle.prediction_band is not None
+    assert bundle.monte_carlo_band is None
+    assert bundle.bands_reason is not None
+    assert "Monte-Carlo" in bundle.bands_reason
+    assert_json_safe(bundle)
+
+
+def test_old_bundle_json_without_monte_carlo_band_still_deserializes() -> None:
+    bundle = fit_dataset(quadratic_xy(), poly_spec(2))
+    payload = bundle.model_dump(mode="json")
+    payload.pop("monte_carlo_band")
+    restored = FitBundle.model_validate(payload)
+    assert restored.monte_carlo_band is None
+    assert restored.confidence_band == bundle.confidence_band
 
 
 def test_constant_y_dataset_is_handled_without_nan() -> None:

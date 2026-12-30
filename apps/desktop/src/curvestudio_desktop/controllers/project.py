@@ -25,6 +25,7 @@ from curvestudio_desktop.controllers.providers import (
 )
 
 if TYPE_CHECKING:
+    from curvestudio.data import DataError, Operation
     from curvestudio.project import (
         Analysis,
         Project,
@@ -67,6 +68,39 @@ def unique_id(name: str, taken: set[str]) -> str:
     return candidate
 
 
+def describe_operation(operation: Operation) -> str:
+    """One-line past-tense wording for a recorded dataset operation (status bar, tests)."""
+    from curvestudio.data import ExcludeRows, RenameColumn, TransformColumn
+
+    if isinstance(operation, ExcludeRows):
+        count = len(operation.rows)
+        return f"Excluded {count} row{'s' if count != 1 else ''}"
+    if isinstance(operation, RenameColumn):
+        return f"Renamed column {operation.old} to {operation.new}"
+    if isinstance(operation, TransformColumn):
+        if operation.func == "affine":
+            return (
+                f"Applied affine ({operation.scale:g}·{operation.source}"
+                f" + {operation.offset:g}) to {operation.target}"
+            )
+        return f"Applied {operation.func} to {operation.source} → {operation.target}"
+    return "Transformed dataset"
+
+
+def data_error_message(error: DataError) -> str:
+    """A data-layer refusal in words, with 1-based row numbers when it names rows."""
+    from curvestudio.messages import explain_error
+
+    message = explain_error(error)
+    rows: tuple[int, ...] = tuple(getattr(error, "rows", ()))
+    if rows:
+        shown = ", ".join(str(row + 1) for row in rows[:8])
+        more = "" if len(rows) <= 8 else ", …"
+        label = "row" if len(rows) == 1 else "rows"
+        message = f"{message} ({label} {shown}{more})"
+    return message
+
+
 class ProjectController(QObject):
     """Owns the current project and every operation that changes it.
 
@@ -84,6 +118,13 @@ class ProjectController(QObject):
 
     dataset_renamed = Signal(str)
     """A dataset was renamed: its id. A label update, not a structural change."""
+
+    dataset_updated = Signal(str, object)
+    """A dataset's data changed through a recorded operation: its id and the operation.
+
+    Emitted after the project and dirty flag are updated, so listeners can refresh the
+    table, plot and analysis views (and re-point the selection at a new target column).
+    """
 
     dataset_imported = Signal(str, object)
     """A dataset was imported: its id and the :class:`ImportOutcome` that produced it.
@@ -435,6 +476,37 @@ class ProjectController(QObject):
         self._sync_dirty()
         self.dataset_renamed.emit(dataset_id)
         self.status_message.emit(f"Renamed dataset to {name}")
+        return True
+
+    def apply_dataset_operation(self, dataset_id: str, operation: Operation) -> bool:
+        """Apply one core data operation to a dataset as a recorded, undoable edit.
+
+        The dataset is rebuilt with the operation appended to its reversible log, so the
+        saved ``.cstudio`` carries the step and undo/redo walk it like any other edit.
+        An operation the data layer refuses — a domain error (log of a non-positive
+        value), a duplicate target column, an unknown source — is reported through the
+        messenger and leaves the project, its dirty flag and the undo stack untouched.
+        """
+        entry = self._find(dataset_id)
+        if entry is None:
+            return False
+        from curvestudio.data import DataError
+
+        try:
+            updated = entry.dataset.with_op(operation)
+        except DataError as exc:
+            self._messenger.show_error("Cannot transform dataset", data_error_message(exc))
+            return False
+        assert self._project is not None  # _find materialised it
+        self._push_undo()
+        datasets = tuple(
+            entry.model_copy(update={"dataset": updated}) if e.id == dataset_id else e
+            for e in self._project.datasets
+        )
+        self._project = self._rebuilt(datasets=datasets)
+        self._sync_dirty()
+        self.dataset_updated.emit(dataset_id, operation)
+        self.status_message.emit(f"{describe_operation(operation)} in {entry.name}")
         return True
 
     # -- analyses ---------------------------------------------------------------------------

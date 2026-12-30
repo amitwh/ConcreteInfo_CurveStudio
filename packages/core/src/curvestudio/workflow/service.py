@@ -44,6 +44,7 @@ from curvestudio.statistics import (
     StatisticsError,
     build_view,
     confidence_band,
+    monte_carlo_band,
     prediction_band,
 )
 from curvestudio.workflow.bundle import (
@@ -52,6 +53,8 @@ from curvestudio.workflow.bundle import (
     CURVE_MARGIN,
     CURVE_POINTS,
     MAX_PREDICT_POINTS,
+    MONTE_CARLO_DRAWS,
+    MONTE_CARLO_SEED,
     CurveSamples,
     DataSnapshot,
     FitBundle,
@@ -231,13 +234,17 @@ def _fit_polynomial(spec: FitSpec, ref: PolynomialRef, data: XY) -> FitResult:
         raise WorkflowError("INVALID_SPEC", str(exc)) from exc
 
 
-def fit_dataset(xy: XY, spec: FitSpec, *, compact: bool = False) -> FitBundle:
+def fit_dataset(
+    xy: XY, spec: FitSpec, *, compact: bool = False, monte_carlo: bool = True
+) -> FitBundle:
     """Fit ``spec`` to ``xy`` and gather everything needed to show the result.
 
     The fit always uses every row. ``compact=True`` only shrinks ``bundle.data`` to at most
     ``COMPACT_MAX_POINTS`` rows (an evenly strided subset, marked ``subsampled``); the
     result's per-row ``fitted``/``residuals`` and the summary's per-row diagnostics stay
     full, as their schema requires, so a compact bundle is smaller but still O(n).
+    ``monte_carlo=False`` skips the Monte-Carlo band for internal callers that only need
+    the fit (tools resolve their target, validation probes); the fit API keeps it.
 
     Raises:
         WorkflowError: ``INVALID_EQUATION``, ``UNKNOWN_MODEL`` or ``INVALID_SPEC`` (a
@@ -266,7 +273,7 @@ def fit_dataset(xy: XY, spec: FitSpec, *, compact: bool = False) -> FitBundle:
             f"the fit was stopped at the time limit of {spec.time_limit:g} s; "
             "the numbers are not a fit"
         )
-    return _assemble(data, result, model, warnings, compact)
+    return _assemble(data, result, model, warnings, compact, include_monte_carlo=monte_carlo)
 
 
 def fitter_for(spec: FitSpec, xy: XY, *, result: FitResult | None = None) -> tuple[Fitter, XY]:
@@ -381,6 +388,8 @@ def _assemble(
     model: ModelSpec | None,
     extra_warnings: list[str],
     compact: bool,
+    *,
+    include_monte_carlo: bool = True,
 ) -> FitBundle:
     summary: FitReport | None = None
     summary_reason: str | None = None
@@ -388,6 +397,7 @@ def _assemble(
     curve_reason: str | None = None
     conf: Band | None = None
     pred: Band | None = None
+    mc: Band | None = None
     bands_reason: str | None = None
     warnings = list(result.warnings)
 
@@ -405,7 +415,9 @@ def _assemble(
             values = view.predict(grid)
         if bool(np.all(np.isfinite(values))):
             curve = CurveSamples(x=grid.tolist(), y=values.tolist())
-            conf, pred, bands_reason = _bands(view, grid)
+            conf, pred, mc, bands_reason = _bands(
+                view, grid, include_monte_carlo=include_monte_carlo
+            )
         else:
             curve_reason = (
                 f"the fitted model is not finite (outside its domain) at some of the "
@@ -427,6 +439,7 @@ def _assemble(
         curve_reason=curve_reason,
         confidence_band=conf,
         prediction_band=pred,
+        monte_carlo_band=mc,
         bands_reason=bands_reason,
         equation_text=result.equation_fitted or result.equation,
         warnings=tuple(warnings),
@@ -434,16 +447,47 @@ def _assemble(
     )
 
 
-def _bands(view: FitView, grid: FloatArray) -> tuple[Band | None, Band | None, str | None]:
+def _finite_band(band: Band) -> bool:
+    return all(math.isfinite(v) for v in (*band.lower, *band.upper))
+
+
+def _bands(
+    view: FitView, grid: FloatArray, *, include_monte_carlo: bool = True
+) -> tuple[Band | None, Band | None, Band | None, str | None]:
+    """The delta-method bands and the Monte-Carlo band, each isolated from the others."""
+    conf: Band | None = None
+    pred: Band | None = None
+    reasons: list[str] = []
+
     try:
         conf = confidence_band(view, grid, BAND_LEVEL)
         pred = prediction_band(view, grid, BAND_LEVEL)
     except StatisticsError as exc:
-        return None, None, f"{exc.code}: {exc}"
-    for band in (conf, pred):
-        if not all(math.isfinite(v) for v in (*band.lower, *band.upper)):
-            return None, None, "the bands are not finite at some curve points"
-    return conf, pred, None
+        conf = pred = None
+        reasons.append(f"{exc.code}: {exc}")
+    else:
+        if not (_finite_band(conf) and _finite_band(pred)):
+            conf = pred = None
+            reasons.append("the bands are not finite at some curve points")
+
+    if include_monte_carlo:
+        try:
+            monte_carlo_band_value = monte_carlo_band(
+                view, grid, n=MONTE_CARLO_DRAWS, level=BAND_LEVEL, seed=MONTE_CARLO_SEED
+            )
+        except StatisticsError as exc:
+            monte_carlo_band_value = None
+            reason = f"{exc.code}: {exc}"
+            if reason not in reasons:
+                reasons.append(f"Monte-Carlo band: {reason}")
+        else:
+            if monte_carlo_band_value is not None and not _finite_band(monte_carlo_band_value):
+                monte_carlo_band_value = None
+                reasons.append("the Monte-Carlo band is not finite at some curve points")
+    else:
+        monte_carlo_band_value = None
+
+    return conf, pred, monte_carlo_band_value, "; ".join(reasons) if reasons else None
 
 
 # -- prediction ------------------------------------------------------------------------------------

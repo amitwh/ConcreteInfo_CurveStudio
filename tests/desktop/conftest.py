@@ -2,10 +2,10 @@
 
 The whole directory runs offscreen: ``QT_QPA_PLATFORM=offscreen`` is set before
 PySide6 is imported anywhere, and the directory is skipped cleanly when PySide6
-itself is unavailable (for example a core-only checkout). Both network calls the
-app can make (its install record, and a feedback report a test clicks Send on) are
-switched off for the whole directory as well, so a test that spawns a real window
-can never post to a real endpoint.
+itself is unavailable (for example a core-only checkout). The two automatic-or-click
+network calls (the install record and a feedback report) are switched off for the whole
+directory as well, so a test that spawns a real window can never post to a real
+endpoint; the update check is manual only, and its tests use fakes.
 """
 
 import os
@@ -196,8 +196,12 @@ def write_file(tmp_path):
 
 
 @pytest.fixture()
-def make_window(controller, settings):
-    """Factory building a MainWindow around the fixture controller (no dialogs)."""
+def make_window(controller, settings, qapp):
+    """Factory building a MainWindow around the fixture controller (no dialogs).
+
+    Depends on pytest-qt's ``qapp`` so a test that builds a window without asking for
+    ``qtbot`` (and runs alone in a filtered selection) still has its QApplication.
+    """
 
     def _make():
         from curvestudio_desktop.views.main_window import MainWindow

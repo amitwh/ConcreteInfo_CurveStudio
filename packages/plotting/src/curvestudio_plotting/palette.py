@@ -52,6 +52,12 @@ BAND_PREDICTION_FILL: Final[dict[Theme, str]] = {
     "dark": "#C8C8C81F",
 }
 
+#: Neutral Monte-Carlo-band fill: a distinct grey and opacity from the other two bands.
+BAND_MONTE_CARLO_FILL: Final[dict[Theme, str]] = {
+    "light": "#6B6B6B26",
+    "dark": "#A8A8A826",
+}
+
 #: Neutral data-point colour per theme (a grey never competes with a model colour).
 DATA_COLOR: Final[dict[Theme, str]] = {
     "light": "#4B4B4B",
@@ -84,9 +90,13 @@ def curve_style(position: int) -> tuple[str, float]:
     return model_color(position), width
 
 
-def band_fill(kind: Literal["confidence", "prediction"], *, dark: bool) -> str:
+def band_fill(kind: Literal["confidence", "prediction", "monte_carlo"], *, dark: bool) -> str:
     """The neutral ``#RRGGBBAA`` fill of a band in the light or dark theme."""
-    fills = BAND_CONFIDENCE_FILL if kind == "confidence" else BAND_PREDICTION_FILL
+    fills = {
+        "confidence": BAND_CONFIDENCE_FILL,
+        "prediction": BAND_PREDICTION_FILL,
+        "monte_carlo": BAND_MONTE_CARLO_FILL,
+    }[kind]
     return fills[_theme(dark)]
 
 

@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { components } from "../api/schema";
 import {
   BAND_CONFIDENCE_FILL,
+  BAND_MONTE_CARLO_LINE,
   BAND_PREDICTION_FILL,
   DATA_COLOR,
   MODEL_COLORS,
@@ -88,6 +89,18 @@ function bundle(status: string, overrides: Record<string, unknown> = {}): FitBun
       pointwise: true,
     },
     bands_reason: null,
+    monte_carlo_band: {
+      kind: "monte_carlo",
+      level: 0.95,
+      x: [0, 1, 2],
+      fit: [2, 1.2, 0.7],
+      lower: [1.85, 1.05, 0.55],
+      upper: [2.15, 1.35, 0.85],
+      extrapolated: [false, false, false],
+      df: 38,
+      note: "monte carlo",
+      pointwise: true,
+    },
     equation_text: "y = a * exp(-b * x)",
     warnings: [],
     data: {
@@ -106,6 +119,7 @@ function bundle(status: string, overrides: Record<string, unknown> = {}): FitBun
 const allOn = {
   confidence: true,
   prediction: true,
+  monteCarlo: false,
   logX: false,
   logY: false,
   top3: false,
@@ -299,6 +313,82 @@ describe("the no-curve invariant", () => {
       expect(palette.has(fill)).toBe(false);
       expect(fill).not.toBe(curveColor);
     }
+  });
+
+  it("draws the Monte-Carlo band as a dashed outline only when toggled on", () => {
+    const off = buildTraces(points([0, 1], [2, 1.3]), bundle("converged"), allOn, {
+      x: "x",
+      y: "y",
+    }).traces;
+    expect(off.map((t) => t.name)).not.toContain("95% Monte Carlo band");
+
+    const on = buildTraces(
+      points([0, 1], [2, 1.3]),
+      bundle("converged"),
+      { ...allOn, monteCarlo: true },
+      { x: "x", y: "y" },
+    ).traces;
+    const mc = on.find((t) => t.name === "95% Monte Carlo band");
+    expect(mc).toBeDefined();
+    expect(mc?.mode).toBe("lines");
+    expect(mc?.fill).toBeUndefined();
+    expect(mc?.showlegend).toBe(true);
+    expect(mc?.line?.dash).toBe("dash");
+    expect(mc?.line?.color).toBe(BAND_MONTE_CARLO_LINE.light);
+    // Upper and lower bounds in one trace, separated by a null gap.
+    expect(mc?.x).toHaveLength(7);
+    expect(mc?.x?.[3]).toBeNull();
+    expect(mc?.y).toEqual([2.15, 1.35, 0.85, null, 0.55, 1.05, 1.85]);
+  });
+
+  it("uses the dark-theme Monte-Carlo outline token in the dark theme", () => {
+    const { traces } = buildTraces(
+      points([0, 1], [2, 1.3]),
+      bundle("converged"),
+      { ...allOn, monteCarlo: true },
+      { x: "x", y: "y" },
+      { dark: true },
+    );
+    const mc = traces.find((t) => t.name === "95% Monte Carlo band");
+    expect(mc?.line?.color).toBe(BAND_MONTE_CARLO_LINE.dark);
+  });
+
+  it("omits the Monte-Carlo band when the bundle does not define it", () => {
+    const { traces } = buildTraces(
+      points([0, 1], [2, 1.3]),
+      bundle("converged", { monte_carlo_band: null }),
+      { ...allOn, monteCarlo: true },
+      { x: "x", y: "y" },
+    );
+    expect(traces.map((t) => t.name)).not.toContain("95% Monte Carlo band");
+  });
+
+  it("NEVER draws the Monte-Carlo band for a non-converged fit", () => {
+    const { traces } = buildTraces(
+      points([0, 1], [2, 1.3]),
+      bundle("not_converged"),
+      { ...allOn, monteCarlo: true },
+      { x: "x", y: "y" },
+    );
+    expect(traces.map((t) => t.name)).not.toContain("95% Monte Carlo band");
+  });
+
+  it("counts the Monte-Carlo band in the log-axis legality check", () => {
+    const withNegative = bundle("converged", {
+      monte_carlo_band: {
+        kind: "monte_carlo",
+        level: 0.95,
+        x: [0, 1, 2],
+        fit: [2, 1.2, 0.7],
+        lower: [-1, 0.5, 0.2],
+        upper: [2.15, 1.35, 0.85],
+        extrapolated: [false, false, false],
+        df: 38,
+        note: "monte carlo",
+        pointwise: true,
+      },
+    });
+    expect(logAxesAllowed(points([0, 1], [2, 1.3]), withNegative).y).toBe(false);
   });
 
   it("show top 3 adds exactly two more curves in ranks 2 and 3's colours", () => {

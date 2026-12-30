@@ -1,18 +1,19 @@
-"""The desktop app is offline by design, with exactly two exceptions: its install record,
-and the feedback the user explicitly asks to send.
+"""The desktop app is offline by design, with exactly three sanctioned calls: its install
+record, and the two the user explicitly asks for — feedback and an update check.
 
 The owner's rule: "Desktop app will be completely free, without login, it only sends the
-install data, nothing else" — grown to cover one second destination: when the user
-explicitly asks (Help → Send feedback…), their report goes to the product host's
-feedback endpoint. Nothing else ever leaves the machine: no account (there is none), no
-name, no project, no error report.
+install data, nothing else" — grown to cover two user-triggered destinations: when the
+user explicitly asks (Help → Send feedback…), their report goes to the product host's
+feedback endpoint; when the user explicitly asks (Help → Check for updates…), the app
+reads GitHub's latest-release metadata. Nothing else ever leaves the machine: no account
+(there is none), no name, no project, no error report.
 
-The two calls are made by ``curvestudio_desktop.install_record`` and
-``curvestudio_desktop.feedback``, both over ``PySide6.QtNetwork`` and named nowhere
-else. Nothing under ``curvestudio_desktop`` may import any other network module, and
-neither module may name a second destination: the first test keeps the package free of
-Python's own network stacks (and the allowlist stays empty), the second pins the two Qt
-importers and the union of the two documented destinations.
+The calls are made by ``curvestudio_desktop.install_record``,
+``curvestudio_desktop.feedback`` and ``curvestudio_desktop.updates``, all over
+``PySide6.QtNetwork`` and named nowhere else. Nothing under ``curvestudio_desktop`` may
+import any other network module, and no module may name an undocumented destination: the
+first test keeps the package free of Python's own network stacks (and the allowlist stays
+empty), the second pins the three Qt importers and the union of the documented destinations.
 
 One carve-out, held honest by a second guard: the vendored licensing integration package
 (``curvestudio_desktop/licensing/``) ships an SDK that imports ``httpx``, but nothing in
@@ -54,9 +55,9 @@ ALLOWED_NETWORK_IMPORTS: frozenset[tuple[str, str]] = frozenset()
 """Empty, and it stays empty: both sanctioned calls go over QtNetwork, which is not a member
 of ``NETWORK_MODULES``. Their own pin is ``QT_NETWORK_FILES`` below."""
 
-QT_NETWORK_FILES = frozenset({"install_record.py", "feedback.py"})
+QT_NETWORK_FILES = frozenset({"install_record.py", "feedback.py", "updates.py"})
 """The only modules of the package allowed to import ``PySide6.QtNetwork``: the install
-record, and the feedback sender the user asks for, beside it."""
+record, the feedback sender and the manual update check the user asks for."""
 
 UNWIRED_SUBTREES = frozenset({"licensing"})
 """Vendored integration packages that ship network code no application module imports yet.
@@ -185,29 +186,42 @@ def destination_names(tree: ast.AST) -> set[str]:
 def test_the_packages_only_network_calls_are_the_two_documented_destinations() -> None:
     package_dir = Path(curvestudio_desktop.__file__).resolve().parent
 
-    # exactly two modules import QtNetwork, and they are the install record and feedback
+    # exactly three modules import QtNetwork: install record, feedback and update check
     importers = qt_network_imports(package_dir)
-    assert set(importers) == QT_NETWORK_FILES == {"install_record.py", "feedback.py"}
+    assert (
+        set(importers)
+        == QT_NETWORK_FILES
+        == {
+            "install_record.py",
+            "feedback.py",
+            "updates.py",
+        }
+    )
     assert all(what == ["PySide6.QtNetwork"] for what in importers.values())
 
-    # each names exactly its own network destination, a URL constant from the package
-    for module, name in (
-        ("install_record.py", "INSTALL_RECORD_URL"),
-        ("feedback.py", "FEEDBACK_URL"),
+    # each names exactly its own network destination(s), URL constants from the package
+    for module, names in (
+        ("install_record.py", {"INSTALL_RECORD_URL"}),
+        ("feedback.py", {"FEEDBACK_URL"}),
+        ("updates.py", {"LATEST_RELEASE_URL", "RELEASES_URL"}),
     ):
         tree = ast.parse((package_dir / module).read_text(encoding="utf-8"))
         assert url_literals(tree) == []  # the URLs themselves live in the package constants
-        assert destination_names(tree) == {name}, module
+        assert destination_names(tree) == names, module
 
-    # and the package names the union of the two documented destinations, nothing else
+    # and the package names the union of the documented destinations, nothing else
     package = ast.parse((package_dir / "__init__.py").read_text(encoding="utf-8"))
     assert url_literals(package) == [
         curvestudio_desktop.INSTALL_RECORD_URL,
         curvestudio_desktop.FEEDBACK_URL,
+        curvestudio_desktop.LATEST_RELEASE_URL,
+        curvestudio_desktop.RELEASES_URL,
     ]
     assert url_literals(package) == [
         "https://curvestudio.concreteinfo.online/api/v1/installs",
         "https://curvestudio.concreteinfo.online/api/v1/feedback",
+        "https://api.github.com/repos/amitwh/ConcreteInfo_CurveStudio/releases/latest",
+        "https://github.com/amitwh/ConcreteInfo_CurveStudio/releases",
     ]
 
     # the guard's own list is unchanged, nothing is allowlisted, and Python's network

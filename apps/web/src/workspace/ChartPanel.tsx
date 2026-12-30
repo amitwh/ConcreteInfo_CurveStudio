@@ -14,6 +14,7 @@ import {
   isConverged,
   logAxesAllowed,
   mergeLayout,
+  monteCarloBand,
   selectedEquation,
   themeLayout,
   type ChartToggles,
@@ -46,6 +47,7 @@ export function ChartPanel({
   const [toggles, setToggles] = useState<ChartToggles>({
     confidence: true,
     prediction: false,
+    monteCarlo: false,
     logX: false,
     logY: false,
     top3: false,
@@ -59,6 +61,7 @@ export function ChartPanel({
   const converged = isConverged(bundle);
   const hasConfidence = converged && bundle?.confidence_band != null;
   const hasPrediction = converged && bundle?.prediction_band != null;
+  const hasMonteCarlo = converged && monteCarloBand(bundle) !== null;
 
   const rows = useMemo(() => rankingRows ?? [], [rankingRows]);
   const curves = useMemo<Readonly<Record<string, RowCurve>>>(
@@ -151,6 +154,16 @@ export function ChartPanel({
               aria-label="Show 95% prediction band"
             />
             Prediction band
+          </label>
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={toggles.monteCarlo}
+              disabled={!hasMonteCarlo}
+              onChange={(e) => setToggles((t) => ({ ...t, monteCarlo: e.target.checked }))}
+              aria-label="Show 95% Monte Carlo band"
+            />
+            Monte Carlo band
           </label>
           <label className="check">
             <input

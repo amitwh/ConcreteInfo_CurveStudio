@@ -175,12 +175,15 @@ class PlotView(QWidget):
         self._legend_names: list[str] = []
         self._confidence: pg.FillBetweenItem | None = None
         self._prediction: pg.FillBetweenItem | None = None
+        self._monte_carlo: pg.FillBetweenItem | None = None
         # the band fills' backing lower/upper curves, kept for in-place updates
         self._confidence_curves: tuple[pg.PlotDataItem, pg.PlotDataItem] | None = None
         self._prediction_curves: tuple[pg.PlotDataItem, pg.PlotDataItem] | None = None
+        self._monte_carlo_curves: tuple[pg.PlotDataItem, pg.PlotDataItem] | None = None
         self._band_x: Sequence[float] | None = None
         self._band_confidence: tuple[Sequence[float], Sequence[float]] | None = None
         self._band_prediction: tuple[Sequence[float], Sequence[float]] | None = None
+        self._band_monte_carlo: tuple[Sequence[float], Sequence[float]] | None = None
         # what the drawn scatter honestly holds: (shown, total) when it is a decimated
         # subset of the dataset, None when every sample is drawn
         self._display_shown: int | None = None
@@ -395,21 +398,24 @@ class PlotView(QWidget):
         *,
         position: int = 1,
         name: str = "fitted curve",
+        monte_carlo: tuple[Sequence[float], Sequence[float]] | None = None,
     ) -> None:
         """Draw one fitted curve (with optional bands) over the scatter.
 
         The curve takes the colour of its 1-based **display position** in the ranking
         (position 1 is the brand accent); bands are neutral translucent fills, never a
-        model colour, so a band can never be read as another curve. Callers never call
-        this for a fit that did not converge — there is no curve to draw then (see
-        :meth:`clear_fit`). One curve is the one-curve overlay: the same item reuse
-        applies.
+        model colour, so a band can never be read as another curve. ``monte_carlo`` is
+        the Monte-Carlo propagation band (parameter uncertainty on the mean response),
+        drawn in its own neutral fill token. Callers never call this for a fit that did
+        not converge — there is no curve to draw then (see :meth:`clear_fit`). One curve
+        is the one-curve overlay: the same item reuse applies.
         """
         self.set_fit_overlay(
             [OverlayCurve(name=name, x=x, y=y, position=position)],
             band_x=x,
             confidence=confidence,
             prediction=prediction,
+            monte_carlo=monte_carlo,
         )
 
     def set_fit_overlay(
@@ -419,6 +425,7 @@ class PlotView(QWidget):
         band_x: Sequence[float] | None = None,
         confidence: tuple[Sequence[float], Sequence[float]] | None = None,
         prediction: tuple[Sequence[float], Sequence[float]] | None = None,
+        monte_carlo: tuple[Sequence[float], Sequence[float]] | None = None,
     ) -> None:
         """Draw several model curves, each in its display-position colour, with a legend.
 
@@ -444,6 +451,7 @@ class PlotView(QWidget):
         self._band_x = list(band_x) if band_x is not None else None
         self._band_confidence = confidence
         self._band_prediction = prediction
+        self._band_monte_carlo = monte_carlo
         if reuse:
             for item, entry in zip(self._curves, curves, strict=True):
                 colour, width = curve_style(entry.position)
@@ -478,7 +486,7 @@ class PlotView(QWidget):
 
     def clear_fit(self) -> None:
         """Remove every curve, the bands and the legend (a dataset switch, or no curve)."""
-        for item in (*self._curves, self._confidence, self._prediction):
+        for item in (*self._curves, self._confidence, self._prediction, self._monte_carlo):
             if item is not None:
                 self._plot.removeItem(item)
         self._curves.clear()
@@ -486,11 +494,14 @@ class PlotView(QWidget):
         self._curve_names.clear()
         self._confidence = None
         self._prediction = None
+        self._monte_carlo = None
         self._confidence_curves = None
         self._prediction_curves = None
+        self._monte_carlo_curves = None
         self._band_x = None
         self._band_confidence = None
         self._band_prediction = None
+        self._band_monte_carlo = None
         self._rebuild_legend()
         self._hint.hide()
         self.clear_equation()
@@ -643,8 +654,8 @@ class PlotView(QWidget):
         return np.asarray(x), np.asarray(y)
 
     def band_colors(self) -> list[str]:
-        """The neutral band fills as ``#rrggbb`` (alpha dropped), confidence then prediction."""
-        fills = (self._confidence, self._prediction)
+        """The neutral band fills as ``#rrggbb``, confidence, prediction then Monte-Carlo."""
+        fills = (self._confidence, self._prediction, self._monte_carlo)
         return [item.brush().color().name() for item in fills if item is not None]
 
     def _draw_bands(self) -> None:
@@ -663,6 +674,12 @@ class PlotView(QWidget):
             self._prediction_curves,
             self._band_prediction,
             band_fill("prediction", dark=dark),
+        )
+        self._monte_carlo, self._monte_carlo_curves = self._sync_band(
+            self._monte_carlo,
+            self._monte_carlo_curves,
+            self._band_monte_carlo,
+            band_fill("monte_carlo", dark=dark),
         )
 
     def _sync_band(
@@ -900,7 +917,7 @@ class PlotView(QWidget):
         if self._scatter is not None:
             items.append(self._scatter)
         items.extend(self._curves)
-        for band in (self._confidence, self._prediction):
+        for band in (self._confidence, self._prediction, self._monte_carlo):
             if band is not None:
                 items.append(band)
         return items

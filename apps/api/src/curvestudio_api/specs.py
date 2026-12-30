@@ -32,4 +32,4 @@ def check_spec(spec: FitSpec, *, weighted: bool) -> None:
     probe = spec.model_copy(
         update={"time_limit": min(spec.time_limit or DRY_RUN_TIME_LIMIT_S, DRY_RUN_TIME_LIMIT_S)}
     )
-    fit_dataset(xy, probe, compact=True)
+    fit_dataset(xy, probe, compact=True, monte_carlo=False)

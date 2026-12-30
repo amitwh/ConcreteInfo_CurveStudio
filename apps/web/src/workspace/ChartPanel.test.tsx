@@ -184,6 +184,56 @@ describe("ChartPanel show top 3", () => {
   });
 });
 
+describe("ChartPanel Monte Carlo band toggle", () => {
+  const band = {
+    kind: "monte_carlo",
+    level: 0.95,
+    x: [0, 1],
+    fit: [2, 1],
+    lower: [1.8, 0.8],
+    upper: [2.2, 1.2],
+    extrapolated: [false, false],
+    df: 38,
+    note: "monte carlo",
+    pointwise: true,
+  };
+
+  it("is disabled without a Monte-Carlo band", () => {
+    const bundle = {
+      result: { status: "converged" },
+      curve: { x: [0, 1], y: [2, 1] },
+      confidence_band: null,
+      prediction_band: null,
+      monte_carlo_band: null,
+    } as unknown as FitBundle;
+    render(<ChartPanel dataset={dataset} bundle={bundle} dark={false} />);
+    expect(
+      (screen.getByRole("checkbox", { name: /Monte Carlo band/i }) as HTMLInputElement).disabled,
+    ).toBe(true);
+  });
+
+  it("starts off and adds the band trace to the chart when checked", async () => {
+    const bundle = {
+      result: { status: "converged" },
+      curve: { x: [0, 1], y: [2, 1] },
+      confidence_band: null,
+      prediction_band: null,
+      monte_carlo_band: band,
+    } as unknown as FitBundle;
+    render(<ChartPanel dataset={dataset} bundle={bundle} dark={false} />);
+    const toggle = screen.getByRole("checkbox", {
+      name: /Monte Carlo band/i,
+    }) as HTMLInputElement;
+    expect(toggle.disabled).toBe(false);
+    expect(toggle.checked).toBe(false);
+    expect(captured.traces.map((t) => t.name)).not.toContain("95% Monte Carlo band");
+    const user = userEvent.setup();
+    await user.click(toggle);
+    expect(toggle.checked).toBe(true);
+    expect(captured.traces.map((t) => t.name)).toContain("95% Monte Carlo band");
+  });
+});
+
 describe("ChartPanel banners for problem fits", () => {
   it("renders NO duplicate banner for a non-converged fit (ResultsTabs owns the one banner)", () => {
     const bundle = { result: { status: "not_converged" } } as unknown as FitBundle;
