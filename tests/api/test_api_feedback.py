@@ -13,7 +13,7 @@ from typing import Any
 
 import pytest
 from alembic import command
-from api_test_helpers import signup
+from api_test_helpers import PASSWORD, signup
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, inspect, select
 
@@ -325,7 +325,7 @@ def test_feedback_survives_its_account(client: TestClient) -> None:
         "DELETE",
         "/api/v1/me",
         headers=headers,
-        json={"confirm": me["email"].partition("@")[0]},
+        json={"confirm": me["email"].partition("@")[0], "password": PASSWORD},
     )
     assert deleted.status_code == 204, deleted.text
 

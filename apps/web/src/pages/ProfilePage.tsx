@@ -617,20 +617,38 @@ function localPart(email: string): string {
 function DangerSection({ me }: { me: MeOut }): ReactElement {
   const section = useSection();
   const { logout } = useAuth();
+  const ids = useId();
   const [confirming, setConfirming] = useState(false);
+  const [password, setPassword] = useState("");
   const { locked, error } = section;
   const phrase = localPart(me.email);
 
-  const close = useCallback((): void => setConfirming(false), []);
+  const close = useCallback((): void => {
+    setConfirming(false);
+    setPassword("");
+  }, []);
 
-  const remove = (typed: string): void =>
+  const open = (): void => {
+    section.clear();
+    setPassword("");
+    setConfirming(true);
+  };
+
+  const remove = (typed: string): void => {
+    if (password === "") {
+      section.fail("Enter your current password.");
+      return;
+    }
+    const current = password;
     void section.run(async () => {
-      await api.deleteMe(typed);
+      await api.deleteMe(typed, current);
       // The delete already revoked every session; this only clears the local one (its own
       // request is refused), and the app returns to the public pages.
       await logout();
+      setPassword("");
       return null;
     });
+  };
 
   // While the confirmation is open, its result is shown there, not twice.
   const feedback = confirming ? null : (
@@ -643,21 +661,28 @@ function DangerSection({ me }: { me: MeOut }): ReactElement {
         Deleting your account removes your datasets, fits and jobs. The audit trail is kept,
         but without your account's identity. This cannot be undone.
       </p>
-      <button
-        type="button"
-        className="btn btn--danger"
-        disabled={locked}
-        onClick={() => {
-          section.clear();
-          setConfirming(true);
-        }}
-      >
+      <button type="button" className="btn btn--danger" disabled={locked} onClick={open}>
         Delete account
       </button>
       {confirming && (
         <ConfirmDialog
           title="Delete account?"
-          message="Your datasets, fits and jobs will be deleted. This cannot be undone."
+          message={
+            <>
+              <p>Your datasets, fits and jobs will be deleted. This cannot be undone.</p>
+              <div className="field">
+                <label htmlFor={`${ids}-delete-password`}>Current password</label>
+                <input
+                  id={`${ids}-delete-password`}
+                  type="password"
+                  autoComplete="current-password"
+                  value={password}
+                  disabled={locked}
+                  onChange={(event) => setPassword(event.target.value)}
+                />
+              </div>
+            </>
+          }
           confirmLabel="Delete account"
           danger
           phrase={phrase}

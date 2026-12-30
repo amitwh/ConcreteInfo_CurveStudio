@@ -431,13 +431,13 @@ describe("the profile endpoints (the /me contract)", () => {
     expect(sent.body).toEqual({ refresh_token: "r1" });
   });
 
-  it("deleteMe sends {confirm} on a DELETE and resolves on the empty 204", async () => {
+  it("deleteMe sends {confirm, password} on a DELETE and resolves on the empty 204", async () => {
     api.setTokens("a1", "r1");
     fetchMock.mockResolvedValue(new Response(null, { status: 204 }));
-    await expect(api.deleteMe("amit")).resolves.toBeUndefined();
+    await expect(api.deleteMe("amit", "secret-pass")).resolves.toBeUndefined();
     const sent = sentTo("/me");
     expect(sent.method).toBe("DELETE");
-    expect(sent.body).toEqual({ confirm: "amit" });
+    expect(sent.body).toEqual({ confirm: "amit", password: "secret-pass" });
     expect(sent.auth).toBe("Bearer a1");
   });
 });

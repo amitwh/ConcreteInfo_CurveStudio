@@ -57,12 +57,21 @@ def change_password(
     return client.post(f"{ME}/password", headers=headers, json=body)
 
 
-def delete_me(client: TestClient, headers: dict[str, str], typed: str | None = None) -> Response:
-    """``DELETE /me`` with the typed phrase, or with no body at all when ``typed`` is None
-    (the test client's own ``delete`` cannot carry a body; ``request`` can)."""
+def delete_me(
+    client: TestClient,
+    headers: dict[str, str],
+    typed: str | None = None,
+    password: str | None = PASSWORD,
+) -> Response:
+    """``DELETE /me`` with the typed phrase and password, or with no body at all when
+    ``typed`` is None (the test client's own ``delete`` cannot carry a body; ``request``
+    can)."""
     if typed is None:
         return client.delete(ME, headers=headers)
-    return client.request("DELETE", ME, headers=headers, json={"confirm": typed})
+    body: dict[str, str] = {"confirm": typed}
+    if password is not None:
+        body["password"] = password
+    return client.request("DELETE", ME, headers=headers, json=body)
 
 
 def field_problem(response: Response) -> str:
@@ -343,6 +352,43 @@ def test_password_change_with_an_unknown_session_token_revokes_every_session(
     assert rows[0].detail == {}
 
 
+def test_password_change_invalidates_access_tokens_and_kept_session_refreshes(
+    shared_client: TestClient,
+) -> None:
+    email = new_email()
+    register(shared_client, email)
+    session_a, session_b = login(shared_client, email), login(shared_client, email)
+    assert shared_client.get(ME, headers=bearer(session_a)).status_code == 200
+    assert shared_client.get(ME, headers=bearer(session_b)).status_code == 200
+    changed = change_password(shared_client, bearer(session_a), session_a["refresh_token"])
+    assert changed.status_code == 200, changed.text
+
+    # Every access token minted before the change is refused at once.
+    for session in (session_a, session_b):
+        dead = shared_client.get(ME, headers=bearer(session))
+        assert dead.status_code == 401
+        assert dead.json()["error"] == "UNAUTHORIZED"
+    with shared_client.app.state.ctx.session_factory() as db:  # type: ignore[attr-defined]
+        user = db.scalar(select(User).where(User.email == email))
+        assert user is not None and user.tokens_valid_after is not None
+
+    # The kept refresh token still rotates at once, and the fresh token is accepted.
+    rotated = shared_client.post(
+        f"{API}/auth/refresh", json={"refresh_token": session_a["refresh_token"]}
+    )
+    assert rotated.status_code == 200, rotated.text
+    fresh = rotated.json()
+    assert (
+        shared_client.get(
+            ME, headers={"Authorization": f"Bearer {fresh['access_token']}"}
+        ).status_code
+        == 200
+    )
+    # A token issued by a new sign-in after the change works too.
+    after = login(shared_client, email, NEW_PASSWORD)
+    assert shared_client.get(ME, headers=bearer(after)).status_code == 200
+
+
 def test_revoke_all_keeps_the_presented_session(shared_client: TestClient) -> None:
     email = new_email()
     register(shared_client, email)
@@ -355,27 +401,70 @@ def test_revoke_all_keeps_the_presented_session(shared_client: TestClient) -> No
     assert response.status_code == 200, response.text
     assert response.json()["email"] == email
     assert refresh(shared_client, session_b) == 401
-    assert refresh(shared_client, session_a) == 200
     user_id = uuid.UUID(response.json()["id"])
     with shared_client.app.state.ctx.session_factory() as db:  # type: ignore[attr-defined]
         rows = audit_rows(db, user_id, "user.sessions_revoked")
+        user = db.scalar(select(User).where(User.email == email))
+        assert user is not None and user.tokens_valid_after is not None
     assert len(rows) == 1
     assert rows[0].detail == {"revoked": 1}
 
-    # a token that is not one of the account's live ones keeps nothing. A's refresh above
-    # rotated its token, so the live ones are now its successor, C and D.
-    session_c, session_d = login(shared_client, email), login(shared_client, email)
-    response = shared_client.post(
-        f"{ME}/sessions/revoke-all",
-        headers=bearer(session_a),
-        json={"refresh_token": "not-a-live-token"},
+    # Previously issued access tokens are refused at once, included the caller's own.
+    assert shared_client.get(ME, headers=bearer(session_a)).status_code == 401
+    assert shared_client.get(ME, headers=bearer(session_b)).status_code == 401
+    # The kept refresh token still rotates at once, and the fresh token is accepted.
+    rotated = shared_client.post(
+        f"{API}/auth/refresh", json={"refresh_token": session_a["refresh_token"]}
     )
-    assert response.status_code == 200, response.text
-    assert refresh(shared_client, session_c) == 401
-    assert refresh(shared_client, session_d) == 401
+    assert rotated.status_code == 200, rotated.text
+    fresh = rotated.json()
+    assert (
+        shared_client.get(
+            ME, headers={"Authorization": f"Bearer {fresh['access_token']}"}
+        ).status_code
+        == 200
+    )
+
+
+def test_revoke_all_refuses_foreign_and_unknown_refresh_tokens(
+    shared_client: TestClient,
+) -> None:
+    email = new_email()
+    register(shared_client, email)
+    session_a, session_b = login(shared_client, email), login(shared_client, email)
+    other_email = new_email()
+    register(shared_client, other_email)
+    other = login(shared_client, other_email)
+    logged_out = login(shared_client, email)
+    assert (
+        shared_client.post(
+            f"{API}/auth/logout", json={"refresh_token": logged_out["refresh_token"]}
+        ).status_code
+        == 204
+    )
+    user_id = uuid.UUID(shared_client.get(ME, headers=bearer(session_a)).json()["id"])
+
+    for token in (
+        other["refresh_token"],  # another account's live token
+        logged_out["refresh_token"],  # this account's revoked token
+        "not-a-live-token",  # unknown
+    ):
+        refused = shared_client.post(
+            f"{ME}/sessions/revoke-all",
+            headers=bearer(session_a),
+            json={"refresh_token": token},
+        )
+        assert refused.status_code == 401, token
+        assert refused.json()["error"] == "UNAUTHORIZED"
+
+    # Nothing was revoked and no cutoff was set.
+    assert refresh(shared_client, session_a) == 200
+    assert refresh(shared_client, session_b) == 200
+    assert refresh(shared_client, other) == 200
     with shared_client.app.state.ctx.session_factory() as db:  # type: ignore[attr-defined]
-        rows = audit_rows(db, user_id, "user.sessions_revoked")
-    assert [row.detail for row in rows] == [{"revoked": 1}, {"revoked": 3}]
+        user = db.scalar(select(User).where(User.email == email))
+        assert user is not None and user.tokens_valid_after is None
+        assert audit_rows(db, user_id, "user.sessions_revoked") == []
 
 
 def test_delete_me_requires_the_typed_confirmation(
@@ -392,17 +481,34 @@ def test_delete_me_requires_the_typed_confirmation(
     jobs = client.app.state.ctx.jobs  # type: ignore[attr-defined]
     monkeypatch.setattr(jobs, "cancel_for_user", cancelled.append)
 
-    # no body, or the wrong words: nothing is deleted, revoked or cancelled
+    # no body, the wrong words, or no password: nothing is deleted, revoked or cancelled
     assert delete_me(client, headers).status_code == 422
     wrong = delete_me(client, headers, typed="delete my account")
     assert wrong.status_code == 422
     assert wrong.json()["error"] == "VALIDATION_ERROR"
     assert "delete my account" not in wrong.text
+    no_password = delete_me(client, headers, typed=phrase, password=None)
+    assert no_password.status_code == 422
+    assert no_password.json()["error"] == "VALIDATION_ERROR"
+    assert client.get(ME, headers=headers).status_code == 200
+    assert cancelled == []
+
+    # the wrong password is refused, leaves an audit row and deletes nothing
+    bad = delete_me(client, headers, typed=phrase, password="wrong password!!")
+    assert bad.status_code == 403
+    assert bad.json()["error"] == "FORBIDDEN"
+    assert bad.json()["message"] == "the current password is not correct"
     assert client.get(ME, headers=headers).status_code == 200
     assert refresh(client, session) == 200
     assert cancelled == []
+    with client.app.state.ctx.session_factory() as db:  # type: ignore[attr-defined]
+        assert db.scalar(select(User).where(User.email == email)) is not None
+        rows = audit_rows(db, user_id, "auth.password_check_failed")
+        assert len(rows) == 1
+        assert "wrong password!!" not in str(rows[0].detail)
+        assert db.scalars(select(AuditLog).where(AuditLog.action == "user.delete")).all() == []
 
-    # the part before the @, in capitals and padded: the account goes
+    # the part before the @, in capitals and padded, with the password: the account goes
     typed = f"  {phrase.upper()}  "
     assert delete_me(client, headers, typed=typed).status_code == 204
     assert cancelled == [user_id]

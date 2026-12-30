@@ -2,7 +2,7 @@
 
 import uuid
 from collections.abc import Callable
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 import jwt
 import pytest
@@ -12,6 +12,7 @@ from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 
 from curvestudio_api.orm import AuditLog, RefreshToken, User, UserDailyActivity
+from curvestudio_api.security import access_token_issued_at, issued_before_cutoff
 from curvestudio_api.timeutil import IST, utcnow
 
 API = "/api/v1"
@@ -109,12 +110,7 @@ def test_registration_can_be_disabled(
     assert response.json()["detail"]["code"] == "REGISTRATION_DISABLED"  # type: ignore[attr-defined]
 
 
-def test_refresh_rotates_and_reuse_revokes_the_chain(
-    shared_client: TestClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from curvestudio_api.routers import auth as auth_router
-
-    monkeypatch.setattr(auth_router, "REFRESH_REUSE_GRACE_S", 0)
+def test_refresh_rotates_and_reuse_revokes_the_chain(shared_client: TestClient) -> None:
     email = new_email()
     register(shared_client, email)
     first = login(shared_client, email).json()  # type: ignore[attr-defined]
@@ -149,8 +145,8 @@ def test_refresh_rotates_and_reuse_revokes_the_chain(
         assert "auth.refresh_reuse" in actions
 
 
-def test_a_brief_replay_is_the_multi_tab_race_not_a_leak(shared_client: TestClient) -> None:
-    """Two restored tabs present the same token; the loser's 401 must not kill the winner."""
+def test_an_immediate_replay_revokes_the_chain(shared_client: TestClient) -> None:
+    """Strict rotation: even a replay right after rotation kills the successor."""
     email = new_email()
     register(shared_client, email)
     first = login(shared_client, email).json()  # type: ignore[attr-defined]
@@ -158,15 +154,26 @@ def test_a_brief_replay_is_the_multi_tab_race_not_a_leak(shared_client: TestClie
         f"{API}/auth/refresh", json={"refresh_token": first["refresh_token"]}
     )
     assert second.status_code == 200
-    loser = shared_client.post(
+    replay = shared_client.post(
         f"{API}/auth/refresh", json={"refresh_token": first["refresh_token"]}
     )
-    assert loser.status_code == 401
-    # The winner's successor still rotates: the chain was not revoked.
+    assert replay.status_code == 401
+    assert replay.json()["error"] == "UNAUTHORIZED"
     winner = shared_client.post(
         f"{API}/auth/refresh", json={"refresh_token": second.json()["refresh_token"]}
     )
-    assert winner.status_code == 200
+    assert winner.status_code == 401
+
+    with shared_client.app.state.ctx.session_factory() as db:  # type: ignore[attr-defined]
+        user = db.scalar(select(User).where(User.email == email))
+        rows = db.scalars(select(RefreshToken).where(RefreshToken.user_id == user.id)).all()
+        assert len(rows) == 2
+        assert all(row.revoked_at is not None for row in rows)
+        actions = [
+            a.action for a in db.scalars(select(AuditLog).where(AuditLog.user_id == user.id))
+        ]
+        assert "auth.refresh_reuse" in actions
+        assert "auth.refresh_race" not in actions
 
 
 def test_other_sessions_survive_reuse_detection(shared_client: TestClient) -> None:
@@ -275,6 +282,34 @@ def test_expired_access_token_is_401(
     )
 
 
+def test_a_token_minted_in_the_cutoff_second_is_rejected(shared_client: TestClient) -> None:
+    email = new_email()
+    register(shared_client, email)
+    tokens = login(shared_client, email).json()  # type: ignore[attr-defined]
+    headers = {"Authorization": f"Bearer {tokens['access_token']}"}
+    assert shared_client.get(f"{API}/me", headers=headers).status_code == 200
+    claims = jwt.decode(tokens["access_token"], options={"verify_signature": False})
+    with shared_client.app.state.ctx.session_factory() as db:  # type: ignore[attr-defined]
+        user = db.scalar(select(User).where(User.email == email))
+        assert user is not None
+        # Half a second later in the token's own iat second: still before the cutoff.
+        user.tokens_valid_after = datetime.fromtimestamp(claims["iat"] + 0.5, tz=UTC)
+        db.commit()
+    assert shared_client.get(f"{API}/me", headers=headers).status_code == 401
+
+
+def test_cutoff_helpers_treat_the_same_second_as_before() -> None:
+    cutoff = datetime(2026, 1, 1, 12, 0, 0, 500_000, tzinfo=UTC)
+    second = int(cutoff.timestamp())
+    assert issued_before_cutoff(second, cutoff)
+    assert not issued_before_cutoff(second + 1, cutoff)
+    assert issued_before_cutoff(second, cutoff.replace(tzinfo=None))
+    assert not issued_before_cutoff(second, None)
+    assert access_token_issued_at(cutoff, cutoff) == datetime.fromtimestamp(second + 1, tz=UTC)
+    later = datetime.fromtimestamp(second + 2, tz=UTC)
+    assert access_token_issued_at(later, cutoff) == later
+
+
 def test_login_is_rate_limited_per_ip_and_email(
     client_factory: Callable[..., TestClient],
 ) -> None:
@@ -292,6 +327,42 @@ def test_login_is_rate_limited_per_ip_and_email(
     other = new_email()
     register(client, other)
     assert login(client, other).status_code == 200  # type: ignore[attr-defined]
+
+
+def test_login_is_rate_limited_per_account_across_addresses(
+    client_factory: Callable[..., TestClient],
+) -> None:
+    client = client_factory()
+    email = new_email()
+    register(client, email)
+    statuses: list[int] = []
+    for n in range(12):
+        response = client.post(
+            f"{API}/auth/login",
+            json={"email": email.upper() if n % 2 else email, "password": "wrong password!!"},
+            headers={"X-Forwarded-For": f"10.0.0.{n + 1}"},
+        )
+        statuses.append(response.status_code)
+    assert statuses[:10] == [401] * 10
+    assert statuses[10:] == [429] * 2
+    limited = client.post(
+        f"{API}/auth/login",
+        json={"email": email, "password": "wrong password!!"},
+        headers={"X-Forwarded-For": "10.0.0.99"},
+    )
+    assert limited.status_code == 429
+    assert limited.json()["error"] == "RATE_LIMITED"
+    # A different account, even from the same addresses, keeps its own allowance.
+    other = new_email()
+    register(client, other)
+    assert (
+        client.post(
+            f"{API}/auth/login",
+            json={"email": other, "password": PASSWORD},
+            headers={"X-Forwarded-For": "10.0.0.99"},
+        ).status_code
+        == 200
+    )
 
 
 def test_audit_rows_for_auth_events(shared_client: TestClient) -> None:

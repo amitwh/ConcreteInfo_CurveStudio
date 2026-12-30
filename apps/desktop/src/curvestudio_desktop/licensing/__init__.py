@@ -17,6 +17,11 @@ the credential for the chosen auth path:
 - ``LICENSING_CALL_HOME_ENFORCED`` boolean override for ``call_home.enforced``
 - ``LICENSING_STORAGE_PATH`` cache file location (default ~/.applicense/<slug>.json)
 - ``LICENSING_DEVICE_FINGERPRINT`` override the derived device fingerprint
+- ``LICENSING_AUDIENCE`` optional expected ``aud`` claim in licence/state tokens
+- ``LICENSING_ISSUER`` optional expected ``iss`` claim in licence/state tokens
+
+``aud``/``iss`` verification is disabled unless one of the two expected values is
+configured (in ``config.json`` or the environment variables above).
 """
 
 from __future__ import annotations
@@ -29,6 +34,7 @@ from pathlib import Path
 from typing import Any
 
 from ._sdk.applicense import LicenseClient, LicenseState, VerifyResult
+from ._sdk.applicense.client import LicenseConfigError
 
 __all__ = [
     "LicenseClient",
@@ -59,7 +65,15 @@ _runtime_license_key: str | None = None
 
 
 class LicensingError(RuntimeError):
-    """Raised when a required licence check fails or cannot be evaluated."""
+    """Raised when a required licence check fails or cannot be evaluated.
+
+    ``kind`` distinguishes an account/device that is not licensed (``UNLICENSED``) from a
+    package whose configuration or credentials are unusable (``MISCONFIGURED``), so callers
+    can tell "buy or activate a licence" apart from "this installation is broken".
+    """
+
+    UNLICENSED = "unlicensed"
+    MISCONFIGURED = "misconfigured"
 
     def __init__(
         self,
@@ -67,10 +81,30 @@ class LicensingError(RuntimeError):
         *,
         state: LicenseState | None = None,
         reason: str | None = None,
+        kind: str = "unlicensed",
     ):
         super().__init__(message)
         self.state = state
         self.reason = reason or message
+        self.kind = kind
+
+    @property
+    def unlicensed(self) -> bool:
+        return self.kind == self.UNLICENSED
+
+    @property
+    def misconfigured(self) -> bool:
+        return self.kind == self.MISCONFIGURED
+
+
+def _wrapped_error(message: str, exc: Exception) -> LicensingError:
+    """Wrap a failure: missing SDK configuration is misconfigured, everything else unlicensed."""
+    kind = (
+        LicensingError.MISCONFIGURED
+        if isinstance(exc, LicenseConfigError)
+        else LicensingError.UNLICENSED
+    )
+    return LicensingError(message, kind=kind)
 
 
 _BOOL_ENV_NAMES = (
@@ -115,7 +149,8 @@ def _resolve_credentials() -> tuple[str | None, str | None]:
     license_key = os.environ.get("LICENSING_KEY") or _runtime_license_key
     if api_key and license_key:
         raise LicensingError(
-            "Set only one of LICENSING_API_KEY (server-side) or LICENSING_KEY (serial)"
+            "Set only one of LICENSING_API_KEY (server-side) or LICENSING_KEY (serial)",
+            kind=LicensingError.MISCONFIGURED,
         )
     return api_key, license_key
 
@@ -124,8 +159,16 @@ def get_client() -> LicenseClient:
     """Return the process-wide configured SDK client (lazily constructed)."""
     global _client, _client_signature
     cfg = config()
+    missing = [name for name in ("server_url", "app_slug", "public_key") if not cfg.get(name)]
+    if missing:
+        raise LicensingError(
+            f"Licensing is not configured: missing {', '.join(missing)}",
+            kind=LicensingError.MISCONFIGURED,
+        )
     api_key, license_key = _resolve_credentials()
     grace_hours = int((cfg.get("call_home") or {}).get("grace_hours") or 72)
+    audience = os.environ.get("LICENSING_AUDIENCE") or cfg.get("audience")
+    issuer = os.environ.get("LICENSING_ISSUER") or cfg.get("issuer")
     signature = (
         cfg["server_url"],
         cfg["app_slug"],
@@ -133,6 +176,8 @@ def get_client() -> LicenseClient:
         api_key,
         license_key,
         grace_hours,
+        audience,
+        issuer,
         os.environ.get("LICENSING_STORAGE_PATH"),
         os.environ.get("LICENSING_DEVICE_FINGERPRINT"),
     )
@@ -151,6 +196,8 @@ def get_client() -> LicenseClient:
             license_key=license_key,
             call_home_grace_seconds=grace_hours * 3600,
             device_fingerprint=os.environ.get("LICENSING_DEVICE_FINGERPRINT") or None,
+            audience=audience,
+            issuer=issuer,
         )
         _client_signature = signature
         return _client
@@ -182,8 +229,10 @@ def activate(license_key: str, device_name: str | None = None) -> bool:
     try:
         client = get_client()
         ok = client.activate(license_key, device_name)
+    except LicensingError:
+        raise
     except Exception as exc:
-        raise LicensingError(f"License activation failed: {exc}") from exc
+        raise _wrapped_error(f"License activation failed: {exc}", exc) from exc
     if ok:
         with _lock:
             _runtime_license_key = license_key
@@ -196,16 +245,20 @@ def deactivate() -> bool:
     """Release this device activation on the licence server."""
     try:
         return bool(get_client().deactivate())
+    except LicensingError:
+        raise
     except Exception as exc:
-        raise LicensingError(f"License deactivation failed: {exc}") from exc
+        raise _wrapped_error(f"License deactivation failed: {exc}", exc) from exc
 
 
 def verify() -> VerifyResult:
     """Online check with offline grace fallback using the cached licence JWT."""
     try:
         return get_client().verify()
+    except LicensingError:
+        raise
     except Exception as exc:
-        raise LicensingError(f"License verification failed: {exc}") from exc
+        raise _wrapped_error(f"License verification failed: {exc}", exc) from exc
 
 
 def check_state(
@@ -225,8 +278,10 @@ def check_state(
             app_version=app_version,
             force=refresh,
         )
+    except LicensingError:
+        raise
     except Exception as exc:
-        raise LicensingError(f"License state unavailable: {exc}") from exc
+        raise _wrapped_error(f"License state unavailable: {exc}", exc) from exc
 
 
 state = check_state
@@ -263,7 +318,12 @@ def require_licensed(**kwargs: Any) -> LicenseState:
     result = check_state(**kwargs)
     if not result.licensed:
         reason = result.reason or result.status or "License required"
-        raise LicensingError(f"License required: {reason}", state=result, reason=reason)
+        raise LicensingError(
+            f"License required: {reason}",
+            state=result,
+            reason=reason,
+            kind=LicensingError.UNLICENSED,
+        )
     return result
 
 

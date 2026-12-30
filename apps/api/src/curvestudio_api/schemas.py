@@ -173,9 +173,15 @@ class PasswordChangeIn(_Body):
 
 
 class DeleteMeIn(_Body):
-    """Deleting the account is confirmed by typing the part of the address before the ``@``."""
+    """Deleting the account needs both the typed phrase and the account password."""
 
     confirm: str
+    password: SecretStr = Field(min_length=1, max_length=128)
+
+    @field_validator("password")
+    @classmethod
+    def _password_text(cls, value: SecretStr) -> SecretStr:
+        return _secret_utf8(value)
 
 
 class EmailVerificationOut(BaseModel):

@@ -35,10 +35,11 @@ fail() { printf 'smoke: FAIL: %s\n' "$*" >&2; exit 1; }
 cleanup() {
   if [ -n "$token" ]; then
     # The account is deleted only with the confirmation the route requires (its address's
-    # local part); without it the answer is 422 and the throwaway account stays.
+    # local part and the account password); without them the answer is 422/403 and the
+    # throwaway account stays.
     if ! curl -sS "${insecure[@]}" -o /dev/null -X DELETE \
       -H "Authorization: Bearer $token" -H "Content-Type: application/json" \
-      -d "{\"confirm\":\"${email%%@*}\"}" "$base/api/v1/me"; then
+      -d "{\"confirm\":\"${email%%@*}\",\"password\":\"$password\"}" "$base/api/v1/me"; then
       printf 'smoke: warning: could not delete the throwaway account\n' >&2
     fi
   fi
@@ -175,7 +176,7 @@ PY
 step "delete the throwaway account"
 status=$(curl -sS "${insecure[@]}" -o "$tmp/body" -w '%{http_code}' -X DELETE \
   -H "Authorization: Bearer $token" -H "Content-Type: application/json" \
-  -d "{\"confirm\":\"${email%%@*}\"}" "$base/api/v1/me")
+  -d "{\"confirm\":\"${email%%@*}\",\"password\":\"$password\"}" "$base/api/v1/me")
 [ "$status" = 204 ] || fail "DELETE /api/v1/me returned $status: $(cat "$tmp/body")"
 token=""
 

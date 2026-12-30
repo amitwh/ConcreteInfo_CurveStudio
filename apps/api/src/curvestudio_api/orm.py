@@ -70,6 +70,10 @@ class User(_Timestamps, Base):
     name: Mapped[str] = mapped_column(String(100), default="")
     is_active: Mapped[bool] = mapped_column(default=True)
     email_verified_at: Mapped[datetime | None] = mapped_column(UtcDateTime, default=None)
+    # Access tokens minted at or before this instant are refused; set by password reset,
+    # password change and "sign out everywhere" so stolen access tokens die before their TTL.
+    # NULL for accounts that have never revoked tokens.
+    tokens_valid_after: Mapped[datetime | None] = mapped_column(UtcDateTime, default=None)
     # "member" or "admin"; the only values code writes. Read from the row on every request.
     role: Mapped[str] = mapped_column(String(20), default="member")
     last_login_at: Mapped[datetime | None] = mapped_column(UtcDateTime, default=None)

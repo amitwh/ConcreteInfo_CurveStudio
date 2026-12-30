@@ -11,7 +11,7 @@ from typing import Any
 import api_job_workers
 import pytest
 from alembic import command
-from api_test_helpers import linear_csv, make_settings, signup, upload
+from api_test_helpers import add_user_on_older_schema, linear_csv, make_settings, signup, upload
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, insert, inspect, select
 from sqlalchemy.orm import Session
@@ -30,7 +30,7 @@ from curvestudio.workflow.bundle import COMPACT_MAX_POINTS
 from curvestudio_api.app import create_app
 from curvestudio_api.export_openapi import generate
 from curvestudio_api.migrations import _config, current_revision, upgrade_to_head
-from curvestudio_api.orm import AuditLog, Dataset, Fit, Job, User
+from curvestudio_api.orm import AuditLog, Dataset, Fit, Job
 from curvestudio_api.settings import Settings
 from curvestudio_api.storage import decode_payload
 
@@ -687,23 +687,21 @@ def test_migration_0012_round_trip(tmp_path: Path) -> None:
     that no cross-validation has been run. The downgrade takes the column away and nothing else."""
     engine: Engine = create_app(make_settings(tmp_path)).state.ctx.engine
     upgrade_to_head(engine)
-    assert current_revision(engine) == "0021"
+    assert current_revision(engine) == "0022"
     assert "cv" in fit_columns(engine)
 
     command.downgrade(_config(engine), "0011")
     assert current_revision(engine) == "0011"
     assert "cv" not in fit_columns(engine)
     with Session(engine) as db:  # a fit of a database that has not got the column yet
-        user = User(email="before@example.org", password_hash="not-a-hash")
-        db.add(user)
-        db.flush()
+        user_id = add_user_on_older_schema(db)
         # A statement, not an object of the session: an object names every column of the
         # model, the dataset columns this database has not got yet included.
         dataset_id = uuid.uuid4()
         db.execute(
             insert(Dataset).values(
                 id=dataset_id,
-                user_id=user.id,
+                user_id=user_id,
                 name="line",
                 n_rows=0,
                 columns=[],
@@ -719,7 +717,7 @@ def test_migration_0012_round_trip(tmp_path: Path) -> None:
         db.execute(
             insert(Fit).values(
                 id=fit_id,
-                user_id=user.id,
+                user_id=user_id,
                 dataset_id=dataset_id,
                 spec={},
                 bundle={},
@@ -729,7 +727,7 @@ def test_migration_0012_round_trip(tmp_path: Path) -> None:
         db.commit()
 
     upgrade_to_head(engine)
-    assert current_revision(engine) == "0021"
+    assert current_revision(engine) == "0022"
     column = next(c for c in inspect(engine).get_columns("fits") if c["name"] == "cv")
     assert column["nullable"] is True
     with Session(engine) as db:  # cv is a deferred column: read it while the session is open

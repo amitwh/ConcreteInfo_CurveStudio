@@ -196,6 +196,37 @@ def test_reset_revokes_every_refresh_token(
     assert reused.status_code == 401
 
 
+def test_reset_invalidates_existing_access_tokens_and_a_new_sign_in_works(
+    client: TestClient, sent: list[tuple[str, str, str]]
+) -> None:
+    email = new_email()
+    register(client, email)
+    assert verify(client, token_from(sent[0][2])).status_code == 200
+    session = login(client, email).json()
+    headers = {"Authorization": f"Bearer {session['access_token']}"}
+    assert client.get(f"{API}/me", headers=headers).status_code == 200
+
+    assert forgot(client, email).status_code == 202
+    new_password = "a completely new passphrase"
+    assert reset(client, token_from(sent[-1][2]), new_password).status_code == 200
+
+    dead = client.get(f"{API}/me", headers=headers)
+    assert dead.status_code == 401
+    assert dead.json()["error"] == "UNAUTHORIZED"
+
+    with client.app.state.ctx.session_factory() as db:  # type: ignore[attr-defined]
+        user = db.scalar(select(User).where(User.email == email))
+        assert user is not None and user.tokens_valid_after is not None
+    fresh = login(client, email, new_password)
+    assert fresh.status_code == 200
+    assert (
+        client.get(
+            f"{API}/me", headers={"Authorization": f"Bearer {fresh.json()['access_token']}"}
+        ).status_code
+        == 200
+    )
+
+
 def test_reset_marks_an_unverified_account_verified(
     client: TestClient, sent: list[tuple[str, str, str]]
 ) -> None:

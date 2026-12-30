@@ -1,4 +1,5 @@
 import base64
+import contextlib
 import hashlib
 import json
 import os
@@ -25,6 +26,10 @@ class _TokenError(ValueError):
     """Raised for any malformed or unverifiable licence token."""
 
 
+class LicenseConfigError(ValueError):
+    """Raised when the SDK client lacks credentials its chosen mode requires."""
+
+
 def _b64url_decode(segment: str) -> bytes:
     padding_needed = (-len(segment)) % 4
     return base64.urlsafe_b64decode(segment + "=" * padding_needed)
@@ -48,18 +53,35 @@ def _unverified_header(token: str) -> dict:
     return header
 
 
-def _decode_rs256(token: str, public_key_pem: str) -> dict:
-    """Verify an RS256 JWT signature and return its claims (expiry handled by callers)."""
+def _decode_rs256(
+    token: str,
+    public_key_pem: str,
+    *,
+    audience: str | None = None,
+    issuer: str | None = None,
+) -> dict:
+    """Verify an RS256 JWT signature and return its claims (expiry handled by callers).
+
+    ``audience`` and ``issuer`` are checked when configured; when ``None`` (the default)
+    those claims are not verified, because the licence service does not always issue them.
+    """
     if jwt is not None:
         try:
             return jwt.decode(
                 token,
                 key=public_key_pem,
                 algorithms=["RS256"],
-                options={"verify_exp": False, "verify_aud": False, "verify_iat": False},
+                audience=audience,
+                issuer=issuer,
+                options={
+                    "verify_exp": False,
+                    "verify_aud": audience is not None,
+                    "verify_iat": False,
+                    "verify_nbf": False,
+                },
             )
         except Exception as exc:
-            raise _TokenError("Invalid token signature") from exc
+            raise _TokenError("Invalid token signature or claims") from exc
 
     from cryptography.exceptions import InvalidSignature
     from cryptography.hazmat.primitives import hashes, serialization
@@ -88,6 +110,13 @@ def _decode_rs256(token: str, public_key_pem: str) -> dict:
         )
     except (InvalidSignature, ValueError, TypeError) as exc:
         raise _TokenError("Invalid token signature") from exc
+    if audience is not None:
+        aud = payload.get("aud")
+        audiences = [aud] if isinstance(aud, str) else aud
+        if not isinstance(audiences, list) or audience not in audiences:
+            raise _TokenError("Invalid token audience")
+    if issuer is not None and payload.get("iss") != issuer:
+        raise _TokenError("Invalid token issuer")
     return payload
 
 
@@ -137,9 +166,11 @@ class LicenseClient:
         license_key: str | None = None,
         call_home_grace_seconds: int = 72 * 3600,
         device_fingerprint: str | None = None,
+        audience: str | None = None,
+        issuer: str | None = None,
     ):
         if api_key and license_key:
-            raise ValueError("Configure exactly one of api_key or license_key")
+            raise LicenseConfigError("Configure exactly one of api_key or license_key")
         self.app_slug = app_slug
         self.server_url = server_url.rstrip("/")
         self.public_key_pem = public_key_pem
@@ -147,12 +178,16 @@ class LicenseClient:
         self.license_key = license_key
         self.call_home_grace_seconds = call_home_grace_seconds
         self.device_fingerprint = device_fingerprint or self.get_device_fingerprint()
+        # Optional JWT claim checks; None means "not configured" and skips the check.
+        self.audience = audience
+        self.issuer = issuer
         self.storage_path = Path(storage_path or Path.home() / ".applicense" / f"{app_slug}.json")
         self._token: str | None = None
         self._last_seen_at: int | None = None
         self._state_token: str | None = None
         self._state_checked_at: int | None = None
         self._state: dict | None = None
+        self.last_verify_result: VerifyResult | None = None
         self._heartbeat_thread: threading.Thread | None = None
         self._heartbeat_stop: threading.Event = threading.Event()
         self._load_stored_token()
@@ -206,7 +241,8 @@ class LicenseClient:
         """Persist token + last_seen_at with owner-only permissions.
 
         Called after every successful verification (online or offline) and on
-        activation, so the stored timestamp always reflects the last success.
+        activation. ``last_seen_at`` is informational only: offline freshness comes from the
+        token's signed ``iat``/``nbf`` claims, never from this unsigned file field.
         """
         if token is not None:
             self._token = token
@@ -231,6 +267,8 @@ class LicenseClient:
             },
             timeout=10,
         )
+        if not 200 <= resp.status_code < 300:
+            return False
         data = resp.json()
         if data.get("valid"):
             if self.license_key is None and self.api_key is None:
@@ -253,6 +291,10 @@ class LicenseClient:
                 headers={"Authorization": f"Bearer {self._token}"},
                 timeout=5,
             )
+            if not 200 <= resp.status_code < 300:
+                return VerifyResult(
+                    valid=False, reason=f"License check failed: HTTP {resp.status_code}"
+                )
             data = resp.json()
             if data.get("valid"):
                 self._save_state(data["license_jwt"])
@@ -267,14 +309,14 @@ class LicenseClient:
     def _verify_offline(self) -> VerifyResult:
         """Verify locally against the application-pinned public key. No network access.
 
-        Checks: clock rollback, exact RS256 algorithm, RS256 signature over the
-        pinned key, app slug match, grace window, and licence expiry. The public
-        key is never read from disk, so a user-supplied storage file cannot
-        forge a valid offline state.
+        Checks: exact RS256 algorithm, RS256 signature over the pinned key (and configured
+        ``aud``/``iss``), app slug match, signed ``iat``/``nbf`` freshness (a system clock
+        moved back past either is refused), grace window, and licence expiry. The public
+        key is never read from disk, and the unsigned ``last_seen_at`` storage field is not
+        trusted, so a user-supplied storage file cannot forge a valid offline state.
         """
+        now = datetime.now(UTC)
         now_ms = _now_ms()
-        if self._last_seen_at is not None and now_ms < self._last_seen_at - ROLLBACK_TOLERANCE_MS:
-            return VerifyResult(valid=False, reason="System clock moved backwards")
 
         token = self._token or ""
         try:
@@ -285,17 +327,33 @@ class LicenseClient:
             return VerifyResult(valid=False, reason="Unsupported token algorithm")
 
         try:
-            payload = _decode_rs256(token, self.public_key_pem)
-        except _TokenError:
-            return VerifyResult(valid=False, reason="Invalid token signature")
+            payload = _decode_rs256(
+                token,
+                self.public_key_pem,
+                audience=self.audience,
+                issuer=self.issuer,
+            )
+        except _TokenError as exc:
+            return VerifyResult(valid=False, reason=str(exc))
 
         if payload.get("app_slug") != self.app_slug:
             return VerifyResult(valid=False, reason="Token issued for a different application")
 
+        for claim, reason in (
+            ("iat", "Token issued in the future"),
+            ("nbf", "Token not yet valid"),
+        ):
+            value = payload.get(claim)
+            if value is None:
+                continue
+            if isinstance(value, bool) or not isinstance(value, int | float):
+                return VerifyResult(valid=False, reason=f"Malformed token {claim}")
+            if now_ms + ROLLBACK_TOLERANCE_MS < int(value * 1000):
+                return VerifyResult(valid=False, reason=reason)
+
         grace_until = _parse_iso_datetime(payload.get("grace_until"))
         if grace_until is None:
             return VerifyResult(valid=False, reason="No grace period in token")
-        now = datetime.now(UTC)
         if now >= grace_until:
             return VerifyResult(valid=False, reason="Offline grace period expired")
 
@@ -373,7 +431,7 @@ class LicenseClient:
     def _call_home_auth(self) -> tuple[str, dict]:
         """Return the endpoint prefix and auth headers for call-home calls."""
         if not self.api_key and not self.license_key:
-            raise ValueError("api_key or license_key is required for call-home state")
+            raise LicenseConfigError("api_key or license_key is required for call-home state")
         if self.api_key:
             return "/api/v1/licensing", {"Authorization": f"Bearer {self.api_key}"}
         return "/api/verify", {"X-License-Key": self.license_key}
@@ -479,7 +537,12 @@ class LicenseClient:
         if header.get("alg") != "RS256":
             raise ValueError("Unsupported state token algorithm")
         try:
-            claims = _decode_rs256(token, self.public_key_pem)
+            claims = _decode_rs256(
+                token,
+                self.public_key_pem,
+                audience=self.audience,
+                issuer=self.issuer,
+            )
         except _TokenError as exc:
             raise ValueError("Invalid state token signature") from exc
         if claims.get("app_slug") != self.app_slug:
@@ -565,6 +628,31 @@ class LicenseClient:
             raise RuntimeError(f"Integration fetch failed: HTTP {resp.status_code}")
         return resp.json()
 
+    def _heartbeat_once(self) -> bool:
+        """One heartbeat check; an invalid result forgets the token and stops the thread."""
+        result = self.verify()
+        self.last_verify_result = result
+        if not result.valid:
+            self._invalidate_token()
+            return False
+        return True
+
+    def _invalidate_token(self) -> None:
+        """Forget a token a verification rejected so the app no longer reads licensed."""
+        self._token = None
+        self._last_seen_at = None
+        self._heartbeat_stop.set()
+        with contextlib.suppress(OSError):
+            self.storage_path.unlink(missing_ok=True)
+
+    def stop_heartbeat(self) -> None:
+        """Ask the background heartbeat to stop and wait briefly for it to wind down."""
+        self._heartbeat_stop.set()
+        thread = self._heartbeat_thread
+        if thread is not None and thread is not threading.current_thread():
+            thread.join(timeout=2)
+        self._heartbeat_thread = None
+
     def _start_heartbeat(self):
         if self._heartbeat_thread and self._heartbeat_thread.is_alive():
             return
@@ -572,7 +660,8 @@ class LicenseClient:
 
         def _heartbeat():
             while not self._heartbeat_stop.wait(86400):  # Returns True when stop is set
-                self.verify()
+                if not self._heartbeat_once():
+                    break
 
         self._heartbeat_thread = threading.Thread(target=_heartbeat, daemon=True)
         self._heartbeat_thread.start()

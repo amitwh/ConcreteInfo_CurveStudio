@@ -296,6 +296,25 @@ def test_an_invalid_key_is_a_422_with_the_services_message(
     assert me["plan"]["name"] == "free" and me["licence"] is None
 
 
+def test_repeated_activation_and_release_attempts_are_rate_limited(
+    licence_client: tuple[TestClient, Portal],
+) -> None:
+    client, _portal = licence_client
+    headers = signup(client)
+    statuses = [
+        client.post(LICENCE, headers=headers, json={"key": "WRONG-KEY"}).status_code
+        for _ in range(12)
+    ]
+    assert statuses[:10] == [422] * 10
+    assert statuses[10:] == [429] * 2
+    limited = client.post(LICENCE, headers=headers, json={"key": KEY})
+    assert limited.status_code == 429
+    assert limited.json()["error"] == "RATE_LIMITED"
+    # The same per-account budget covers release attempts.
+    assert client.delete(LICENCE, headers=headers).status_code == 429
+    assert client.get(f"{API}/me", headers=headers).json()["plan"]["name"] == "free"
+
+
 def test_an_unknown_plan_code_is_a_422_naming_the_code(
     licence_client: tuple[TestClient, Portal],
 ) -> None:

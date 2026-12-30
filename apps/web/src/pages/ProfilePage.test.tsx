@@ -92,7 +92,7 @@ function mockEndpoints(me: MeOut = ME): void {
   });
   vi.spyOn(api, "changePassword").mockImplementation(async () => stored);
   vi.spyOn(api, "revokeAllSessions").mockImplementation(async () => stored);
-  vi.spyOn(api, "deleteMe").mockResolvedValue(undefined);
+  vi.spyOn(api, "request").mockResolvedValue(undefined as never);
   vi.spyOn(api, "resendVerification").mockResolvedValue(SENT);
   vi.spyOn(api, "forgotPassword").mockResolvedValue(SENT);
   vi.spyOn(api, "activateLicence").mockImplementation(async () => ({ ...ACTIVATED }));
@@ -711,7 +711,7 @@ describe("ProfilePage — Danger zone", () => {
     return screen.findByRole("dialog", { name: "Delete account?" });
   }
 
-  it("deletes the account once the local part of the e-mail is typed, then ends the session", async () => {
+  it("deletes the account once the phrase and current password are given, then ends the session", async () => {
     const user = await opened();
     expect(screen.getByText(/audit trail is kept/i)).toBeTruthy();
 
@@ -719,6 +719,9 @@ describe("ProfilePage — Danger zone", () => {
     const confirm = within(dialog).getByRole("button", {
       name: "Delete account",
     }) as HTMLButtonElement;
+    const password = within(dialog).getByLabelText("Current password");
+    expect(password.getAttribute("type")).toBe("password");
+    expect(password.getAttribute("autocomplete")).toBe("current-password");
     expect(within(dialog).getByLabelText(PHRASE)).toBeTruthy();
     expect(confirm.disabled).toBe(true);
 
@@ -727,8 +730,23 @@ describe("ProfilePage — Danger zone", () => {
     await user.type(within(dialog).getByLabelText(PHRASE), ".h");
     expect(confirm.disabled).toBe(false);
 
+    // The password is required in the page too, before any request goes out.
     await user.click(confirm);
-    expect(api.deleteMe).toHaveBeenCalledWith("amit.h");
+    expect(api.request).not.toHaveBeenCalled();
+    expect((await within(dialog).findByRole("alert")).textContent).toBe(
+      "Enter your current password.",
+    );
+
+    await user.type(password, "secret-pass-123");
+    await user.click(confirm);
+    await waitFor(() => expect(api.request).toHaveBeenCalledTimes(1));
+    const call = vi.mocked(api.request).mock.calls.at(-1);
+    expect(call?.[0]).toBe("/me");
+    expect(call?.[1]).toMatchObject({ method: "DELETE" });
+    expect(JSON.parse(String(call?.[1]?.body))).toEqual({
+      confirm: "amit.h",
+      password: "secret-pass-123",
+    });
     await waitFor(() => expect(auth.logout).toHaveBeenCalledTimes(1));
   });
 
@@ -738,21 +756,22 @@ describe("ProfilePage — Danger zone", () => {
     await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
 
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(api.deleteMe).not.toHaveBeenCalled();
+    expect(api.request).not.toHaveBeenCalled();
     expect(auth.logout).not.toHaveBeenCalled();
   });
 
   it("keeps the page and the confirmation open when the server refuses (422)", async () => {
     const user = await opened();
     // The gate in the page matches the server's rule, but the server has the last word.
-    vi.mocked(api.deleteMe).mockRejectedValue(
+    vi.mocked(api.request).mockRejectedValue(
       rejected("this does not match the part of your e-mail address before the @"),
     );
     const dialog = await openDelete(user);
     await user.type(within(dialog).getByLabelText(PHRASE), "amit.h");
+    await user.type(within(dialog).getByLabelText("Current password"), "secret-pass-123");
     await user.click(within(dialog).getByRole("button", { name: "Delete account" }));
 
-    expect(api.deleteMe).toHaveBeenCalledWith("amit.h");
+    await waitFor(() => expect(api.request).toHaveBeenCalledTimes(1));
     const alert = await within(screen.getByRole("dialog", { name: "Delete account?" })).findByRole(
       "alert",
     );
@@ -763,13 +782,31 @@ describe("ProfilePage — Danger zone", () => {
     expect(auth.logout).not.toHaveBeenCalled();
   });
 
+  it("keeps the confirmation open when the current password is refused (403)", async () => {
+    const user = await opened();
+    vi.mocked(api.request).mockRejectedValue(
+      new ApiError(403, "FORBIDDEN", "the current password is not correct", {}),
+    );
+    const dialog = await openDelete(user);
+    await user.type(within(dialog).getByLabelText(PHRASE), "amit.h");
+    await user.type(within(dialog).getByLabelText("Current password"), "wrong-pass-123");
+    await user.click(within(dialog).getByRole("button", { name: "Delete account" }));
+
+    const alert = await within(screen.getByRole("dialog", { name: "Delete account?" })).findByRole(
+      "alert",
+    );
+    expect(alert.textContent).toBe("the current password is not correct");
+    expect(auth.logout).not.toHaveBeenCalled();
+  });
+
   it("keeps the session when the delete itself fails", async () => {
     const user = await opened();
-    vi.mocked(api.deleteMe).mockRejectedValue(
+    vi.mocked(api.request).mockRejectedValue(
       new ApiError(0, "NETWORK", "could not reach the server", null),
     );
     const dialog = await openDelete(user);
     await user.type(within(dialog).getByLabelText(PHRASE), "amit.h");
+    await user.type(within(dialog).getByLabelText("Current password"), "secret-pass-123");
     await user.click(within(dialog).getByRole("button", { name: "Delete account" }));
 
     const alert = await within(screen.getByRole("dialog", { name: "Delete account?" })).findByRole(

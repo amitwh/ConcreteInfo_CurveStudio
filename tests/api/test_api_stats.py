@@ -7,7 +7,7 @@ from pathlib import Path
 
 import numpy as np
 from alembic import command
-from api_test_helpers import linear_csv, make_settings, signup, upload
+from api_test_helpers import PASSWORD, linear_csv, make_settings, signup, upload
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, func, inspect, select
 
@@ -395,7 +395,10 @@ def test_deleting_a_dataset_or_an_account_removes_its_results(shared_client: Tes
     )
     assert created.status_code == 201, created.text
     erased = shared_client.request(
-        "DELETE", f"{API}/me", headers=other, json={"confirm": me["email"].split("@")[0]}
+        "DELETE",
+        f"{API}/me",
+        headers=other,
+        json={"confirm": me["email"].split("@")[0], "password": PASSWORD},
     )
     assert erased.status_code == 204, erased.text
     with shared_client.app.state.ctx.session_factory() as db:  # type: ignore[attr-defined]
@@ -448,7 +451,7 @@ def test_group_labels_match_the_core_accessor(shared_client: TestClient, tmp_pat
 def test_migration_0015_round_trip(tmp_path: Path) -> None:
     engine: Engine = create_app(make_settings(tmp_path)).state.ctx.engine
     upgrade_to_head(engine)
-    assert current_revision(engine) == "0021"
+    assert current_revision(engine) == "0022"
     assert "stat_results" in inspect(engine).get_table_names()
 
     command.downgrade(_config(engine), "0014")
@@ -456,7 +459,7 @@ def test_migration_0015_round_trip(tmp_path: Path) -> None:
     assert "stat_results" not in inspect(engine).get_table_names()
 
     upgrade_to_head(engine)
-    assert current_revision(engine) == "0021"
+    assert current_revision(engine) == "0022"
     assert "stat_results" in inspect(engine).get_table_names()
     columns = {column["name"]: column for column in inspect(engine).get_columns("stat_results")}
     assert set(columns) == {
@@ -504,7 +507,7 @@ def test_the_history_listing_reads_no_result_body(shared_client: TestClient) -> 
 def test_migration_0017_round_trip(tmp_path: Path) -> None:
     engine: Engine = create_app(make_settings(tmp_path)).state.ctx.engine
     upgrade_to_head(engine)
-    assert current_revision(engine) == "0021"
+    assert current_revision(engine) == "0022"
     columns = {column["name"]: column for column in inspect(engine).get_columns("stat_results")}
     assert "title" in columns and columns["title"]["nullable"] is True
 
@@ -513,4 +516,4 @@ def test_migration_0017_round_trip(tmp_path: Path) -> None:
     assert "title" not in columns
 
     upgrade_to_head(engine)
-    assert current_revision(engine) == "0021"
+    assert current_revision(engine) == "0022"

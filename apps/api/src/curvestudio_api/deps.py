@@ -21,7 +21,12 @@ from curvestudio_api.modules.admin.requeststats import RequestStats
 from curvestudio_api.orm import Autofit, Dataset, Fit, Job, User, UserDailyActivity
 from curvestudio_api.proxy import client_address
 from curvestudio_api.ratelimit import DailyCap, SlidingWindowLimiter
-from curvestudio_api.security import JwtKeys, unauthorized, verify_access_token
+from curvestudio_api.security import (
+    JwtKeys,
+    issued_before_cutoff,
+    unauthorized,
+    verify_access_token,
+)
 from curvestudio_api.settings import Settings
 from curvestudio_api.timeutil import IST, utcnow
 
@@ -78,9 +83,13 @@ def current_user(
     """The signed-in user, from a valid RS256 access token. Every protected handler uses it."""
     if credentials is None:
         raise unauthorized()
-    user_id = verify_access_token(ctx.keys, credentials.credentials)
-    user = db.get(User, user_id)
-    if user is None or not user.is_active:
+    token = verify_access_token(ctx.keys, credentials.credentials)
+    user = db.get(User, token.user_id)
+    if (
+        user is None
+        or not user.is_active
+        or issued_before_cutoff(token.issued_at, user.tokens_valid_after)
+    ):
         raise unauthorized("invalid or expired access token")
     _stamp_daily_activity(db, user)
     return user

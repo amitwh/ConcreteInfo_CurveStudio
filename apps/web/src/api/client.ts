@@ -624,10 +624,10 @@ class ApiClient {
   }
 
   /** Delete the account. `confirm` must be the part of the e-mail before the @. */
-  async deleteMe(confirm: string): Promise<void> {
+  async deleteMe(confirm: string, password: string): Promise<void> {
     return this.request<void>("/me", {
       method: "DELETE",
-      body: JSON.stringify({ confirm }),
+      body: JSON.stringify({ confirm, password }),
     });
   }
 

@@ -310,7 +310,7 @@ def test_delete_me_erases_the_account_and_anonymises_the_audit_trail(
     client = client_factory()
     victim_email, bystander_email = new_email(), new_email()
     victim, bystander = signup(client, victim_email), signup(client, bystander_email)
-    typed = {"confirm": victim_email.split("@", 1)[0]}
+    typed = {"confirm": victim_email.split("@", 1)[0], "password": PASSWORD}
     victim_id = uuid.UUID(client.get(f"{API}/me", headers=victim).json()["id"])
     bystander_id = uuid.UUID(client.get(f"{API}/me", headers=bystander).json()["id"])
     mine = upload(client, victim, linear_csv()).json()
@@ -388,7 +388,7 @@ def test_delete_me_stops_running_jobs(
     while client.get(f"{API}/jobs/{job}", headers=headers).json()["status"] != "running":
         assert time.monotonic() < deadline
         time.sleep(0.05)
-    typed = {"confirm": email.split("@", 1)[0]}
+    typed = {"confirm": email.split("@", 1)[0], "password": PASSWORD}
     assert client.request("DELETE", f"{API}/me", headers=headers, json=typed).status_code == 204
     import multiprocessing
 

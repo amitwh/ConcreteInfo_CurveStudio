@@ -9,12 +9,17 @@ the import runs.
 """
 
 import itertools
+import uuid
 from pathlib import Path
 from typing import Any
 
 from fastapi.testclient import TestClient
+from sqlalchemy import JSON, Boolean, Date, DateTime, String, Uuid, column, insert, table
+from sqlalchemy.orm import Session
 
+from curvestudio_api.db import UtcDateTime
 from curvestudio_api.settings import Settings
+from curvestudio_api.timeutil import utcnow
 
 PASSWORD = "correct horse battery staple"
 _counter = itertools.count(1)
@@ -35,6 +40,53 @@ def make_settings(directory: Path, **overrides: Any) -> Settings:
 
 def new_email() -> str:
     return f"user{next(_counter)}@example.org"
+
+
+_LEGACY_USERS = table(
+    "users",
+    column("id", Uuid),
+    column("email", String),
+    column("password_hash", String),
+    column("name", String),
+    column("is_active", Boolean),
+    column("email_verified_at", DateTime(timezone=True)),
+    column("role", String),
+    column("last_login_at", DateTime(timezone=True)),
+    column("last_active_on", Date),
+    column("preferences", JSON),
+    column("plan_override", String),
+    column("created_at", UtcDateTime),
+    column("updated_at", UtcDateTime),
+)
+
+
+def add_user_on_older_schema(db: Session, email: str = "before@example.org") -> uuid.UUID:
+    """Insert an account with only the columns an older schema has (no ``tokens_valid_after``).
+
+    Migration round-trip tests build rows at a downgraded revision; the ORM would name every
+    model column, the newer ones included.
+    """
+    user_id = uuid.uuid4()
+    now = utcnow()
+    db.execute(
+        insert(_LEGACY_USERS).values(
+            id=user_id,
+            email=email,
+            password_hash="not-a-hash",
+            name="",
+            is_active=True,
+            email_verified_at=None,
+            role="member",
+            last_login_at=None,
+            last_active_on=None,
+            preferences=None,
+            plan_override=None,
+            created_at=now,
+            updated_at=now,
+        )
+    )
+    db.commit()
+    return user_id
 
 
 def signup(

@@ -15,7 +15,7 @@ import api_job_workers
 import numpy as np
 import pytest
 from alembic import command
-from api_test_helpers import linear_csv, make_settings, signup, upload
+from api_test_helpers import add_user_on_older_schema, linear_csv, make_settings, signup, upload
 from fastapi.testclient import TestClient
 from openpyxl import Workbook
 from sqlalchemy import Engine, event, insert, inspect, select
@@ -26,7 +26,7 @@ from curvestudio_api.app import create_app
 from curvestudio_api.errors import ApiError
 from curvestudio_api.importer import ImportRunner
 from curvestudio_api.migrations import _config, current_revision, upgrade_to_head
-from curvestudio_api.orm import Dataset, User
+from curvestudio_api.orm import Dataset
 from curvestudio_api.settings import Settings
 from curvestudio_api.storage import decode_payload, decode_table, encode_payload
 
@@ -375,7 +375,7 @@ def dataset_columns(engine: Engine) -> set[str]:
     return {column["name"] for column in inspect(engine).get_columns("datasets")}
 
 
-def add_dataset_of_an_older_schema(db: Session, user: User, **stored: Any) -> uuid.UUID:
+def add_dataset_of_an_older_schema(db: Session, user_id: uuid.UUID, **stored: Any) -> uuid.UUID:
     """A dataset row for a database that is at an older revision.
 
     The statement names the columns it is given and none other: an object added to the
@@ -385,7 +385,7 @@ def add_dataset_of_an_older_schema(db: Session, user: User, **stored: Any) -> uu
         insert(Dataset)
         .values(
             id=dataset_id,
-            user_id=user.id,
+            user_id=user_id,
             name="line",
             n_rows=2,
             columns=["x", "y"],
@@ -406,20 +406,18 @@ def test_migration_0013_round_trip(tmp_path: Path) -> None:
     nothing else."""
     engine: Engine = create_app(make_settings(tmp_path)).state.ctx.engine
     upgrade_to_head(engine)
-    assert current_revision(engine) == "0021"
+    assert current_revision(engine) == "0022"
     assert {"table", "table_columns"} <= dataset_columns(engine)
 
     command.downgrade(_config(engine), "0012")
     assert current_revision(engine) == "0012"
     assert not {"table", "table_columns"} & dataset_columns(engine)
     with Session(engine) as db:  # a dataset of a database that has not got the columns yet
-        user = User(email="before@example.org", password_hash="not-a-hash")
-        db.add(user)
-        db.flush()
-        dataset_id = add_dataset_of_an_older_schema(db, user)
+        user_id = add_user_on_older_schema(db)
+        dataset_id = add_dataset_of_an_older_schema(db, user_id)
 
     upgrade_to_head(engine)
-    assert current_revision(engine) == "0021"
+    assert current_revision(engine) == "0022"
     column = next(c for c in inspect(engine).get_columns("datasets") if c["name"] == "table")
     assert column["nullable"] is True
     with Session(engine) as db:  # the blobs are deferred columns: read them while it is open
@@ -434,20 +432,18 @@ def test_migration_0014_round_trip(tmp_path: Path) -> None:
     downgrade takes the column away and nothing else."""
     engine: Engine = create_app(make_settings(tmp_path)).state.ctx.engine
     upgrade_to_head(engine)
-    assert current_revision(engine) == "0021"
+    assert current_revision(engine) == "0022"
     assert "table_columns" in dataset_columns(engine)
 
     command.downgrade(_config(engine), "0013")
     assert current_revision(engine) == "0013"
     assert "table" in dataset_columns(engine) and "table_columns" not in dataset_columns(engine)
     with Session(engine) as db:  # a dataset of a database that has the table, not the list
-        user = User(email="before@example.org", password_hash="not-a-hash")
-        db.add(user)
-        db.flush()
-        dataset_id = add_dataset_of_an_older_schema(db, user, table=b"g\na\nb\n")
+        user_id = add_user_on_older_schema(db)
+        dataset_id = add_dataset_of_an_older_schema(db, user_id, table=b"g\na\nb\n")
 
     upgrade_to_head(engine)
-    assert current_revision(engine) == "0021"
+    assert current_revision(engine) == "0022"
     column = next(
         c for c in inspect(engine).get_columns("datasets") if c["name"] == "table_columns"
     )

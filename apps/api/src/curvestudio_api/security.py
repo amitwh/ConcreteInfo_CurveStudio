@@ -4,7 +4,7 @@ import hashlib
 import secrets
 import uuid
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 
 import jwt
 from argon2 import PasswordHasher
@@ -52,8 +52,10 @@ class JwtKeys:
     public_pem: str
 
 
-def issue_access_token(keys: JwtKeys, user_id: uuid.UUID, ttl: timedelta) -> str:
-    now = utcnow()
+def issue_access_token(
+    keys: JwtKeys, user_id: uuid.UUID, ttl: timedelta, *, issued_at: datetime | None = None
+) -> str:
+    now = issued_at or utcnow()
     claims = {
         "sub": str(user_id),
         "typ": ACCESS_TYPE,
@@ -68,21 +70,62 @@ def unauthorized(message: str = "authentication required") -> ApiError:
     return ApiError(401, "UNAUTHORIZED", message, headers={"WWW-Authenticate": "Bearer"})
 
 
-def verify_access_token(keys: JwtKeys, token: str) -> uuid.UUID:
-    """The user id in a valid access token.
+@dataclass(frozen=True)
+class AccessToken:
+    """What a verified access token says: the account it belongs to and when it was minted."""
+
+    user_id: uuid.UUID
+    issued_at: int
+
+
+def verify_access_token(keys: JwtKeys, token: str) -> AccessToken:
+    """The account and issue time in a valid access token.
 
     Raises:
-        ApiError: 401 for a bad signature, wrong algorithm, expiry, wrong ``typ`` or ``sub``.
+        ApiError: 401 for a bad signature, wrong algorithm, expiry, wrong ``typ``, ``sub`` or
+        ``iat``.
     """
     try:
         claims = jwt.decode(
             token,
             keys.public_pem,
             algorithms=[ALGORITHM],
-            options={"require": ["exp", "iat", "sub", "typ"]},
+            options={"require": ["exp", "iat", "sub", "typ"], "verify_iat": False},
         )
         if claims["typ"] != ACCESS_TYPE:
             raise jwt.InvalidTokenError("not an access token")
-        return uuid.UUID(str(claims["sub"]))
+        iat = claims["iat"]
+        if isinstance(iat, bool) or not isinstance(iat, int | float):
+            raise jwt.InvalidTokenError("bad iat")
+        return AccessToken(user_id=uuid.UUID(str(claims["sub"])), issued_at=int(iat))
     except (jwt.PyJWTError, ValueError) as exc:
         raise unauthorized("invalid or expired access token") from exc
+
+
+def issued_before_cutoff(issued_at: int, cutoff: datetime | None) -> bool:
+    """Whether a token minted at ``issued_at`` predates ``cutoff``.
+
+    ``iat`` is the JWT's whole-second timestamp, so a token minted in the same second as the
+    cutoff counts as before it: only a token with an ``iat`` strictly after the cutoff's
+    second is accepted. Naive cutoffs are taken to be UTC, like everything stored.
+    """
+    if cutoff is None:
+        return False
+    aware = cutoff if cutoff.tzinfo is not None else cutoff.replace(tzinfo=UTC)
+    return issued_at <= int(aware.timestamp())
+
+
+def access_token_issued_at(now: datetime, cutoff: datetime | None) -> datetime:
+    """The ``iat`` for a fresh access token, placed after a revocation cutoff.
+
+    A token minted in the same second as the cutoff would read as before it. When the wall
+    clock is still in the cutoff's second, the new token is dated at the next second so a
+    refresh or immediate re-sign-in is usable at once.
+    """
+    if cutoff is None:
+        return now
+    aware = cutoff if cutoff.tzinfo is not None else cutoff.replace(tzinfo=UTC)
+    cutoff_s = int(aware.timestamp())
+    if int(now.timestamp()) <= cutoff_s:
+        return datetime.fromtimestamp(cutoff_s + 1, tz=UTC)
+    return now

@@ -5,13 +5,13 @@ from functools import lru_cache
 from typing import Annotated, Any, Literal, cast
 
 from fastapi import APIRouter, Query, Request, Response
-from sqlalchemy import text, update
+from sqlalchemy import select, text, update
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from curvestudio.workflow import ModelInfo, WorkflowError, get_model, list_models
 from curvestudio_api import __version__, audit, licences, quotas
-from curvestudio_api.deps import Ctx, CurrentUser, Db
+from curvestudio_api.deps import Ctx, CurrentUser, Db, client_ip
 from curvestudio_api.errors import STATUS_CODES, ApiError
 from curvestudio_api.logging_setup import get_logger
 from curvestudio_api.migrations import current_revision_is_head
@@ -37,7 +37,7 @@ from curvestudio_api.schemas import (
     UsageOut,
     password_problem,
 )
-from curvestudio_api.security import hash_password, hash_token, verify_password
+from curvestudio_api.security import hash_password, hash_token, unauthorized, verify_password
 from curvestudio_api.settings import Settings
 from curvestudio_api.timeutil import utcnow
 
@@ -177,7 +177,8 @@ def _body_error(field: str, message: str) -> ApiError:
 def _revoke_other_sessions(db: Session, user: User, keep_refresh_token: str) -> int:
     """Sign out every session of the account except the one holding ``keep_refresh_token``;
     returns how many refresh tokens were revoked. A token that is not one of the account's
-    live ones keeps nothing. Access tokens already issued run until they expire."""
+    live ones keeps nothing. Callers raise ``tokens_valid_after`` so access tokens already
+    issued die too, not at the end of their TTL."""
     revoked = db.execute(
         update(RefreshToken)
         .where(
@@ -188,6 +189,12 @@ def _revoke_other_sessions(db: Session, user: User, keep_refresh_token: str) -> 
         .values(revoked_at=utcnow())
     )
     return int(revoked.rowcount)  # type: ignore[attr-defined]
+
+
+def _limit_licence(ctx: Ctx, request: Request, user: User) -> None:
+    """Activation and release are limited per client address and per account."""
+    ctx.ip_limiter.check(client_ip(request))
+    ctx.auth_limiter.check(f"licence|{user.id}")
 
 
 @router.get("/me", response_model=MeOut, tags=["auth"])
@@ -213,7 +220,7 @@ def get_licence(user: CurrentUser, ctx: Ctx, db: Db) -> LicenceOut:
 
 @router.post("/me/licence", status_code=201, response_model=LicenceActivatedOut, tags=["auth"])
 def activate_licence(
-    body: LicenceActivateIn, user: CurrentUser, ctx: Ctx, db: Db
+    body: LicenceActivateIn, request: Request, user: CurrentUser, ctx: Ctx, db: Db
 ) -> LicenceActivatedOut:
     """Activate a licence key: the account moves to the plan the key's plan code maps to.
 
@@ -221,6 +228,7 @@ def activate_licence(
     release path, seat and all — and the answer says so. A refused key leaves the account as
     it was, with the refusal's code in ``detail``.
     """
+    _limit_licence(ctx, request, user)
     try:
         existing = licences.status(db, user, ctx.settings)
         replaced = existing is not None and existing.status == licences.ACTIVE
@@ -236,10 +244,11 @@ def activate_licence(
 
 
 @router.delete("/me/licence", status_code=204, tags=["auth"])
-def release_licence(user: CurrentUser, ctx: Ctx, db: Db) -> Response:
+def release_licence(request: Request, user: CurrentUser, ctx: Ctx, db: Db) -> Response:
     """Release the account's licence: the seat goes back to the portal (best effort) and the
     account returns to the ``free`` plan, both audited. An account holding none is already
     released."""
+    _limit_licence(ctx, request, user)
     try:
         licences.release(db, ctx.settings, user)
     except licences.LicenceError as exc:
@@ -306,6 +315,7 @@ def change_password(
     if problem is not None:
         raise _body_error("new_password", problem)
     user.password_hash = hash_password(new)
+    user.tokens_valid_after = utcnow()
     _revoke_other_sessions(db, user, body.refresh_token)
     audit.record(db, "user.password_change", "user", user_id=user.id, entity_id=user.id)
     db.commit()
@@ -314,8 +324,25 @@ def change_password(
 
 @router.post("/me/sessions/revoke-all", response_model=MeOut, tags=["auth"])
 def revoke_all_sessions(body: RefreshIn, user: CurrentUser, ctx: Ctx, db: Db) -> MeOut:
-    """Sign out every other session; the one holding ``refresh_token`` stays signed in."""
+    """Sign out every other session; the one holding ``refresh_token`` stays signed in.
+
+    ``refresh_token`` must be one of this account's own live (non-revoked, unexpired) refresh
+    tokens; a foreign, unknown or revoked one is refused with 401 and nothing is revoked.
+    Every access token issued before this call is invalidated at once.
+    """
+    now = utcnow()
+    token = db.scalar(
+        select(RefreshToken).where(
+            RefreshToken.token_hash == hash_token(body.refresh_token),
+            RefreshToken.user_id == user.id,
+            RefreshToken.revoked_at.is_(None),
+            RefreshToken.expires_at > now,
+        )
+    )
+    if token is None:
+        raise unauthorized("invalid or expired refresh token")
     revoked = _revoke_other_sessions(db, user, body.refresh_token)
+    user.tokens_valid_after = now
     audit.record(
         db,
         "user.sessions_revoked",
@@ -329,20 +356,27 @@ def revoke_all_sessions(body: RefreshIn, user: CurrentUser, ctx: Ctx, db: Db) ->
 
 
 @router.delete("/me", status_code=204, tags=["auth"])
-def delete_me(body: DeleteMeIn, user: CurrentUser, ctx: Ctx, db: Db) -> Response:
+def delete_me(body: DeleteMeIn, request: Request, user: CurrentUser, ctx: Ctx, db: Db) -> Response:
     """Delete the account and everything in it.
 
-    The body must carry the part of the e-mail address before the ``@``; without it, or with
-    the wrong words, nothing is deleted, revoked or cancelled. Datasets, fits, jobs and refresh
-    tokens are removed (running jobs are stopped first). The audit trail is kept but
-    anonymised: ``audit_logs.user_id`` is set to NULL, the one change the append-only trigger
-    allows. A final ``user.delete`` row records that it happened.
+    The body must carry the part of the e-mail address before the ``@`` and the account
+    password. Without them, with the wrong typed phrase, or with a wrong password, nothing
+    is deleted, revoked or cancelled. Datasets, fits, jobs and refresh tokens are removed
+    (running jobs are stopped first). The audit trail is kept but anonymised:
+    ``audit_logs.user_id`` is set to NULL, the one change the append-only trigger allows. A
+    final ``user.delete`` row records that it happened.
     """
+    ip = _limit(ctx, request, user.email)
     expected = user.email.partition("@")[0].lower()
     if body.confirm.strip().lower() != expected:
         raise _body_error(
             "confirm", "this does not match the part of your e-mail address before the @"
         )
+    if not verify_password(user.password_hash, body.password.get_secret_value()):
+        audit_failed_password_check(ctx, db, user, ip)
+        # Committed on its own so the row survives the error response; nothing else is pending.
+        db.commit()
+        raise ApiError(403, "FORBIDDEN", "the current password is not correct")
     erase_account(ctx, db, user.id, actor_id=None)
     db.commit()
     return Response(status_code=204)

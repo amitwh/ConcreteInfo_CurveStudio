@@ -5,7 +5,7 @@ account only clears ``user_id`` on its rows, so anything written into ``detail``
 import json
 from collections.abc import Callable
 
-from api_test_helpers import linear_csv, new_email, signup, upload
+from api_test_helpers import PASSWORD, linear_csv, new_email, signup, upload
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
@@ -30,9 +30,12 @@ def delete_dataset(client: TestClient, headers: dict[str, str], dataset_id: str)
 
 
 def erase_account(client: TestClient, headers: dict[str, str], email: str) -> None:
-    """``DELETE /me``: the body must repeat the part of the address before the ``@``."""
+    """``DELETE /me``: the body must repeat the part of the address before the ``@`` and the
+    account password."""
     phrase = email.partition("@")[0]
-    response = client.request("DELETE", ME, headers=headers, json={"confirm": phrase})
+    response = client.request(
+        "DELETE", ME, headers=headers, json={"confirm": phrase, "password": PASSWORD}
+    )
     assert response.status_code == 204, response.text
 
 

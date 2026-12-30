@@ -68,9 +68,8 @@ def test_two_real_clients_behind_the_proxy_are_limited_independently(
     client_factory: Callable[..., TestClient],
 ) -> None:
     client = client_factory()
-    email = new_email()
-    first = attempts(client, email, lambda n: "x, 198.51.100.1", 12)
-    second = attempts(client, email, lambda n: "x, 198.51.100.2", 3)
+    first = attempts(client, new_email(), lambda n: "x, 198.51.100.1", 12)
+    second = attempts(client, new_email(), lambda n: "x, 198.51.100.2", 3)
     assert 429 in first
     assert second == [401, 401, 401]
 
@@ -87,9 +86,8 @@ def test_two_proxies_use_the_second_address_from_the_right(
     client_factory: Callable[..., TestClient], settings_factory: Callable[..., Any]
 ) -> None:
     client = client_factory(settings_factory(trusted_proxy_hops=2))
-    email = new_email()
-    first = attempts(client, email, lambda n: f"{n}.0.0.1, 198.51.100.1, 10.0.0.9", 12)
-    second = attempts(client, email, lambda n: "x, 198.51.100.2, 10.0.0.9", 2)
+    first = attempts(client, new_email(), lambda n: f"{n}.0.0.1, 198.51.100.1, 10.0.0.9", 12)
+    second = attempts(client, new_email(), lambda n: "x, 198.51.100.2, 10.0.0.9", 2)
     assert 429 in first and second == [401, 401]
 
 

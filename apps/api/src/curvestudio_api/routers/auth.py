@@ -33,6 +33,7 @@ from curvestudio_api.schemas import (
     password_problem,
 )
 from curvestudio_api.security import (
+    access_token_issued_at,
     hash_password,
     hash_token,
     issue_access_token,
@@ -49,8 +50,6 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 _BAD_CREDENTIALS = "invalid email or password"
 _BAD_REFRESH = "invalid or expired refresh token"
 
-REFRESH_REUSE_GRACE_S = 10
-"""A replay within this many seconds of its rotation is the multi-tab race, not a leak."""
 _BAD_VERIFY = "this verification link is invalid or has expired"
 _BAD_RESET = "this password reset link is invalid or has expired"
 _VERIFY = "verify"
@@ -72,6 +71,11 @@ def _limit(ctx: Ctx, request: Request, email: str = "") -> str:
     return ip
 
 
+def _limit_account(ctx: Ctx, email: str) -> None:
+    """Cap attempts against one account (normalized) regardless of the client address."""
+    ctx.auth_limiter.check(f"acct|{email.strip().lower()}")
+
+
 def _limit_token(ctx: Ctx, request: Request, refresh_token: str) -> None:
     """Refresh and logout are limited per refresh token (and loosely per address)."""
     ctx.ip_limiter.check(client_ip(request))
@@ -80,18 +84,24 @@ def _limit_token(ctx: Ctx, request: Request, refresh_token: str) -> None:
 
 def _issue_tokens(ctx: Ctx, db: Session, user: User) -> tuple[TokenOut, uuid.UUID]:
     """A new access/refresh pair; the second value is the id of the stored refresh token."""
-    user.last_login_at = utcnow()
+    now = utcnow()
+    user.last_login_at = now
     ttl = timedelta(minutes=ctx.settings.access_ttl_min)
     refresh = new_refresh_token()
     stored = RefreshToken(
         id=uuid.uuid4(),
         user_id=user.id,
         token_hash=hash_token(refresh),
-        expires_at=utcnow() + timedelta(days=ctx.settings.refresh_ttl_days),
+        expires_at=now + timedelta(days=ctx.settings.refresh_ttl_days),
     )
     db.add(stored)
     tokens = TokenOut(
-        access_token=issue_access_token(ctx.keys, user.id, ttl),
+        access_token=issue_access_token(
+            ctx.keys,
+            user.id,
+            ttl,
+            issued_at=access_token_issued_at(now, user.tokens_valid_after),
+        ),
         refresh_token=refresh,
         expires_in=int(ttl.total_seconds()),
     )
@@ -283,6 +293,7 @@ def register(
 @router.post("/login", response_model=TokenOut)
 def login(body: LoginIn, request: Request, response: Response, ctx: Ctx, db: Db) -> TokenOut:
     ip = _limit(ctx, request, body.email)
+    _limit_account(ctx, body.email)
     response.headers["Cache-Control"] = "no-store"
     user = db.scalar(select(User).where(User.email == body.email))
     password = body.password.get_secret_value()
@@ -395,6 +406,9 @@ def reset_password(body: ResetPasswordIn, request: Request, ctx: Ctx, db: Db) ->
     if not _claim_email_token(db, token, now):
         raise _invalid_token(_BAD_RESET)
     user.password_hash = hash_password(body.new_password.get_secret_value())
+    # Access tokens already issued die at once, not at the end of their TTL. Taken after the
+    # hash so a token minted while this request was in flight is covered too.
+    user.tokens_valid_after = utcnow()
     # Possession of the mailbox proves control of the address.
     if user.email_verified_at is None:
         user.email_verified_at = now
@@ -412,8 +426,11 @@ def reset_password(body: ResetPasswordIn, request: Request, ctx: Ctx, db: Db) ->
 def refresh(body: RefreshIn, request: Request, response: Response, ctx: Ctx, db: Db) -> TokenOut:
     """Exchange a refresh token for a new pair; the old one is revoked.
 
-    Presenting a token that was already used (or revoked) means it leaked: the whole chain
-    of tokens descended from it is revoked and the request fails with 401.
+    Rotation is strict: presenting a token that was already used (or revoked) means it
+    leaked, so the whole chain of tokens descended from it is revoked and the request fails
+    with 401 — even a replay milliseconds after rotation. The old 10-second grace for the
+    two-tab race is gone; clients serialise refreshes across tabs instead (the web client
+    does so with Web Locks), trading that edge case for strict single-use tokens.
     """
     _limit_token(ctx, request, body.refresh_token)
     response.headers["Cache-Control"] = "no-store"
@@ -431,28 +448,10 @@ def refresh(body: RefreshIn, request: Request, response: Response, ctx: Ctx, db:
     ).rowcount  # type: ignore[attr-defined]
     if not claimed:
         db.refresh(token)
-        # Two tabs restored together can present the same token at once. A replay moments
-        # after its rotation is that race, not a leak: answer 401 without revoking the
-        # successor the winner already holds. A later replay still revokes the chain.
-        revoked_at = token.revoked_at
-        recent = (
-            revoked_at is not None
-            and token.replaced_by is not None
-            and (now - revoked_at).total_seconds() <= REFRESH_REUSE_GRACE_S
+        _revoke_chain(db, token)
+        audit.record(
+            db, "auth.refresh_reuse", "refresh_token", user_id=token.user_id, entity_id=token.id
         )
-        if recent:
-            audit.record(
-                db,
-                "auth.refresh_race",
-                "refresh_token",
-                user_id=token.user_id,
-                entity_id=token.id,
-            )
-        else:
-            _revoke_chain(db, token)
-            audit.record(
-                db, "auth.refresh_reuse", "refresh_token", user_id=token.user_id, entity_id=token.id
-            )
         db.commit()
         raise unauthorized(_BAD_REFRESH)
     user = db.get(User, token.user_id)
