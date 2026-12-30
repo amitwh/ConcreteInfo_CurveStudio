@@ -7,6 +7,7 @@ from typing import Any
 import numpy as np
 import pytest
 from pydantic import ValidationError
+from scipy import stats as scipy_stats
 
 from curvestudio.data import XY
 from curvestudio.diagnostics.hypothesis_tests import (
@@ -412,3 +413,84 @@ def test_shapiro_wilk_states_the_large_sample_caveat_above_5000() -> None:
     assert any("5000" in text and "SciPy" in text for text in result.limitations)
     small = shapiro_wilk(residuals[:5000])
     assert not any("5000" in text for text in small.limitations)
+
+
+def _ljung_box_of(fit_view: object) -> DiagnosticTest:
+    report = run_diagnostics(fit_view)
+    return next(test for test in report.tests if test.name == "ljung_box")
+
+
+def test_ljung_box_bootstrap_does_not_false_alarm_on_a_cubic_fit() -> None:
+    # The audit's false-alarm case: independent normal noise fitted by a cubic.  The old
+    # chi-square p-value was below 0.05; the parametric bootstrap through the hat matrix
+    # accounts for the three estimated parameters and is not.
+    rng = np.random.default_rng(4)
+    x = np.linspace(0.0, 5.0, 20)
+    y = 1.0 + 0.5 * x - 0.1 * x**2 + 0.03 * x**3 + rng.normal(0.0, 0.5, 20)
+    data = make_xy(x, y)
+    result = _ljung_box_of(build_view(data, fit_polynomial(data, 3)))
+
+    assert result.status == "ok"
+    assert result.statistic is not None and result.df is not None
+    assert result.p_value is not None
+    chi_square_p = float(scipy_stats.chi2.sf(result.statistic, result.df))
+    assert chi_square_p < 0.05  # the old reference distribution raised a false alarm
+    assert result.p_value > 0.05
+    assert result.p_value > chi_square_p
+    limitations = " ".join(result.limitations).lower()
+    assert "parametric-bootstrap" in limitations
+    assert "2000" in limitations
+    assert "seed" in limitations
+
+
+def test_ljung_box_bootstrap_accepts_white_noise_residuals() -> None:
+    rng = np.random.default_rng(123)
+    x = np.linspace(0.0, 5.0, 100)
+    y = 2.0 + 0.7 * x + rng.normal(0.0, 0.4, x.size)
+    data = make_xy(x, y)
+    fitted = _ljung_box_of(build_view(data, fit_polynomial(data, 1)))
+    assert fitted.status == "ok" and fitted.p_value is not None
+    assert fitted.p_value > 0.05
+
+    raw = ljung_box(np.random.default_rng(124).normal(size=100))
+    assert raw.status == "ok" and raw.p_value is not None
+    assert raw.p_value > 0.05
+
+
+def test_ljung_box_bootstrap_still_rejects_autocorrelated_residuals() -> None:
+    x = np.linspace(0.0, 10.0, 150)
+    y = 2.0 + 0.5 * x + 0.5 * ar1(n=150, rho=0.8, seed=11)
+    data = make_xy(x, y)
+    result = _ljung_box_of(build_view(data, fit_polynomial(data, 1)))
+    assert result.status == "ok" and result.p_value is not None
+    assert result.p_value < 0.01
+
+
+def test_ljung_box_bootstrap_size_is_near_nominal_on_cubic_fits() -> None:
+    x = np.linspace(0.0, 5.0, 20)
+    fits = 200
+    rejections = 0
+    for seed in range(fits):
+        rng = np.random.default_rng(seed)
+        y = 1.0 + 0.5 * x - 0.1 * x**2 + 0.03 * x**3 + rng.normal(0.0, 0.5, x.size)
+        data = make_xy(x, y)
+        result = _ljung_box_of(build_view(data, fit_polynomial(data, 3)))
+        assert result.p_value is not None
+        rejections += int(result.p_value < 0.05)
+    # The old chi-square reference false-alarmed about 15 % of the time; nominal is 5 %.
+    assert rejections / fits < 0.12, rejections
+
+
+def test_ljung_box_bootstrap_falls_back_above_the_size_cap() -> None:
+    rng = np.random.default_rng(7)
+    n = 1001
+    x = np.linspace(0.0, 5.0, n)
+    data = make_xy(x, 1.0 + 0.3 * x + rng.normal(0.0, 0.3, n))
+    result = _ljung_box_of(build_view(data, fit_polynomial(data, 1)))
+    assert result.status == "ok"
+    assert result.statistic is not None and result.df is not None
+    assert result.p_value is not None
+    assert result.p_value == pytest.approx(
+        float(scipy_stats.chi2.sf(result.statistic, result.df)), rel=1e-12
+    )
+    assert any("skipped" in text.lower() for text in result.limitations)

@@ -7,6 +7,7 @@ builds the SymPy tree by walking the parsed syntax tree, so nothing is ever pass
 The (slow) SymPy compilation is deferred to first use; see :meth:`ModelSpec.compile`.
 """
 
+import ast
 import keyword
 import math
 import re
@@ -32,18 +33,71 @@ _NUMBER = r"(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?"
 _TOKEN = re.compile(rf"{_NUMBER}|[A-Za-z_][A-Za-z0-9_]*")
 """Numeric literals come first so the ``e`` of ``1e-3`` is never read as a name."""
 
+_NATURAL_LOG = re.compile(r"(?<![A-Za-z0-9_])log(?=\s*\()")
+"""``log(...)`` is the engine's natural logarithm; display it as ``ln(...)`` (not ``log10``)."""
+
+_EQUATION_PREFIX = re.compile(r"^(\s*(?:y|f\(\s*x\s*\))\s*=\s*)")
+_ARITHMETIC_ERRORS = (ZeroDivisionError, TypeError, OverflowError, FloatingPointError)
+
+
+def _parenthesise_power_under_unary_minus(body: str) -> str:
+    """Wrap every power that sits directly under a unary minus in parentheses.
+
+    Python parses ``-(x-2)**2`` as ``-((x-2)**2)``, but Excel (and the spreadsheet
+    convention) binds unary minus tighter than ``^`` and reads it as ``(-(x-2))**2``.
+    Wrapping the power's own text — ``-((x-2)**2)`` — makes both readings agree.
+    """
+    try:
+        tree = ast.parse(body, mode="eval")
+    except SyntaxError, ValueError:
+        return body
+    spans: list[tuple[int, int]] = []
+    stack: list[ast.AST] = [tree.body]
+    while stack:
+        node = stack.pop()
+        if (
+            isinstance(node, ast.UnaryOp)
+            and isinstance(node.op, ast.USub)
+            and isinstance(node.operand, ast.BinOp)
+            and isinstance(node.operand.op, ast.Pow)
+        ):
+            start, end = node.operand.col_offset, node.operand.end_col_offset
+            if start is not None and end is not None:
+                spans.append((start, end))
+        stack.extend(ast.iter_child_nodes(node))
+    if not spans:
+        return body
+    events: list[tuple[int, int]] = []
+    for start, end in spans:
+        events.append((start, 1))  # open
+        events.append((end, 0))  # close; closes sort before opens at the same offset
+    events.sort()
+    pieces: list[str] = []
+    cursor = 0
+    for position, opening in events:
+        pieces.append(body[cursor:position])
+        pieces.append("(" if opening else ")")
+        cursor = position
+    pieces.append(body[cursor:])
+    return "".join(pieces)
+
 
 def format_equation(text: str | None) -> str:
     """An equation as the reader should see it: a power is ``^``, not Python's ``**``.
 
     The engine keeps expressions in Python operator syntax, so a fitted polynomial reads
-    ``x**2`` in storage. Display and copy use ``^`` — what a scientist writes and what a
-    spreadsheet evaluates — while scientific notation (``1e-05``) and a single ``*``
-    product are left untouched. ``None`` or an empty string renders as ``""``.
+    ``x**2`` in storage. Display and copy use ``^``, and a power under a unary minus is
+    parenthesised so the text evaluates the same in a spreadsheet as it does in Python
+    (there unary minus binds tighter than ``^``). Scientific notation (``1e-05``) and a
+    single ``*`` product are left untouched. ``None`` or an empty string renders as ``""``.
     """
     if not text:
         return ""
-    return text.replace("**", "^")
+    match = _EQUATION_PREFIX.match(text)
+    prefix = match.group(1) if match else ""
+    body = text[len(prefix) :]
+    formatted = _parenthesise_power_under_unary_minus(body)
+    return prefix + formatted.replace("**", "^")
 
 
 @dataclass(frozen=True)
@@ -146,6 +200,22 @@ def _lambdified(
 def _format_number(value: float, digits: int) -> str:
     text = f"{value:.{digits}g}"
     return f"({text})" if value < 0 else text
+
+
+def _parameter_as_float(value: float) -> np.float64:
+    """A parameter as NumPy's float64 (whose power gives NaN on an undefined real base)."""
+    try:
+        return np.float64(value)
+    except OverflowError, TypeError, FloatingPointError:
+        return np.float64(np.nan)
+
+
+def _real_float_array(out: Any) -> FloatArray:
+    """The output as float64, with any genuinely complex entry replaced by NaN."""
+    array = np.asarray(out)
+    if np.iscomplexobj(array):
+        array = np.where(np.imag(array) == 0.0, np.real(array), np.nan)
+    return np.asarray(array, dtype=np.float64)
 
 
 @dataclass(frozen=True)
@@ -295,23 +365,32 @@ class ModelSpec:
                     f"{self.variables}; got shape {data.shape}"
                 )
             columns = [data[:, i] for i in range(len(self.variables))]
-        values = [float(params[p.name]) for p in self.parameters]
+        values = [_parameter_as_float(params[p.name]) for p in self.parameters]
         return [*columns, *values], data.shape[0]
 
     def evaluate(self, x: FloatArray, **params: float) -> FloatArray:
         """Model values at ``x``; non-finite entries mark points outside the domain."""
         args, n = self._arguments(x, params)
+        compiled = self._ready()
         with np.errstate(all="ignore"):
-            out = self._ready().value(*args)
-        return np.array(np.broadcast_to(np.asarray(out, dtype=np.float64), (n,)))
+            try:
+                out = _real_float_array(compiled.value(*args))
+            except _ARITHMETIC_ERRORS:
+                return np.full(n, np.nan)
+        return np.array(np.broadcast_to(out, (n,)))
 
     def jacobian(self, x: FloatArray, **params: float) -> FloatArray:
         """Analytic ``d value / d parameter``, shape ``(n, k)``, columns in ``parameters`` order."""
         args, n = self._arguments(x, params)
+        compiled = self._ready()
         jac = np.empty((n, len(self.parameters)), dtype=np.float64)
         with np.errstate(all="ignore"):
-            for j, derivative in enumerate(self._ready().derivatives):
-                jac[:, j] = np.broadcast_to(np.asarray(derivative(*args), dtype=np.float64), (n,))
+            for j, derivative in enumerate(compiled.derivatives):
+                try:
+                    column = _real_float_array(derivative(*args))
+                    jac[:, j] = np.broadcast_to(column, (n,))
+                except _ARITHMETIC_ERRORS:
+                    jac[:, j] = np.nan
         return jac
 
     def example_data(self) -> tuple[FloatArray, FloatArray]:
@@ -329,7 +408,7 @@ class ModelSpec:
 
     def latex(self) -> str:
         """LaTeX for the model equation, e.g. ``y = a e^{b x}``."""
-        return f"y = {sympy.latex(self._ready().expr)}"
+        return f"y = {sympy.latex(self._ready().expr).replace('\\log', '\\ln')}"
 
     def equation_text(self, params: Mapping[str, float], digits: int = 6) -> str:
         """The original expression with fitted values substituted, e.g. ``y = 2*exp(0.5*x)``.
@@ -353,7 +432,7 @@ class ModelSpec:
             return name  # numeric literal, variable, function or constant: keep verbatim
 
         text = _TOKEN.sub(substitute, self.expression.strip())
-        return f"y = {text}"
+        return f"y = {_NATURAL_LOG.sub('ln', text)}"
 
     def applicability(self, x: FloatArray, y: FloatArray) -> list[str]:
         """Reasons this model does not suit the data; an empty list means it applies."""

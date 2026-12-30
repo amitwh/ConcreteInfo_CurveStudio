@@ -45,6 +45,7 @@ from crosscheck import FIXTURE_FILE, fixture_xy, load_fixtures  # noqa: E402
 from curvestudio.diagnostics import (  # noqa: E402
     DiagnosticsReport,
     DiagnosticTest,
+    ljung_box,
     press_rmse,
     residual_set,
     run_diagnostics,
@@ -393,9 +394,14 @@ def _test_rows(cases: Sequence[_Case]) -> list[Row]:
         )
 
     def ljung_p(case: _Case) -> float:
+        # The reference p-value is the chi-square one statsmodels returns for a residual
+        # series; on a fitted model run_diagnostics replaces it with the parametric
+        # bootstrap through the hat matrix, so the statsmodels comparison uses the
+        # standalone function on the same weighted residuals.
+        residuals = np.sqrt(case.view.w) * case.view.residuals
         return max(
             absolute_deviation(
-                p_value(_test_named(by_lags[lags][case.name], "ljung_box")),
+                _scalar(ljung_box(residuals, lags=lags).p_value),
                 ref(case, f"ljung_box_p{lags}"),
             )
             for lags in LJUNG_BOX_LAGS

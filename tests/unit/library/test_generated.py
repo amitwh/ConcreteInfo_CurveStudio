@@ -82,7 +82,7 @@ def test_id_table_matches_the_snapshot() -> None:
     assert list(ALL_IDS) == SNAPSHOT.read_text(encoding="utf-8").split()
 
 
-def test_default_count_at_least_100_and_exhaustive_at_least_300(
+def test_default_count_at_least_96_and_exhaustive_at_least_300(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     by_family = Counter(generated_info(i).family for i in DEFAULT_IDS)
@@ -91,7 +91,7 @@ def test_default_count_at_least_100_and_exhaustive_at_least_300(
             f"\ngenerated models: {len(DEFAULT_IDS)} by default, {len(EXHAUSTIVE_IDS)} exhaustive, "
             f"{len(ALL_IDS)} addressable by id; default by family {dict(by_family)}"
         )
-    assert len(DEFAULT_IDS) >= 100
+    assert len(DEFAULT_IDS) >= 96
     assert len(EXHAUSTIVE_IDS) >= 300
 
 
@@ -159,6 +159,29 @@ def test_ids_that_repeat_an_existing_curve_are_not_generated(model_id: str, orig
             assert original in str(caught.value)
         else:
             assert "not a generated model id" in str(caught.value)
+    assert model_id not in ALL_IDS
+
+
+@pytest.mark.parametrize(
+    ("model_id", "original"),
+    [
+        ("exp_sum_3", "exponential_decay_triple"),
+        ("gauss_sum_2", "peak_two_gaussian"),
+        ("gauss_sum_3", "peak_three_gaussian"),
+        ("tc3_id_ln_lnsq", "log_quadratic"),
+        ("fourier_1", "harmonic_fourier_first_free_frequency"),
+        ("invpoly_2", "peak_lorentzian"),
+        ("tc_sqr_x", "physics_moseley_law"),
+        ("tc_sqrtof_x", "kinetics_parabolic_oxidation"),
+    ],
+)
+def test_generated_ids_that_repeat_a_catalogue_model_are_not_generated(
+    model_id: str, original: str
+) -> None:
+    for call in (build, generated_info):
+        with pytest.raises(KeyError) as caught:
+            call(model_id)
+        assert original in str(caught.value)
     assert model_id not in ALL_IDS
 
 
@@ -249,13 +272,26 @@ def test_domain_checks_name_the_problem() -> None:
     assert any("strictly positive" in r for r in _reasons("tc_sqr_ln", [0.0, 2.0], [1.0, 2.0]))
     assert any("not be zero" in r for r in _reasons("tc_sqr_inv", [0.0, 2.0], [1.0, 2.0]))
     assert any("strictly positive" in r for r in _reasons("tc_exp_inv", [1.0, 2.0], [0.0, 2.0]))
-    assert any("not be negative" in r for r in _reasons("tc_sqr_x", [1.0, 2.0], [-1.0, 2.0]))
+    assert any("not be negative" in r for r in _reasons("tc_sqr_inv", [1.0, 2.0], [-1.0, 2.0]))
     assert any("changes sign" in r for r in _reasons("tc_inv_ln", [1.0, 2.0], [-1.0, 2.0]))
     assert any("must be finite" in r for r in _reasons("rat_3_1", [1.0, np.nan], [1.0, 2.0]))
     assert any("non-negative" in r for r in _reasons("rat_3_1", [-1.0, 2.0], [1.0, 2.0]))
     assert any("not be zero" in r for r in _reasons("recip_3", [0.0, 1.0], [1.0, 2.0]))
     assert any("strictly positive" in r for r in _reasons("pow_sum_3", [0.0, 1.0], [1.0, 2.0]))
-    assert _reasons("fourier_1", [-5.0, 0.0, 5.0], [-1.0, 0.0, 1.0]) == []
+    assert _reasons("fourier_2", [-5.0, 0.0, 5.0], [-1.0, 0.0, 1.0]) == []
+
+
+@pytest.mark.parametrize("transform", ["id", "inv", "exp", "sqr", "sqrtof"])
+@pytest.mark.parametrize("pair", ["inv_sqrt", "sqrt_invsqr"])
+def test_sqrt_models_require_strictly_positive_x(transform: str, pair: str) -> None:
+    # sqrt needs x >= 0 and 1/x or 1/x**2 needs x != 0: together x > 0.
+    spec = build(f"tc3_{transform}_{pair}")
+    negative = spec.applicability(np.array([-2.0, -1.0, 1.0, 2.0]), np.ones(4))
+    assert any("strictly positive" in reason for reason in negative), negative
+    zero = spec.applicability(np.array([0.5, 1.0, 2.0]), np.ones(3))
+    assert zero == [], zero
+    with_zero = spec.applicability(np.array([0.0, 1.0, 2.0]), np.ones(3))
+    assert any("strictly positive" in reason for reason in with_zero), with_zero
 
 
 # -- registration -----------------------------------------------------------------------

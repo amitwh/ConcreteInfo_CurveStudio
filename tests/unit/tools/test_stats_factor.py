@@ -537,14 +537,35 @@ def test_collinear_columns_are_refused() -> None:
     assert refused.value.code == "COLLINEAR"
 
 
-@pytest.mark.parametrize("level", [0.0, 1.0, -0.1, 1.1])
-def test_a_confidence_level_outside_zero_and_one_is_refused(level: float) -> None:
-    data = _sample(n=20, seed=25, columns=3)
+def test_a_total_beside_its_parts_is_refused_as_singular() -> None:
+    rng = np.random.default_rng(3)
+    base = rng.normal(size=(30, 3))
+    data = np.column_stack([base, base.sum(axis=1)])
 
     with pytest.raises(ToolError) as refused:
-        _run(columns=_columns(data), level=level)
+        _run(columns=_columns(data), factors=2)
 
-    assert refused.value.code == "INVALID_OPTION"
+    assert refused.value.code == "COLLINEAR"
+    assert "singular" in refused.value.message.lower()
+    assert "x4" in refused.value.message
+
+
+def test_nearly_collinear_columns_are_not_refused() -> None:
+    rng = np.random.default_rng(42)
+    first = rng.normal(size=200)
+    second = 0.99 * first + (1.0 - 0.99**2) ** 0.5 * rng.normal(size=200)
+    third = rng.normal(size=200)
+
+    result = _run(columns=_columns(np.column_stack([first, second, third])), factors=1)
+
+    assert all(math.isfinite(float(row[3])) for row in _table(result, "Factor loadings"))
+
+
+def test_the_level_option_is_not_accepted_because_no_interval_is_built() -> None:
+    data = _sample(n=20, seed=25, columns=3)
+
+    with pytest.raises(ValidationError):
+        FactorRequest(columns=_columns(data), level=0.9)  # type: ignore[call-arg]
 
 
 def test_a_request_of_another_tool_is_refused() -> None:
@@ -572,7 +593,7 @@ def test_the_result_is_the_contract() -> None:
     assert type(result) is ToolResult
     assert result.tool == "factor"
     assert result.title == "Factor analysis"
-    assert result.level == 0.95
+    assert result.level is None
     assert result.counts == Counts(n_offered=200, n_used=200, n_excluded=0)
     assert result.excluded == ()
     assert result.excluded_unlisted == 0
@@ -667,7 +688,6 @@ def test_every_request_field_is_described_and_the_options_are_labelled() -> None
         "columns",
         "factors",
         "rotation",
-        "level",
     ]
     assert all(field.description for field in found.fields)
     assert found.fields[0].kind == "columns"
@@ -684,7 +704,7 @@ def test_the_registry_builds_and_runs_the_tool_from_column_names() -> None:
 
     request = build_request(
         "factor",
-        {"columns": ["x1", "x2", "x3"], "factors": 1, "rotation": "none", "level": 0.9},
+        {"columns": ["x1", "x2", "x3"], "factors": 1, "rotation": "none"},
         column=columns.__getitem__,
         group=group,  # type: ignore[arg-type]
     )
@@ -692,7 +712,7 @@ def test_the_registry_builds_and_runs_the_tool_from_column_names() -> None:
 
     assert isinstance(request, FactorRequest)
     assert result.tool == "factor"
-    assert result.level == 0.9
+    assert result.level is None
     assert result.plots == ()
     assert "curvestudio.tools.stats.factor" in TOOL_MODULES
 
@@ -710,6 +730,30 @@ def test_an_iteration_that_hits_its_cap_is_reported(monkeypatch) -> None:
     assert any(
         "principal-axis iteration reached its iteration limit" in warning
         for warning in result.warnings
+    )
+
+
+def test_the_principal_axis_iteration_converges_on_a_slow_clean_dataset() -> None:
+    """The seed-253 five-variable two-factor dataset needs thousands of iterations."""
+    rng = np.random.default_rng(253)
+    data = rng.normal(size=(140, 2)) @ rng.normal(size=(2, 5)) + rng.normal(size=(140, 5))
+
+    result = _run(columns=_columns(data), factors=2)
+    rows = _table(result, "Factor loadings")
+
+    assert not any("iteration limit" in warning for warning in result.warnings)
+    assert [row[3] for row in rows] == pytest.approx(
+        [0.55238457, 0.98121796, 0.25368874, 0.42546493, 0.26582195], abs=1e-5
+    )
+    variance = next(
+        estimate
+        for estimate in result.estimates
+        if estimate.label == "Variance explained by the factors %"
+    )
+    assert variance.value == pytest.approx(49.57156296, abs=1e-4)
+    rotated = _loadings(result)
+    assert max(abs(rotated[1, index]) for index in range(rotated.shape[1])) == pytest.approx(
+        0.98479, abs=0.001
     )
 
 

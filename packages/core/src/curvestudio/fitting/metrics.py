@@ -60,11 +60,16 @@ def fit_statistics(
 ) -> FitStatistics:
     """Compute fit statistics for observations ``y`` against model values ``fitted``.
 
-    Weights multiply squared residuals, so ``sse = sum(w * r**2)`` and the total sum of
-    squares is taken about the *weighted* mean. ``mae`` follows the same convention as
-    ``mse``: ``sum(w * |r|) / n``. Zero weights are allowed in ``weights`` (they add
-    nothing to any sum); the engines pass only the active (``w > 0``) points, so ``n``
-    counts active observations in every fit result.
+    Weights are defined up to a common scale: ``sse = sum(w * r**2)`` is weight-scaled,
+    while the in-sample metrics are weighted means in y units and therefore invariant to
+    that scale: ``mse = sum(w * r**2) / sum(w)``, ``rmse = sqrt(mse)``,
+    ``mae = sum(w * |r|) / sum(w)`` and ``residual_se = sqrt((sse / sum(w)) * n / df)``.
+    Unweighted (``w = 1``), these reduce to ``sse / n``, ``sqrt(sse / n)``,
+    ``sum(|r|) / n`` and ``sqrt(sse / (n - k))``, the same convention as
+    cross-validation. The total sum of squares is taken about the *weighted* mean. Zero
+    weights are allowed in ``weights`` (they add nothing to any sum, including
+    ``sum(w)``); the engines pass only the active (``w > 0``) points, so ``n`` counts
+    active observations in every fit result.
 
     ``r2`` is ``1 - sse/sst`` with ``sst`` centred on the (weighted) mean. With
     ``through_origin=True`` the model has no free intercept, the centred form can go
@@ -106,6 +111,7 @@ def fit_statistics(
         resid = y_arr - fitted_arr
         sse = float(np.sum(w * resid * resid))
         abs_sum = float(np.sum(w * np.abs(resid)))
+        weight_sum = float(np.sum(w))
         active = w > 0
         if through_origin:
             sst = float(np.sum(w * y_arr * y_arr))
@@ -120,7 +126,12 @@ def fit_statistics(
                 if degenerate
                 else float(np.sum(w * (y_arr - np.average(y_arr, weights=w)) ** 2))
             )
-    if not (math.isfinite(sse) and math.isfinite(abs_sum) and math.isfinite(sst)):
+    if not (
+        math.isfinite(sse)
+        and math.isfinite(abs_sum)
+        and math.isfinite(sst)
+        and math.isfinite(weight_sum)
+    ):
         raise ValueError("sums of squares are not finite (overflow); check the input scale")
 
     df = n - n_params
@@ -134,9 +145,11 @@ def fit_statistics(
     if r2 is not None and df > 0:
         dof_total = n if through_origin else n - 1
         adj_r2 = 1.0 - (1.0 - r2) * dof_total / df
-    residual_se = math.sqrt(sse / df) if df > 0 else None
+    # (sse / df) * (n / weight_sum) keeps the unweighted value bit-identical to
+    # sqrt(sse / df), where weight_sum == n exactly.
+    residual_se = math.sqrt((sse / df) * (n / weight_sum)) if df > 0 else None
 
-    mse = sse / n
+    mse = sse / weight_sum
     return FitStatistics(
         n=n,
         k=n_params,
@@ -144,7 +157,7 @@ def fit_statistics(
         sse=sse,
         mse=mse,
         rmse=math.sqrt(mse),
-        mae=abs_sum / n,
+        mae=abs_sum / weight_sum,
         r2=r2,
         adj_r2=adj_r2,
         residual_se=residual_se,

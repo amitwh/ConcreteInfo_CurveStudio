@@ -13,8 +13,9 @@ errors of kappa and weighted kappa", Psychological Bulletin 72:323-327, 1969), n
 ``sqrt(p_o (1 - p_o) / (n (1 - p_e)^2))`` approximation. The variance is the sum over cells of
 the cell's share times ``(delta_ij - (p_.i + p_j.)(1 - kappa))^2``, less
 ``(kappa - p_e (1 - kappa))^2``, divided by the row count times ``(1 - p_e)^2``. The interval
-is the Wald interval at the requested level, and the z test of kappa = 0 takes its standard
-error under the null of chance agreement.
+is the Wald interval at the requested level, clipped to kappa's range [-1, 1]; when its
+standard error is zero (perfect agreement) no interval is given. The z test of kappa = 0
+takes its standard error under the null of chance agreement.
 
 A value says how far agreement exceeds chance, never that a measurement is correct. The
 conventional bands of Landis J.R. and Koch G.G., "The measurement of observer agreement for
@@ -63,6 +64,9 @@ NEAR_ONE = 0.9
 
 _TINY = 1e-12
 """The distance from 1 below which ``1 - p_e`` counts as zero."""
+
+ZERO_SE = 1e-12
+"""A standard error at or below this counts as zero (perfect agreement) for the interval."""
 
 
 class KappaRequest(BaseModel):
@@ -268,7 +272,8 @@ def _warnings(rows: int, observed: float, expected: float) -> tuple[str, ...]:
     if observed >= 1.0:
         found.append(
             "The raters agree on every row; perfect agreement in this sample gives kappa = 1, "
-            "which a small sample can reach by chance."
+            "which a small sample can reach by chance. Its standard error is zero, so no "
+            "confidence interval is computed."
         )
     return tuple(found)
 
@@ -281,13 +286,20 @@ def _interpretation(
     excluded: int,
 ) -> str:
     """Two or three sentences: kappa, the conventional band, and the rows left out."""
-    assert kappa.lower is not None and kappa.upper is not None
     band = _band(kappa.value)
-    first = (
-        f"The raters agreed on {_share(observed)} of the rows, where chance alone would give "
-        f"{_share(expected)}, so Cohen's kappa is {num(kappa.value)}, with a {_percent(level)} "
-        f"interval from {num(kappa.lower)} to {num(kappa.upper)}."
-    )
+    if kappa.lower is None or kappa.upper is None:
+        first = (
+            f"The raters agreed on {_share(observed)} of the rows, where chance alone would "
+            f"give {_share(expected)}, so Cohen's kappa is {num(kappa.value)}; no "
+            f"{_percent(level)} interval is computed because the standard error is zero at "
+            "perfect agreement."
+        )
+    else:
+        first = (
+            f"The raters agreed on {_share(observed)} of the rows, where chance alone would give "
+            f"{_share(expected)}, so Cohen's kappa is {num(kappa.value)}, with a "
+            f"{_percent(level)} interval from {num(kappa.lower)} to {num(kappa.upper)}."
+        )
     second = (
         f"By the conventional bands of Landis and Koch (1977) that is {band} agreement; those "
         "bands are a convention, not a law."
@@ -311,9 +323,10 @@ def _methods(level: float) -> str:
         "variance is the sum over cells of the cell's share times the square of delta_ij minus "
         "(p_.i + p_j.)(1 - kappa), less (kappa - p_e (1 - kappa))^2, divided by the row count "
         f"times (1 - p_e)^2. The {_percent(level)} interval is Wald's, kappa plus or minus the "
-        "normal quantile times that standard error. The z test of kappa = 0 takes z as kappa "
-        "over the standard error computed under chance agreement, and reads a two-sided p from "
-        "the normal distribution."
+        "normal quantile times that standard error, clipped to [-1, 1]; when that standard "
+        "error is zero (perfect agreement) no interval is given. The z test of kappa = 0 "
+        "takes z as kappa over the standard error computed under chance agreement, and reads "
+        "a two-sided p from the normal distribution."
     )
 
 
@@ -381,10 +394,16 @@ def _kappa(request: KappaRequest) -> ToolResult:
 
     kappa_value = (observed - expected) / (1.0 - expected)
     variance = _fce_variance(grid, kappa_value, expected)
-    se = math.sqrt(variance)
-    quantile = float(scipy_stats.norm.ppf(1.0 - (1.0 - request.level) / 2.0))
-    lower = kappa_value - quantile * se
-    upper = kappa_value + quantile * se
+    se = math.sqrt(max(variance, 0.0))
+    lower: float | None
+    upper: float | None
+    if se <= ZERO_SE:
+        lower = None
+        upper = None
+    else:
+        quantile = float(scipy_stats.norm.ppf(1.0 - (1.0 - request.level) / 2.0))
+        lower = max(-1.0, kappa_value - quantile * se)
+        upper = min(1.0, kappa_value + quantile * se)
 
     null_se = math.sqrt(_null_variance(grid))
     z = kappa_value / null_se

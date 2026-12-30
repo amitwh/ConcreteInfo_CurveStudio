@@ -50,7 +50,7 @@ Exchangeable terms (sums of exponentials, Gaussians and powers) use an ordered p
 
 import itertools
 import math
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from functools import cache, partial
 from typing import NamedTuple
@@ -910,7 +910,18 @@ _EXTRA = (
 )
 _BASES = {b.token: b for b in (*_BASE, *_EXTRA)}
 _BASE_TOKENS = frozenset(b.token for b in _BASE)
-_RULE_ORDER = ("any", "nonneg", "nonzero", "positive")  # strongest rule wins
+
+
+def _combine_x_rules(rules: Iterable[str]) -> str:
+    """The strongest x rule of a combination of bases (all of them must hold)."""
+    required = set(rules)
+    if "positive" in required or {"nonneg", "nonzero"} <= required:
+        return "positive"
+    if "nonneg" in required:
+        return "nonneg"
+    if "nonzero" in required:
+        return "nonzero"
+    return "any"
 
 
 class _Transform(NamedTuple):
@@ -1054,7 +1065,7 @@ def _tc(transform_token: str, bases: tuple[_Basis, ...], member: str) -> ModelSp
             for name, basis in zip(_COEFFICIENTS, bases, strict=False)
         ),
     ]
-    x_rule = max((b.x_rule for b in bases), key=_RULE_ORDER.index)
+    x_rule = _combine_x_rules(b.x_rule for b in bases)
     pretty = transform.wrap.format(e=_eta(bases, spaced=True))
     return _spec(
         member,
@@ -1095,6 +1106,7 @@ _EQUAL_TO = {
     "rat_2_1": "rational_2_1",
     "rat_1_2": "rational_1_2",
     "invpoly_1": "rational_reciprocal_linear",
+    "invpoly_2": "peak_lorentzian",
     "recip_1": "rational_reciprocal_offset",
     "recip_2": "rational_reciprocal_quadratic_offset",
     "tc_id_x": "a degree-1 polynomial (fit_polynomial)",
@@ -1111,11 +1123,18 @@ _EQUAL_TO = {
     "tc3_exp_x_sqr": "gaussian",
     "tc3_exp_ln_lnsq": "a log-normal peak",
     "tc3_exp_x_ln": "exponential_power_growth",
+    "tc3_id_ln_lnsq": "log_quadratic",
     "tc_id_sqrt": "square_root_offset",
+    "tc_sqr_x": "physics_moseley_law",
+    "tc_sqrtof_x": "kinetics_parabolic_oxidation",
     "tc3_id_x_ln": "linear_log",
     "exp_sum_2": "exponential_decay_double",
+    "exp_sum_3": "exponential_decay_triple",
     "pow_sum_2": "power_sum_double",
     "exp_sum_2_offset": "exponential_decay_double_offset",
+    "fourier_1": "harmonic_fourier_first_free_frequency",
+    "gauss_sum_2": "peak_two_gaussian",
+    "gauss_sum_3": "peak_three_gaussian",
 }
 
 

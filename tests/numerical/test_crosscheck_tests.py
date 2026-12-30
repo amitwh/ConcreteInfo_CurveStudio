@@ -11,12 +11,14 @@ ascending-x order, which is the vector ``run_diagnostics`` works with.
 
 from typing import Any
 
+import numpy as np
 import pytest
 from crosscheck import fixture_xy, load_fixtures
 
 from curvestudio.diagnostics.hypothesis_tests import (
     DiagnosticsReport,
     DiagnosticTest,
+    ljung_box,
     run_diagnostics,
 )
 from curvestudio.fitting import fit_polynomial
@@ -33,6 +35,13 @@ P_ATOL = 1e-6
 def report_for(name: str, entry: dict[str, Any], lags: int | None = None) -> DiagnosticsReport:
     data = fixture_xy(name, entry)
     return run_diagnostics(build_view(data, fit_polynomial(data, entry["degree"])), lags=lags)
+
+
+def residuals_for(name: str, entry: dict[str, Any]) -> np.ndarray:
+    data = fixture_xy(name, entry)
+    view = build_view(data, fit_polynomial(data, entry["degree"]))
+    weighted = np.sqrt(view.w) * view.residuals
+    return weighted[np.lexsort((weighted, view.x))]
 
 
 def by_name(report: DiagnosticsReport, name: str) -> DiagnosticTest:
@@ -74,16 +83,25 @@ def test_breusch_pagan_equal_statsmodels(name: str) -> None:
 def test_ljung_box_equal_statsmodels(name: str) -> None:
     entry = FIXTURES[name]
     ref = entry["tests"]
+    residuals = residuals_for(name, entry)
 
-    one = by_name(report_for(name, entry, lags=1), "ljung_box")
-    assert one.df == 1.0
-    assert one.statistic == pytest.approx(ref["ljung_box_q1"], rel=STAT_RTOL)
-    assert one.p_value == pytest.approx(ref["ljung_box_p1"], rel=0.0, abs=P_ATOL)
+    # For a residual series supplied without a fitted model the chi-square reference is
+    # statsmodels' own; on a fitted model run_diagnostics replaces that p-value with the
+    # parametric bootstrap through the model's hat matrix.
+    for lags, q_key, p_key in (
+        (1, "ljung_box_q1", "ljung_box_p1"),
+        (5, "ljung_box_q5", "ljung_box_p5"),
+    ):
+        chi_square = ljung_box(residuals, lags=lags)
+        assert chi_square.df == float(lags)
+        assert chi_square.statistic == pytest.approx(ref[q_key], rel=STAT_RTOL)
+        assert chi_square.p_value == pytest.approx(ref[p_key], rel=0.0, abs=P_ATOL)
 
-    five = by_name(report_for(name, entry, lags=5), "ljung_box")
-    assert five.df == 5.0
-    assert five.statistic == pytest.approx(ref["ljung_box_q5"], rel=STAT_RTOL)
-    assert five.p_value == pytest.approx(ref["ljung_box_p5"], rel=0.0, abs=P_ATOL)
+        fitted = by_name(report_for(name, entry, lags=lags), "ljung_box")
+        assert fitted.df == float(lags)
+        assert fitted.statistic == pytest.approx(ref[q_key], rel=STAT_RTOL)
+        assert fitted.p_value is not None and 0.0 <= fitted.p_value <= 1.0
+        assert any("parametric-bootstrap" in text for text in fitted.limitations)
 
 
 @pytest.mark.parametrize("name", sorted(FIXTURES))

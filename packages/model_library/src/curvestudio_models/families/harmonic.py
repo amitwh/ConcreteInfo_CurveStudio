@@ -30,16 +30,18 @@ from curvestudio_models.families._kit import (
     span,
 )
 
-# References are cited only where the work treats the model.
-_HARMONIC_ANALYSIS = "Brillouin L. (1946) Wave Propagation in Periodic Structures, McGraw-Hill"
+# A model's own source is cited where one is known (Fourier series, damped oscillations,
+# the sinc integral); the remaining elementary curves have no single source paper and cite
+# a nonlinear least-squares fitting reference instead, not as the origin of the curve.
 _FOURIER = "Fourier J.B.J. (1822) Théorie analytique de la chaleur"
 _SINC = (
-    "Whittaker E.T., Watson G.N. (1913) A Course of Modern Analysis, 2nd ed., "
+    "Whittaker E.T., Watson G.N. (1915) A Course of Modern Analysis, 2nd ed., "
     "Cambridge University Press"
 )
 _DAMPED = "Rayleigh J.W.S. (1877) The Theory of Sound, Macmillan"
-_RIEMANN = (
-    "Riemann B. (1854) Ueber die Darstellbarkeit einer Function durch eine trigonometrische Reihe"
+_FITTING = (
+    "Bard Y. (1974) Nonlinear Parameter Estimation, Academic Press, New York "
+    "(nonlinear least squares)"
 )
 
 
@@ -612,7 +614,7 @@ MODELS: tuple[ModelSpec, ...] = (
         parameters=_P_SINE_OFFSET,
         initial_guess=bespoke_guess(_P_SINE_OFFSET, _sine_offset),
         domain_check=domain_check(),
-        references=(_HARMONIC_ANALYSIS,),
+        references=(_FITTING,),
         assumptions=(
             "The oscillation starts at its zero crossing (no phase parameter); the "
             "frequency is found from the data, so the range must show whole periods."
@@ -631,7 +633,7 @@ MODELS: tuple[ModelSpec, ...] = (
         parameters=_P_FOURIER_FIRST,
         initial_guess=bespoke_guess(_P_FOURIER_FIRST, _fourier_first),
         domain_check=domain_check(),
-        references=(_FOURIER, _HARMONIC_ANALYSIS),
+        references=(_FOURIER, _FITTING),
         assumptions=(
             "One frequency only; the phase is free, so the curve may start anywhere in "
             "its cycle. The frequency is found from the data."
@@ -649,7 +651,7 @@ MODELS: tuple[ModelSpec, ...] = (
         parameters=_P_DAMPED_SINE,
         initial_guess=bespoke_guess(_P_DAMPED_SINE, _damped_sine),
         domain_check=domain_check(),
-        references=(_DAMPED, _HARMONIC_ANALYSIS),
+        references=(_DAMPED, _FITTING),
         assumptions=(
             "The envelope decays with a single rate and the oscillation keeps its "
             "frequency; the data must cover several periods of the decaying part."
@@ -665,7 +667,7 @@ MODELS: tuple[ModelSpec, ...] = (
         parameters=_P_SINE_DRIFT,
         initial_guess=bespoke_guess(_P_SINE_DRIFT, lambda x, y: _harmonic_with_drift(x, y, False)),
         domain_check=domain_check(),
-        references=(_RIEMANN, _HARMONIC_ANALYSIS),
+        references=(_FITTING,),
         assumptions=(
             "The trend is a straight line and the oscillation starts at its zero "
             "crossing; the range must show whole periods of the oscillation."
@@ -685,7 +687,7 @@ MODELS: tuple[ModelSpec, ...] = (
             _P_SINE_QUADRATIC_DRIFT, lambda x, y: _harmonic_with_drift(x, y, True)
         ),
         domain_check=domain_check(),
-        references=(_RIEMANN, _HARMONIC_ANALYSIS),
+        references=(_FITTING,),
         assumptions=(
             "The trend is a parabola and the oscillation starts at its zero crossing; "
             "the range must show whole periods of the oscillation."
@@ -703,7 +705,7 @@ MODELS: tuple[ModelSpec, ...] = (
         parameters=_P_TWO_SINE,
         initial_guess=bespoke_guess(_P_TWO_SINE, _two_sine),
         domain_check=domain_check(),
-        references=(_RIEMANN, _FOURIER),
+        references=(_FOURIER, _FITTING),
         assumptions=(
             "The two frequencies are ordered (the gap g is not negative), so the two "
             "oscillations cannot be exchanged; they must be far enough apart to be told apart."
@@ -754,7 +756,7 @@ MODELS: tuple[ModelSpec, ...] = (
         parameters=_P_WAVE_PACKET,
         initial_guess=bespoke_guess(_P_WAVE_PACKET, _gaussian_modulated_sine),
         domain_check=domain_check(),
-        references=(_HARMONIC_ANALYSIS,),
+        references=(_FITTING,),
         assumptions=(
             "The envelope is Gaussian and the carrier keeps its frequency; the data "
             "must cover the whole packet so that the envelope is visible."
@@ -772,7 +774,7 @@ MODELS: tuple[ModelSpec, ...] = (
         parameters=_P_TREND_SINE,
         initial_guess=bespoke_guess(_P_TREND_SINE, _exponential_trend_sine),
         domain_check=domain_check(),
-        references=(_RIEMANN, _HARMONIC_ANALYSIS),
+        references=(_FITTING,),
         assumptions=(
             "The trend decays with a single rate and the oscillation starts at its zero "
             "crossing; the range must show whole periods of the oscillation."
@@ -781,9 +783,6 @@ MODELS: tuple[ModelSpec, ...] = (
 )
 
 EQUIVALENT_PAIRS: tuple[tuple[str, str], ...] = (
-    # The first harmonic with a free phase contains the zero-phase sine as the case
-    # d = pi/2, so the two describe the same curve family.
-    ("harmonic_sine_offset", "harmonic_fourier_first_free_frequency"),
     # a + b*cos(c*x + d) is the generated a0 + a1*cos(w*x) + b1*sin(w*x) with the
     # cosine and the sine read off one phase.
     ("harmonic_fourier_first_free_frequency", "fourier_1"),

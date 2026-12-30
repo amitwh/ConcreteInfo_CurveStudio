@@ -4,7 +4,7 @@ The tool aligns the columns on the rows complete in all of them and factors thei
 correlation matrix by principal-axis factoring. The communalities start at the squared
 multiple correlations (each column predicted from all the others), the diagonal of the
 correlation matrix is replaced by them, the matrix is decomposed again, and the loop runs
-until the communalities stop moving (below 1e-6, at most 100 iterations). The loadings are
+until the communalities stop moving (below 1e-6, at most 50,000 iterations). The loadings are
 the eigenvectors of the reduced matrix scaled by the square root of their eigenvalues.
 
 The factors may then be rotated by Kaiser's normalised varimax: each row of loadings is
@@ -44,12 +44,9 @@ from curvestudio.tools._wording import joined, num
 from curvestudio.tools.stats._base import (
     Counts,
     Estimate,
-    HypothesisTest,
     ToolResult,
     assumption,
-    check_level,
     list_excluded,
-    p_text,
     pairs,
 )
 from curvestudio.tools.stats._display import (
@@ -61,7 +58,13 @@ from curvestudio.tools.stats._display import (
     stride,
 )
 from curvestudio.tools.stats._tables import table
-from curvestudio.tools.stats.pca import _Bartlett, _bartlett, _kaiser_meyer_olkin
+from curvestudio.tools.stats.pca import (
+    _bartlett,
+    _dependent_columns,
+    _kaiser_meyer_olkin,
+    _singular_correlation,
+    _sphericity_test,
+)
 from curvestudio.tools.stats.registry import TOOLS, ToolSpec
 
 MIN_COLUMNS = 3
@@ -75,7 +78,7 @@ MAX_FACTORS = 10
 PAF_TOLERANCE = 1e-6
 """The largest change in a communality that ends the principal-axis iteration."""
 
-PAF_MAX_ITERATIONS = 100
+PAF_MAX_ITERATIONS = 50_000
 """The most principal-axis iterations, whether or not they converge."""
 
 VARIMAX_TOLERANCE = 1e-8
@@ -122,7 +125,7 @@ _SCORE_COLUMNS: tuple[tuple[str, str, ColumnKind], ...] = (
 
 
 class FactorRequest(BaseModel):
-    """The columns, the number of factors, the rotation and the level."""
+    """The columns, the number of factors and the rotation."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -148,10 +151,6 @@ class FactorRequest(BaseModel):
         ),
         json_schema_extra={"label": "Rotation"},
     )
-    level: float = Field(
-        default=0.95,
-        description="The confidence level the result carries, between 0 and 1.",
-    )
 
 
 class _Solution(NamedTuple):
@@ -176,6 +175,12 @@ def _squared_multiple_correlations(correlation: FloatArray) -> FloatArray:
         ToolError: ``COLLINEAR`` when the correlation matrix cannot be inverted or a
             column's multiple correlation is not positive.
     """
+    if _singular_correlation(correlation):
+        raise ToolError(
+            "COLLINEAR",
+            "the correlation matrix is singular, so the squared multiple correlations and "
+            "the factors are undefined",
+        )
     try:
         inverse = np.linalg.inv(correlation)
     except np.linalg.LinAlgError as exc:
@@ -349,23 +354,6 @@ def _kmo_reading(measure: float) -> str:
     if measure >= KMO_CAUTION:
         return "caution"
     return "fail"
-
-
-def _sphericity_test(found: _Bartlett) -> HypothesisTest:
-    """Bartlett's test of sphericity as the result's one hypothesis test."""
-    return HypothesisTest(
-        name="Bartlett's test of sphericity",
-        method="Bartlett's test of sphericity, chi-square approximation",
-        null_hypothesis="the columns are uncorrelated",
-        statistic=found.statistic,
-        df=found.df,
-        p_value=found.p_value,
-        p_value_text=p_text(found.p_value),
-        effect=(
-            None if found.statistic is None else Estimate(label="Chi-square", value=found.statistic)
-        ),
-        reason=found.reason,
-    )
 
 
 def _outlier_check(index: int, column: Column) -> AuditCheck:
@@ -605,7 +593,6 @@ def run_factor(request: BaseModel) -> ToolResult:
 
 def _analyse(request: FactorRequest) -> ToolResult:
     """The factor solution itself, once the request is known to be this tool's own."""
-    check_level(request.level)
     offered = len(request.columns)
     if not MIN_COLUMNS <= offered <= MAX_COLUMNS:
         raise ToolError(
@@ -636,12 +623,17 @@ def _analyse(request: FactorRequest) -> ToolResult:
     names = [column.name for column in pairing.columns]
     data = np.column_stack([column.values for column in pairing.columns])
     correlation = _correlation(data)
-    sign, log_determinant = np.linalg.slogdet(correlation)
-    if sign <= 0.0 or not math.isfinite(float(log_determinant)):
+    if _singular_correlation(correlation):
+        dependents = [names[index] for index in _dependent_columns(correlation)]
+        if dependents:
+            which = f"the columns {joined(dependents)} are linearly dependent"
+        elif n_used < len(names):
+            which = "there are fewer rows than columns"
+        else:
+            which = "two or more columns are linearly dependent"
         raise ToolError(
             "COLLINEAR",
-            "the correlation matrix is singular, because two columns are exactly collinear "
-            "or there are fewer rows than columns, so the factors are undefined",
+            f"the correlation matrix is singular, because {which}, so the factors are undefined",
         )
     solution, paf_converged = _principal_axis(correlation, request.factors)
     rotated: FloatArray
@@ -658,7 +650,7 @@ def _analyse(request: FactorRequest) -> ToolResult:
     cumulative = np.cumsum(proportions)
     eigenvalues = np.linalg.eigvalsh(correlation)
     kaiser = float(np.count_nonzero(eigenvalues > 1.0))
-    sphericity = _bartlett(correlation, n_used)
+    sphericity = _bartlett(correlation, n_used, names)
     measure = _kaiser_meyer_olkin(correlation)
     estimates: list[Estimate] = []
     if measure is not None:
@@ -711,7 +703,7 @@ def _analyse(request: FactorRequest) -> ToolResult:
     return ToolResult(
         tool="factor",
         title="Factor analysis",
-        level=request.level,
+        level=None,
         estimates=tuple(estimates),
         tests=(_sphericity_test(sphericity),),
         assumptions=tuple(assumptions),

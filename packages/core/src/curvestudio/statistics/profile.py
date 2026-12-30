@@ -36,7 +36,7 @@ from curvestudio.fitting.metrics import FiniteFloat
 from curvestudio.fitting.minimize import SCALAR_METHODS
 from curvestudio.models import ModelSpec
 from curvestudio.statistics.errors import StatisticsError
-from curvestudio.statistics.view import FitView, build_view
+from curvestudio.statistics.view import FitView, build_view, is_exact_fit
 
 FloatArray = NDArray[np.float64]
 
@@ -225,15 +225,23 @@ class _Side:
         previous = self._estimate
         for multiple in _SE_STEPS:
             target = self._estimate + direction * multiple * self._scale
+            if not math.isfinite(target):
+                return None, "not_found"
             at_bound = math.isfinite(bound) and (target - bound) * direction >= 0.0
             if at_bound:
                 target = bound
-            if target == previous:  # the estimate sits on the bound: nothing to search
-                return bound, "at_bound"
+            if target == previous:
+                # Either the estimate sits on a finite bound (nothing to search) or the
+                # standard error is too small to move the estimate in floating point.
+                if at_bound and math.isfinite(bound):
+                    return bound, "at_bound"
+                return None, "not_found"
             if self._excess(target) >= 0.0:
                 return self._refine(previous, target)
             if at_bound:
-                return (None, "not_found") if not self._all_ok else (bound, "at_bound")
+                if not self._all_ok or not math.isfinite(bound):
+                    return None, "not_found"
+                return bound, "at_bound"
             previous = target
         return None, "not_found"
 
@@ -251,9 +259,12 @@ class _Side:
         )
         if not info.converged or not self._all_ok:
             return None, "not_found"
-        if abs(self._excess(float(root))) > _VERIFY_RTOL * self._threshold:
+        limit = float(root)
+        if not math.isfinite(limit):
             return None, "not_found"
-        return float(root), "found"
+        if abs(self._excess(limit)) > _VERIFY_RTOL * self._threshold:
+            return None, "not_found"
+        return limit, "found"
 
 
 def _unsupported(message: str) -> StatisticsError:
@@ -276,8 +287,9 @@ def profile_likelihood(
     parameters are re-optimised with ``scipy.optimize.least_squares`` (warm-started from
     the nearest earlier profile point), and the interval ends are the points where the
     profile weighted SSE equals ``SSE_min * (1 + F_level(1, df) / df)``. The computation
-    is deterministic (no random numbers). Noiseless data (``SSE = 0``) give a zero-width
-    interval at the estimate.
+    is deterministic (no random numbers). Noiseless data (residuals zero to machine
+    precision by the diagnostics' exact-fit rule) give a zero-width interval at the
+    estimate; a limit is never reported as ``at_bound`` at an infinite bound.
 
     Raises:
         StatisticsError: ``FIT_NOT_CONVERGED`` / ``DATA_MISMATCH`` / ``MODEL_MISMATCH``
@@ -314,7 +326,9 @@ def profile_likelihood(
     threshold = sse_min * (1.0 + float(scipy_stats.f.ppf(level, 1, view.df)) / view.df)
     lower, upper = _effective_bounds(view.model, config)
 
-    if sse_min == 0.0:  # noiseless: any move makes the SSE positive, so the interval is a point
+    if is_exact_fit(view):
+        # Noiseless to machine precision: any move makes the SSE positive, so the interval
+        # is a point at the estimate.
         intervals = tuple(
             ProfileInterval(
                 name=name,

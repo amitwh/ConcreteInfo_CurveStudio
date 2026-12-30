@@ -281,3 +281,61 @@ def test_band_is_frozen_and_documents_itself() -> None:
     assert "pointwise" in band.note.lower()
     with pytest.raises(ValueError):
         band.level = 0.5  # type: ignore[misc]
+
+
+def _offset_cubic_data(offset: float) -> XY:
+    """The audit's F1-02 15 points: same y, only x is shifted by ``offset``."""
+    rng = np.random.default_rng(1)
+    x0 = np.linspace(0.0, 1.0, 15)
+    truth = 2.0 + 1.5 * x0 - 0.4 * x0**2 + 0.3 * x0**3
+    noise = rng.normal(0.0, 0.05, 15)
+    return make_xy(x0 + offset, truth + noise, fingerprint=f"offset-{offset}")
+
+
+def _half_widths(data: XY, degree: int, at: float) -> tuple[float, float]:
+    result = fit_polynomial(data, degree)
+    assert result.status.value == "converged", result.termination_reason
+    view = build_view(data, result)
+    grid = np.array([at])
+    conf = confidence_band(view, grid)
+    pred = prediction_band(view, grid)
+    return (
+        (conf.upper[0] - conf.lower[0]) / 2.0,
+        (pred.upper[0] - pred.lower[0]) / 2.0,
+    )
+
+
+@pytest.mark.parametrize("degree", [2, 3, 4])
+@pytest.mark.parametrize("offset", [10.0, 100.0, 1000.0])
+def test_polynomial_bands_are_invariant_to_an_x_offset(degree: int, offset: float) -> None:
+    base_conf, base_pred = _half_widths(_offset_cubic_data(0.0), degree, 0.5)
+    conf, pred = _half_widths(_offset_cubic_data(offset), degree, offset + 0.5)
+    assert base_conf > 0.0 and base_pred > 0.0
+    assert conf == pytest.approx(base_conf, rel=1e-7), (degree, offset, conf, base_conf)
+    assert pred == pytest.approx(base_pred, rel=1e-7), (degree, offset, pred, base_pred)
+
+
+def test_polynomial_bands_on_epoch_seconds_are_invariant_to_the_timestamp() -> None:
+    rng = np.random.default_rng(4)
+    seconds = np.linspace(0.0, 86_400.0, 30)
+    y = 20.0 + 4.0e-4 * seconds - 1.0e-8 * seconds**2 + rng.normal(0.0, 0.05, seconds.size)
+    stamp = 1_700_000_000.0
+    base_data = make_xy(seconds, y, fingerprint="epoch-base")
+    stamp_data = make_xy(stamp + seconds, y, fingerprint="epoch-stamped")
+
+    base = fit_polynomial(base_data, 2)
+    stamped = fit_polynomial(stamp_data, 2)
+    assert stamped.status.value == "converged", stamped.termination_reason
+    base_view = build_view(base_data, base)
+    stamped_view = build_view(stamp_data, stamped)
+
+    base_grid = np.array([43_200.0])
+    stamped_grid = np.array([stamp + 43_200.0])
+    for builder in (confidence_band, prediction_band):
+        a = builder(base_view, base_grid)
+        b = builder(stamped_view, stamped_grid)
+        half_a = (a.upper[0] - a.lower[0]) / 2.0
+        half_b = (b.upper[0] - b.lower[0]) / 2.0
+        assert half_a > 0.0
+        assert half_b == pytest.approx(half_a, rel=1e-6)
+        assert b.fit[0] == pytest.approx(a.fit[0], rel=1e-9)

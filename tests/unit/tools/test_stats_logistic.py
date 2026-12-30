@@ -852,12 +852,13 @@ def test_the_result_is_the_contract_with_its_estimates_tests_tables_and_plot() -
     assert result.tests[0].p_value_text == p_text(result.tests[0].p_value)
 
 
-def test_the_calibration_plot_and_the_hosmer_lemeshow_test_use_the_same_deciles() -> None:
+def test_the_calibration_plot_and_the_hosmer_lemeshow_test_use_the_same_groups() -> None:
     labels, event, first, second, third = _sample(seed=5)
     design = add_constant(np.column_stack([first, second, third]))
     model = _fit(design, event, 0.95)
-    order = np.argsort(model.fitted, kind="stable")
-    groups = np.array_split(order, 10)
+    breaks = np.unique(np.quantile(model.fitted, np.linspace(0.0, 1.0, 11)))
+    codes = np.digitize(model.fitted, breaks[1:-1], right=True)
+    groups = [np.flatnonzero(codes == index) for index in range(breaks.size - 1)]
     statistic = 0.0
     for group in groups:
         size = float(group.size)
@@ -1230,3 +1231,230 @@ def test_the_registry_builds_and_runs_the_tool_from_column_names() -> None:
     assert result.level == 0.9
     assert result.tables[0].rows[1][0] == "first"
     assert "curvestudio.tools.stats.logistic" in TOOL_MODULES
+
+
+# ----------------------------------------------------------------- S5 audit regressions (logistic)
+
+
+def test_standard_errors_and_wald_tests_survive_predictors_on_very_different_scales() -> None:
+    rng = np.random.default_rng(3)
+    n = 250
+    income = 500_000.0 + 100_000.0 * rng.normal(size=n)
+    rate = 0.002 + 0.0004 * rng.normal(size=n)
+    event = (rng.uniform(size=n) < expit(-3.4 + 7.0e-6 * income - 491.0 * rate)).astype(float)
+    order = np.argsort(event, kind="stable")
+    event, income, rate = event[order], income[order], rate[order]
+    labels = np.where(event == 1.0, "yes", "no")
+    design = add_constant(np.column_stack([income, rate]))
+    reference = Logit(event, design).fit(disp=0, maxiter=200)
+
+    result = _run(
+        outcome=_group("outcome", labels),
+        predictors=(_column("income", income), _column("rate", rate)),
+    )
+    cells = _coefficients(result)
+    interval = np.asarray(reference.conf_int())
+
+    for term, index in ((INTERCEPT, 0), ("income", 1), ("rate", 2)):
+        assert cells[term]["estimate"] == pytest.approx(
+            float(np.asarray(reference.params)[index]), rel=1e-5
+        )
+        assert cells[term]["se"] == pytest.approx(float(np.asarray(reference.bse)[index]), rel=1e-5)
+        assert cells[term]["z"] == pytest.approx(
+            float(np.asarray(reference.tvalues)[index]), rel=1e-4
+        )
+        assert cells[term]["p"] == pytest.approx(
+            float(np.asarray(reference.pvalues)[index]), rel=1e-4, abs=1e-12
+        )
+        assert cells[term]["lower"] == pytest.approx(interval[index, 0], rel=1e-4)
+        assert cells[term]["upper"] == pytest.approx(interval[index, 1], rel=1e-4)
+
+    # Coefficients and fitted probabilities are unchanged by the covariance fix.
+    model = _fit(design, event, 0.95)
+    fitted_reference = np.asarray(reference.predict(design))
+    assert np.allclose(model.fitted, fitted_reference, rtol=1e-7, atol=1e-9)
+    lr_reference = max(0.0, 2.0 * (float(reference.llf) - float(reference.llnull)))
+    lr = next(test for test in result.tests if test.name == "Likelihood ratio test of the model")
+    assert lr.statistic == pytest.approx(lr_reference, rel=1e-4)
+    assert not any("separation" in warning for warning in result.warnings)
+
+
+def test_a_milder_scale_ratio_still_gives_the_exact_standard_errors() -> None:
+    rng = np.random.default_rng(41)
+    n = 200
+    people = 1_000_000.0 + 1_000.0 * rng.normal(size=n)
+    literacy = 0.5 + 0.1 * rng.normal(size=n)
+    event = (
+        rng.uniform(size=n) < expit(-0.4 + 0.5 * (people - 1_000_000.0) / 1e3 - 0.8 * literacy)
+    ).astype(float)
+    order = np.argsort(event, kind="stable")
+    event, people, literacy = event[order], people[order], literacy[order]
+    labels = np.where(event == 1.0, "yes", "no")
+    design = add_constant(np.column_stack([people, literacy]))
+    reference = Logit(event, design).fit(disp=0, maxiter=200)
+
+    result = _run(
+        outcome=_group("outcome", labels),
+        predictors=(_column("people", people), _column("literacy", literacy)),
+    )
+    cells = _coefficients(result)
+
+    for term, index in ((INTERCEPT, 0), ("people", 1), ("literacy", 2)):
+        assert cells[term]["se"] == pytest.approx(float(np.asarray(reference.bse)[index]), rel=1e-4)
+        assert cells[term]["p"] == pytest.approx(
+            float(np.asarray(reference.pvalues)[index]), rel=5e-3, abs=1e-10
+        )
+
+
+def test_the_separation_warning_is_invariant_to_predictor_units() -> None:
+    rng = np.random.default_rng(3)
+    n = 300
+    rate = 0.05 + 0.02 * rng.normal(size=n)
+    event = (rng.uniform(size=n) < expit(0.5 + 60.0 * rate)).astype(float)
+    order = np.argsort(event, kind="stable")
+    event, rate = event[order], rate[order]
+    labels = np.where(event == 1.0, "yes", "no")
+
+    fraction = _run(outcome=_group("outcome", labels), predictors=(_column("rate", rate),))
+    percent = _run(outcome=_group("outcome", labels), predictors=(_column("rate", 100.0 * rate),))
+    fraction_warnings = [w for w in fraction.warnings if "separation" in w]
+    percent_warnings = [w for w in percent.warnings if "separation" in w]
+
+    assert fraction_warnings == percent_warnings == []
+    fraction_cells = _coefficients(fraction)["rate"]
+    percent_cells = _coefficients(percent)["rate"]
+    assert float(fraction_cells["z"]) == pytest.approx(float(percent_cells["z"]), rel=1e-8)
+    assert float(fraction_cells["p"]) == pytest.approx(float(percent_cells["p"]), rel=1e-8)
+    assert float(fraction_cells["estimate"]) == pytest.approx(
+        100.0 * float(percent_cells["estimate"]), rel=1e-6
+    )
+
+
+def test_hosmer_lemeshow_does_not_depend_on_row_order_when_fitted_values_are_tied() -> None:
+    rng = np.random.default_rng(11)
+    n = 400
+    a = (rng.random(n) < 0.6).astype(float)
+    b = (rng.random(n) < 0.4).astype(float)
+    event = (rng.random(n) < 1.0 / (1.0 + np.exp(1.2 - 1.3 * a - 0.9 * b))).astype(float)
+    labels = np.where(event == 1.0, "yes", "no")
+
+    seen = []
+    for order_index in range(5):
+        permutation = np.random.default_rng(100 + order_index).permutation(n)
+        if event[permutation[0]] == 1.0:
+            replacement = int(np.flatnonzero(event[permutation] == 0.0)[0])
+            permutation[0], permutation[replacement] = (
+                permutation[replacement],
+                permutation[0],
+            )
+        result = _run(
+            outcome=_group("outcome", labels[permutation]),
+            predictors=(
+                _column("a", a[permutation]),
+                _column("b", b[permutation]),
+            ),
+        )
+        check = next(check for check in result.assumptions if check.id == "hosmer_lemeshow")
+        statistic = float(check.evidence.split("chi-square = ")[1].split(" on")[0])
+        seen.append((statistic, check.verdict))
+
+    for statistic, verdict in seen[1:]:
+        assert statistic == pytest.approx(seen[0][0], abs=1e-6)
+        assert verdict is seen[0][1]
+    assert seen[0][0] == pytest.approx(1.01, abs=0.05)
+    assert "on 1 degrees of freedom" in next(
+        check.evidence for check in result.assumptions if check.id == "hosmer_lemeshow"
+    )
+
+
+def test_hosmer_lemeshow_is_undefined_when_ties_leave_fewer_than_three_groups() -> None:
+    # Two distinct fitted values give one cut point and two groups, so g - 2 < 1.
+    predictor = np.array([0.0, 0.0, 1.0, 1.0, 0.0, 0.0, 1.0, 1.0])
+    outcome = np.array(["no", "no", "yes", "yes", "no", "no", "yes", "yes"])
+
+    result = _run(
+        outcome=_group("outcome", outcome),
+        predictors=(_column("x", predictor),),
+    )
+
+    check = next(check for check in result.assumptions if check.id == "hosmer_lemeshow")
+    assert check.verdict is Verdict.NOT_APPLICABLE
+    assert check.statistic is None
+
+
+def test_under_separation_the_separating_wald_test_is_not_reported_as_p_about_one() -> None:
+    x = np.array(
+        [
+            0.2825,
+            -0.1759,
+            1.4219,
+            -0.2628,
+            -0.8676,
+            -1.1726,
+            -0.4548,
+            1.0574,
+            0.6005,
+            1.3263,
+            -0.1856,
+            -0.3727,
+        ]
+    )
+    outcome = np.array([1, 1, 1, 0, 0, 0, 0, 1, 1, 1, 0, 0])
+    labels = np.where(outcome == 1, "yes", "no")
+
+    result = _run(
+        outcome=_group("outcome", labels),
+        predictors=(_column("x1", x),),
+        names=("x1",),
+    )
+
+    assert any("separation" in warning for warning in result.warnings)
+    wald = next(test for test in result.tests if test.name == "x1 Wald test, two-sided")
+    assert wald.p_value is None
+    assert wald.reason is not None and "separation" in wald.reason.lower()
+    assert wald.p_value_text == "not computed"
+    likelihood_ratio = next(
+        test for test in result.tests if test.name == "Likelihood ratio test of the model"
+    )
+    assert likelihood_ratio.p_value is not None
+
+
+def test_independent_predictors_with_a_huge_scale_ratio_are_not_called_collinear() -> None:
+    rng = np.random.default_rng(5)
+    n = 100
+    first = rng.normal(size=n)
+    second = 1e-12 * rng.normal(size=n)
+    event = (rng.random(n) < expit(0.5 - first - second / 1e-12)).astype(float)
+    order = np.argsort(event, kind="stable")
+    event, first, second = event[order], first[order], second[order]
+    labels = np.where(event == 1.0, "yes", "no")
+
+    result = _run(
+        outcome=_group("outcome", labels),
+        predictors=(_column("x1", first), _column("x2", second)),
+        names=("x1", "x2"),
+    )
+
+    cells = _coefficients(result)
+    assert set(cells) == {INTERCEPT, "x1", "x2"}
+    assert np.isfinite(float(cells["x2"]["estimate"]))
+    assert float(cells["x2"]["se"]) > 0.0
+
+
+def test_the_collinear_message_does_not_repeat_the_word_predictors() -> None:
+    rng = np.random.default_rng(15)
+    first = rng.normal(size=15)
+    second = rng.normal(size=15)
+    labels = np.where(np.arange(15) % 2 == 0, "no", "yes")
+    with pytest.raises(ToolError) as refused:
+        _run(
+            outcome=_group("outcome", labels),
+            predictors=(
+                _column("a", first),
+                _column("b", second),
+                _column("c", first + second),
+            ),
+        )
+    assert refused.value.code == "COLLINEAR"
+    assert "predictors predictors" not in refused.value.message
+    assert refused.value.message.startswith("the predictors a, b and c")

@@ -2,11 +2,12 @@
 
 Polynomials are linear in their coefficients, so the optimum is found directly and the
 result is exact to rounding, with no starting values or iteration. The numerics follow the
-usual advice for ill-conditioned problems: the weighted design matrix has each column scaled
-to unit maximum, ``np.linalg.lstsq`` (SVD based) solves it, and the covariance is built from
-the same SVD. The normal equations ``X'WX`` are never formed, because that squares the
-condition number and loses digits on exactly the data (high degree, wide x range) where
-accuracy matters.
+usual advice for ill-conditioned problems: a regular polynomial is solved on centred,
+scaled coordinates ``u = (x - min(x)) / span(x)`` (see :mod:`._polynomial`), the weighted
+design matrix has each column scaled to unit maximum, ``np.linalg.lstsq`` (SVD based) solves
+it, and the covariance is built from the same SVD. Centring removes the common offset of x,
+so coefficients, fitted values and band variances do not cancel terms of order ``x**(2d)``;
+the normal equations ``X'WX`` are never formed.
 """
 
 import math
@@ -16,6 +17,11 @@ from numpy.typing import NDArray
 from scipy import stats as scipy_stats
 
 from curvestudio.data import XY
+from curvestudio.fitting._polynomial import (
+    build_scaled_design,
+    shift_matrix,
+    solve_scaled_design,
+)
 from curvestudio.fitting._uncertainty import correlation as _correlation
 from curvestudio.fitting._uncertainty import finite_or_none as _finite_or_none
 from curvestudio.fitting.metrics import FitStatistics, fit_statistics
@@ -40,15 +46,33 @@ magnitude (x from 1e-9 to 1e9 at degree 3): the scaled problem looks tame while 
 coefficients are lost to rounding, so the unscaled condition number is the honest alarm.
 """
 
-_DIGITS = 6
+_DIGITS = 12
+"""Significant digits printed for fitted polynomial coefficients: enough to reproduce the
+fitted curve (6 digits cannot reproduce a line through x around 1e6)."""
+
+_RAW_TERM_RATIO_LIMIT = 1e3
+"""Largest ratio of the raw-basis term magnitudes to the fitted values for which the
+fitted equation is still printed in raw powers. Above it the equation is printed in the
+centred form ``y = a0 + a1*(x - c) + ...`` so that evaluating it does not cancel."""
 
 
 def _term(power: int) -> str:
     return "x" if power == 1 else f"x**{power}"
 
 
-def _equation(powers: range, values: list[float] | None) -> str:
-    """Render ``y = b0 + b1*x + ...``; with ``values`` the numbers replace the names."""
+def _shifted_term(power: int, center: float) -> str:
+    if center == 0.0:
+        return _term(power)
+    base = f"(x - {center!r})" if center > 0.0 else f"(x + {abs(center)!r})"
+    return base if power == 1 else f"{base}**{power}"
+
+
+def _equation(powers: range, values: list[float] | None, *, center: float | None = None) -> str:
+    """Render ``y = b0 + b1*x + ...``; with ``values`` the numbers replace the names.
+
+    With ``center`` the numbers are the coefficients in ``x - center`` and each term uses
+    the shifted variable, e.g. ``y = 2 + 3*(x - 1000000.0)``.
+    """
     parts: list[str] = []
     for i, power in enumerate(powers):
         if values is None:
@@ -56,8 +80,31 @@ def _equation(powers: range, values: list[float] | None) -> str:
         else:
             text = f"{values[i]:.{_DIGITS}g}"
             coef = f"({text})" if values[i] < 0 else text
-        parts.append(coef if power == 0 else f"{coef}*{_term(power)}")
+        if power == 0:
+            term = coef
+        elif center is None:
+            term = f"{coef}*{_term(power)}"
+        else:
+            term = f"{coef}*{_shifted_term(power, center)}"
+        parts.append(term)
     return "y = " + " + ".join(parts)
+
+
+def _raw_terms_dominate(
+    coef: FloatArray,
+    x_active: FloatArray,
+    fitted_active: FloatArray,
+    y_active: FloatArray,
+) -> bool:
+    """Whether evaluating the raw-basis equation would cancel away most of its digits."""
+    reference = max(float(np.max(np.abs(fitted_active))), float(np.max(np.abs(y_active))))
+    if reference == 0.0:
+        return False
+    x_max = float(np.max(np.abs(x_active)))
+    with np.errstate(over="ignore", invalid="ignore"):
+        terms = [abs(float(value)) * (x_max**power) for power, value in enumerate(coef)]
+    largest = max(terms, default=0.0)
+    return bool(largest > _RAW_TERM_RATIO_LIMIT * reference)
 
 
 def fit_polynomial(
@@ -156,8 +203,9 @@ def fit_polynomial(
         )
 
     x_a, y_a, w_a = x[active], y[active], w[active]
+    total_powers = tuple(powers)
     with np.errstate(over="ignore", invalid="ignore"):
-        design = x_a[:, None] ** np.array(list(powers), dtype=np.float64)
+        design = x_a[:, None] ** np.array(total_powers, dtype=np.float64)
     if not bool(np.all(np.isfinite(design))):
         return build(
             FitStatus.FAILED,
@@ -165,21 +213,50 @@ def fit_polynomial(
         )
 
     root_w = np.sqrt(w_a)
-    scaled = design * root_w[:, None]
-    col_scale = np.max(np.abs(scaled), axis=0)
-    col_scale[col_scale == 0.0] = 1.0  # an all-zero column stays zero and shows as rank loss
-    scaled /= col_scale
+    theta_u: FloatArray | None = None
+    problem = None
+    factor: FloatArray | None = None
+    transform: FloatArray | None = None
 
-    coef_s, _, rank, sing = np.linalg.lstsq(scaled, y_a * root_w, rcond=None)
-    cond = float(sing[0] / sing[-1]) if sing[-1] > 0.0 else math.inf
-    if cond > ILL_CONDITIONED_LIMIT or np.linalg.cond(design * root_w[:, None]) > (
-        ILL_CONDITIONED_LIMIT
-    ):
-        warnings.append("ILL_CONDITIONED")
-    coef = coef_s / col_scale
+    if through_origin:
+        # Through the origin x = 0 is part of the model, so shifting x is not a symmetry;
+        # solve the raw design as before.
+        scaled = design * root_w[:, None]
+        col_scale = np.max(np.abs(scaled), axis=0)
+        col_scale[col_scale == 0.0] = 1.0  # an all-zero column stays zero and shows as rank loss
+        scaled /= col_scale
+        coef_s, _, rank_raw, sing = np.linalg.lstsq(scaled, y_a * root_w, rcond=None)
+        rank = int(rank_raw)
+        cond = float(sing[0] / sing[-1]) if sing[-1] > 0.0 else math.inf
+        if cond > ILL_CONDITIONED_LIMIT or np.linalg.cond(design * root_w[:, None]) > (
+            ILL_CONDITIONED_LIMIT
+        ):
+            warnings.append("ILL_CONDITIONED")
+        coef = coef_s / col_scale
+        full_coef = np.concatenate([np.zeros(1), coef])
+        fitted_all = np.polynomial.polynomial.polyval(x, full_coef)
+    else:
+        problem = build_scaled_design(x_a, total_powers, root_w)
+        theta_u, factor, rank_u, _ = solve_scaled_design(problem, y_a, root_w)
+        rank = int(rank_u)
+        transform = shift_matrix(problem.center, problem.scale, total_powers)
+        coef = np.asarray(transform @ theta_u, dtype=np.float64)
+        # The raw (unscaled and column-scaled) conditions still describe how safely the
+        # raw-basis coefficients themselves can be reported, so warn on them as before.
+        raw_weighted = design * root_w[:, None]
+        raw_col = np.max(np.abs(raw_weighted), axis=0)
+        raw_col[raw_col == 0.0] = 1.0
+        raw_scaled = raw_weighted / raw_col
+        raw_sing = np.linalg.svd(raw_scaled, compute_uv=False)
+        cond_raw_scaled = float(raw_sing[0] / raw_sing[-1]) if raw_sing[-1] > 0.0 else math.inf
+        if cond_raw_scaled > ILL_CONDITIONED_LIMIT or np.linalg.cond(raw_weighted) > (
+            ILL_CONDITIONED_LIMIT
+        ):
+            warnings.append("ILL_CONDITIONED")
+        with np.errstate(over="ignore", under="ignore", invalid="ignore"):
+            u_all = (x - problem.center) / problem.scale
+        fitted_all = np.polynomial.polynomial.polyval(u_all, theta_u)
 
-    full_coef = np.concatenate([np.zeros(1), coef]) if through_origin else coef
-    fitted_all = np.polynomial.polynomial.polyval(x, full_coef)
     finite_fit = bool(np.all(np.isfinite(coef)) and np.all(np.isfinite(fitted_all)))
     fitted = fitted_all.tolist() if finite_fit else None
     residuals = (y - fitted_all).tolist() if finite_fit else None
@@ -226,9 +303,16 @@ def fit_polynomial(
             residuals=residuals,
         )
 
-    # inv(A'A) = V diag(1/s^2) V' from the SVD of the scaled design, then undo the scaling.
-    _, svals, vt = np.linalg.svd(scaled, full_matrices=False)
-    cov_unit = (vt.T / svals**2) @ vt / np.outer(col_scale, col_scale)
+    if through_origin:
+        # inv(A'A) = V diag(1/s^2) V' from the SVD of the scaled design, then undo scaling.
+        _, svals, vt = np.linalg.svd(scaled, full_matrices=False)
+        cov_unit = (vt.T / svals**2) @ vt / np.outer(col_scale, col_scale)
+    else:
+        assert problem is not None and factor is not None and transform is not None
+        with np.errstate(over="ignore", under="ignore", invalid="ignore", divide="ignore"):
+            factor_u = factor / problem.col_scale[:, None]
+            factor_raw = transform @ factor_u
+            cov_unit = factor_raw @ factor_raw.T
 
     if stats.sse == 0.0:
         covariance: list[list[float]] | None = [[0.0] * k for _ in range(k)]
@@ -257,6 +341,16 @@ def fit_polynomial(
         else:
             estimates.append(ParameterEstimate(name=name, value=value))
 
+    if problem is None or theta_u is None:
+        fitted_equation = _equation(powers, coef.tolist())
+    elif _raw_terms_dominate(coef, x_a, fitted_all[active], y_a):
+        shifted = [
+            float(theta_u[i] / (problem.scale**power)) for i, power in enumerate(total_powers)
+        ]
+        fitted_equation = _equation(powers, shifted, center=problem.center)
+    else:
+        fitted_equation = _equation(powers, coef.tolist())
+
     return build(
         FitStatus.CONVERGED,
         "linear least squares (QR/SVD) solved",
@@ -266,5 +360,5 @@ def fit_polynomial(
         stats=stats,
         fitted=fitted,
         residuals=residuals,
-        equation_fitted=_equation(powers, coef.tolist()),
+        equation_fitted=fitted_equation,
     )

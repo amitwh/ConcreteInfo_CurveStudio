@@ -499,7 +499,11 @@ STARTER_MODELS: tuple[ModelSpec, ...] = (
         expression="k/(1+exp(-r*(x-x0)))",
         parameters=(
             Parameter("k", "Upper plateau (carrying capacity) that y approaches", lower=0.0),
-            Parameter("r", "Steepness: growth rate per unit x at the midpoint", lower=0.0),
+            Parameter(
+                "r",
+                "Intrinsic growth rate per unit x (the slope at the midpoint is r·k/4)",
+                lower=0.0,
+            ),
             Parameter("x0", "Midpoint: the x at which y equals k/2"),
         ),
         initial_guess=_guess_logistic3,

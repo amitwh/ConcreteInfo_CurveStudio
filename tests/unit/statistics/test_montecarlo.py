@@ -170,7 +170,7 @@ def test_a_non_positive_number_of_draws_is_refused(n: int) -> None:
 # --- propagation --------------------------------------------------------------------
 
 
-def test_propagate_matches_the_delta_method_for_a_linear_function() -> None:
+def test_propagate_matches_the_student_t_interval_for_a_linear_function() -> None:
     view = line_view()
     assert view.cov is not None
     # g = a + 2b is linear in the parameters, so its standard deviation is exactly
@@ -186,10 +186,11 @@ def test_propagate_matches_the_delta_method_for_a_linear_function() -> None:
     assert result.level == 0.95
     assert result.std == pytest.approx(expected, rel=0.02)
     assert result.mean == pytest.approx(float(view.theta @ vector), rel=0.01)
-    # the propagated distribution is normal, so the central interval matches mean +- z * std
-    z = float(sps.norm.ppf(0.975))
-    assert result.ci_low == pytest.approx(result.mean - z * result.std, rel=0.02)
-    assert result.ci_high == pytest.approx(result.mean + z * result.std, rel=0.02)
+    # the central interval is scaled by the Student-t quantile for the fit's df
+    t = float(sps.t.ppf(0.975, view.df))
+    assert result.ci_low == pytest.approx(result.mean - t * result.std, rel=0.02)
+    assert result.ci_high == pytest.approx(result.mean + t * result.std, rel=0.02)
+    assert "Student-t" in result.note
 
 
 def test_propagate_counts_nonfinite_results() -> None:
@@ -290,18 +291,17 @@ def test_monte_carlo_band_agrees_with_confidence_band_for_a_line() -> None:
     assert band.df == view.df
     np.testing.assert_allclose(band.fit, view.predict(points), rtol=1e-12)
 
-    # The delta-method half width uses the Student-t quantile; the Monte-Carlo band is a
-    # percentile band of normal draws, so it carries no t correction and is compared with
-    # the normal quantile instead. The empirical percentiles carry a sampling error of
-    # about 1% of the half width at 20 000 draws, which is why the tolerance is 2%.
+    # The delta-method half width uses the Student-t quantile; the Monte-Carlo band's
+    # normal-draw percentiles are rescaled by the same t/z factor, so it should match the
+    # t-band. The empirical percentiles carry a sampling error of about 1% at 20 000 draws.
     jacobian = view.jacobian_at(points)
     standard_error = np.sqrt(np.einsum("ij,jk,ik->i", jacobian, view.cov, jacobian))
-    expected = float(sps.norm.ppf(0.975)) * standard_error
+    expected = float(sps.t.ppf(0.975, view.df)) * standard_error
     got = half_width(band.lower, band.fit, band.upper)
     np.testing.assert_allclose(got, expected, rtol=0.02)
 
 
-def test_monte_carlo_band_is_narrower_than_the_t_based_confidence_band() -> None:
+def test_monte_carlo_band_matches_the_t_based_confidence_band_for_a_line() -> None:
     view = line_view()
     points = np.array([2.0, 5.0, 8.0])
     monte_carlo = monte_carlo_band(view, points, n=20_000, seed=2)
@@ -310,7 +310,7 @@ def test_monte_carlo_band_is_narrower_than_the_t_based_confidence_band() -> None
     mc_width = half_width(monte_carlo.lower, monte_carlo.fit, monte_carlo.upper)
     delta_width = half_width(confidence.lower, confidence.fit, confidence.upper)
     assert np.all(mc_width > 0.0)
-    assert np.all(mc_width < delta_width)
+    np.testing.assert_allclose(mc_width, delta_width, rtol=0.02)
 
 
 def test_monte_carlo_band_is_inside_the_prediction_band() -> None:
@@ -427,3 +427,73 @@ def test_monte_carlo_band_refuses_a_point_where_most_draws_fail() -> None:
     with pytest.raises(StatisticsError) as info:
         monte_carlo_band(hopeless, np.array([2.0]), n=2000, seed=1)
     assert info.value.code == "PROPAGATION_UNSTABLE"
+
+
+def _offset_cubic(tag: str, offset: float) -> XY:
+    rng = np.random.default_rng(1)
+    x0 = np.linspace(0.0, 1.0, 15)
+    truth = 2.0 + 1.5 * x0 - 0.4 * x0**2 + 0.3 * x0**3
+    y = truth + rng.normal(0.0, 0.05, x0.size)
+    return _xy(x0 + offset, y, tag=f"{tag}-{offset}")
+
+
+def test_monte_carlo_band_is_invariant_to_an_x_offset() -> None:
+    halves = []
+    for offset in (0.0, 1000.0):
+        data = _offset_cubic("mc-offset", offset)
+        result = fit_polynomial(data, 3)
+        assert result.status.value == "converged", result.termination_reason
+        view = build_view(data, result)
+        band = monte_carlo_band(view, np.array([offset + 0.5]), n=20_000, seed=7)
+        halves.append(half_width(band.lower, band.fit, band.upper)[0])
+    assert halves[0] > 0.0
+    np.testing.assert_allclose(halves[1], halves[0], rtol=0.05)
+
+
+# --- F1-05: Student-t calibration of small-sample intervals --------------------------
+
+
+def small_df_line_view(df: int) -> FitView:
+    """A line fit with exactly ``df`` residual degrees of freedom."""
+    n = df + 2
+    rng = np.random.default_rng(17)
+    x = np.linspace(0.0, 10.0, n)
+    y = 2.0 + 1.5 * x + rng.normal(0.0, 0.4, n)
+    data = _xy(x, y, tag=f"small-df-{df}")
+    result = fit_polynomial(data, 1)
+    assert result.status.value == "converged"
+    return build_view(data, result)
+
+
+@pytest.mark.parametrize("df", [3, 8, 12])
+def test_student_t_scale_equals_the_t_over_z_ratio(df: int) -> None:
+    from curvestudio.statistics.montecarlo import _student_t_scale
+
+    z = float(sps.norm.ppf(0.975))
+    t = float(sps.t.ppf(0.975, df))
+    assert _student_t_scale(df, 0.95) == pytest.approx(t / z, rel=1e-12)
+
+
+@pytest.mark.parametrize("df", [3, 8, 12])
+def test_monte_carlo_band_uses_the_student_t_scale(df: int) -> None:
+    view = small_df_line_view(df)
+    points = np.array([2.0, 5.0, 8.0])
+    band = monte_carlo_band(view, points, n=40_000, seed=11)
+    confidence = confidence_band(view, points)
+    mc_half = half_width(band.lower, band.fit, band.upper)
+    t_half = half_width(confidence.lower, confidence.fit, confidence.upper)
+    np.testing.assert_allclose(mc_half, t_half, rtol=0.04)
+    # the normal-quantile band would be narrower by t/z; confirm the ratio is applied
+    assert np.all(mc_half > 0.8 * t_half)
+
+
+def test_propagate_interval_uses_the_student_t_scale_at_small_df() -> None:
+    view = small_df_line_view(3)
+    assert view.cov is not None
+    result = propagate(view, lambda p: p["b0"] + 2.0 * p["b1"], n=60_000, seed=5)
+    vector = np.array([1.0, 2.0])
+    se = float(np.sqrt(vector @ view.cov @ vector))
+    expected = float(sps.t.ppf(0.975, view.df)) * se
+    half = (result.ci_high - result.ci_low) / 2.0
+    assert half == pytest.approx(expected, rel=0.04)
+    assert result.std == pytest.approx(se, rel=0.03)

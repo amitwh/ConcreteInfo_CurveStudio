@@ -3,8 +3,9 @@
 The reference example is the worked one of Shrout and Fleiss (1979), "Intraclass
 correlations: uses in assessing rater reliability", *Psychological Bulletin*, 86(2), 420-428:
 six subjects scored by four raters, with ICC(2,1) reported as about .29. The mean squares and
-the F ratio are checked beside it, and the interval is rebuilt here from independently taken
-F quantiles and the published formula.
+the F ratio are checked beside it, and the interval is checked against the published closed
+form with the McGraw and Wong (1996) degrees of freedom for absolute agreement, including the
+audit's seeded samples and the large-rater-variance case.
 
 A second, small case is computed by hand in this file with plain loops, so the vectorised mean
 squares are held to the definition rather than to themselves. The refusals, the exclusion of a
@@ -86,6 +87,38 @@ def _squares(result: ToolResult) -> dict[str, tuple[float, int, float]]:
     }
 
 
+def _sample(
+    subjects: int,
+    raters: int,
+    spreads: tuple[float, float, float],
+    generator: np.random.Generator,
+) -> np.ndarray:
+    """One draw from the two-way random model: subject, rater and error spreads in turn."""
+    subject_spread, rater_spread, error_spread = spreads
+    return (
+        generator.normal(0.0, subject_spread, size=(subjects, 1))
+        + generator.normal(0.0, rater_spread, size=(1, raters))
+        + generator.normal(0.0, error_spread, size=(subjects, raters))
+    )
+
+
+def _repro_samples() -> tuple[np.ndarray, np.ndarray]:
+    """The audit's n=30 sample and its large-rater-variance sample."""
+    generator = np.random.default_rng(11)
+    first = _sample(30, 4, (2.0, 0.8, 1.0), generator)
+    _sample(20, 3, (2.0, 0.8, 1.0), generator)  # advances the stream to the third draw
+    large_rater = _sample(20, 3, (2.0, 3.0, 1.0), generator)
+    return first, large_rater
+
+
+def _battery_second_sample() -> np.ndarray:
+    """The n=30, k=4 draw of the audit's mixed data battery (S4-04, second sample)."""
+    generator = np.random.default_rng(11)
+    for subjects, raters in ((3, 2), (4, 3), (6, 2), (6, 4), (10, 3)):
+        _sample(subjects, raters, (2.0, 0.8, 1.0), generator)
+    return _sample(30, 4, (2.0, 0.8, 1.0), generator)
+
+
 def _hand_squares(data: np.ndarray) -> tuple[float, float, float]:
     """The three sums of squares of a two-way analysis, by plain loops."""
     values = data.tolist()
@@ -140,24 +173,55 @@ def test_the_published_example_gives_the_f_ratio_on_five_and_fifteen_degrees_of_
     assert test.null_hypothesis.startswith("the intraclass correlation is zero")
 
 
-def test_the_interval_is_built_from_independent_f_quantiles() -> None:
-    result = _run(raters=_raters(_PUBLISHED), level=0.9)
+@pytest.mark.parametrize(
+    ("level", "expected_lower", "expected_upper"),
+    [
+        (0.95, 0.018787, 0.761084),
+        (0.90, 0.042901, 0.691071),
+        (0.99, -0.012915, 0.870346),
+    ],
+)
+def test_the_published_shrout_and_fleiss_example_gives_the_mcgraw_and_wong_interval(
+    level: float, expected_lower: float, expected_upper: float
+) -> None:
+    result = _run(raters=_raters(_PUBLISHED), level=level)
     coefficient = _estimate(result)
-    squares = _squares(result)
-    subjects, raters = _PUBLISHED.shape
-    msr = squares["Subjects (between)"][2]
-    msc = squares["Raters (between)"][2]
-    mse = squares["Residual"][2]
-    upper_quantile = float(scipy_stats.f.ppf(0.95, subjects - 1, (subjects - 1) * (raters - 1)))
-    lower_quantile = float(scipy_stats.f.ppf(0.05, subjects - 1, (subjects - 1) * (raters - 1)))
-    correction = (raters - 1) * mse + (raters / subjects) * (msc - mse)
-    expected_lower = (msr - upper_quantile * mse) / (msr + upper_quantile * correction)
-    expected_upper = (msr - lower_quantile * mse) / (msr + lower_quantile * correction)
 
     assert coefficient.lower is not None and coefficient.upper is not None
-    assert coefficient.lower == pytest.approx(expected_lower, rel=STAT_RTOL)
-    assert coefficient.upper == pytest.approx(expected_upper, rel=STAT_RTOL)
+    assert coefficient.lower == pytest.approx(expected_lower, abs=1e-5)
+    assert coefficient.upper == pytest.approx(expected_upper, abs=1e-5)
     assert coefficient.lower < coefficient.value < coefficient.upper
+
+
+def test_the_n30_sample_gives_the_mcgraw_and_wong_interval() -> None:
+    first, _ = _repro_samples()
+    result = _run(raters=_raters(first))
+    coefficient = _estimate(result)
+
+    assert coefficient.value == pytest.approx(0.735639, abs=1e-5)
+    assert coefficient.lower == pytest.approx(0.550036, abs=1e-5)
+    assert coefficient.upper == pytest.approx(0.858372, abs=1e-5)
+
+
+def test_the_second_sample_of_the_battery_gives_the_published_interval() -> None:
+    data = _battery_second_sample()
+    result = _run(raters=_raters(data))
+    coefficient = _estimate(result)
+
+    assert coefficient.value == pytest.approx(0.718591, abs=1e-5)
+    assert coefficient.lower == pytest.approx(0.411821, abs=1e-5)
+    assert coefficient.upper == pytest.approx(0.868438, abs=1e-5)
+
+
+def test_large_rater_variance_widens_the_interval_across_zero() -> None:
+    _, large_rater = _repro_samples()
+    result = _run(raters=_raters(large_rater))
+    coefficient = _estimate(result)
+
+    assert coefficient.value == pytest.approx(0.224052, abs=1e-5)
+    assert coefficient.lower == pytest.approx(-0.011095, abs=1e-5)
+    assert coefficient.upper == pytest.approx(0.548420, abs=1e-5)
+    assert coefficient.lower < 0.0
 
 
 def test_a_hand_computed_mean_squares_case() -> None:
@@ -270,8 +334,14 @@ def test_the_words_state_the_measure_and_claim_no_proof() -> None:
 
     assert "two-way random-effects" in result.interpretation
     assert "does not establish that any one rater is correct" in result.interpretation
-    for phrase in ("two-way random-effects", "absolute agreement", "Shrout and Fleiss"):
+    for phrase in (
+        "two-way random-effects",
+        "absolute agreement",
+        "Shrout and Fleiss",
+        "McGraw and Wong",
+    ):
         assert phrase in result.methods_fragment, phrase
+    assert "same F distribution" not in result.methods_fragment
 
 
 # --------------------------------------------------------------------------- the refusals
@@ -319,6 +389,21 @@ def test_a_constant_rater_is_refused() -> None:
         _run(raters=columns)
     assert refused.value.code == "CONSTANT_COLUMN"
     assert "constant" in refused.value.message
+
+
+def test_a_constant_rater_is_refused_for_its_zero_variance_not_as_undefined() -> None:
+    columns = (
+        _column("r1", [1.0, 2.0, 3.0, 4.0]),
+        _column("r2", [2.0, 4.0, 5.0, 7.0]),
+        _column("r3", [7.0, 7.0, 7.0, 7.0]),
+    )
+
+    with pytest.raises(ToolError) as refused:
+        _run(raters=columns)
+    message = refused.value.message.lower()
+    assert "undefined" not in message
+    assert "variance is zero" in message
+    assert "no information" in message or "refuses" in message
 
 
 def test_exact_agreement_with_no_residual_is_refused() -> None:

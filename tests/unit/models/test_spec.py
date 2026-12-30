@@ -103,6 +103,13 @@ def test_equation_text_requires_every_parameter() -> None:
         make_spec().equation_text({"a": 1.0})
 
 
+def test_equation_text_prints_the_natural_log_as_ln() -> None:
+    natural = make_spec("a*log(x) + b").equation_text({"a": 1.0, "b": 2.0})
+    assert natural == "y = 1*ln(x) + 2"
+    base10 = make_spec("a*log10(x) + b").equation_text({"a": 1.0, "b": 2.0})
+    assert base10 == "y = 1*log10(x) + 2"
+
+
 def test_format_equation_uses_caret_powers_and_keeps_numbers() -> None:
     """The user's exact fitted polynomial: every ``**`` shows as ``^``."""
     text = (
@@ -126,8 +133,40 @@ def test_format_equation_empty_or_none_renders_empty() -> None:
     assert format_equation("") == ""
 
 
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("y = a*exp(-(x-2)**2/(2*1.2**2))", "y = a*exp(-((x-2)^2)/(2*1.2^2))"),
+        ("y = -x**2", "y = -(x^2)"),
+        ("y = 2*exp(-x**2)", "y = 2*exp(-(x^2))"),
+        ("y = -a**2*x", "y = -(a^2)*x"),
+        ("y = a**-2", "y = a^-2"),
+        ("y = 2**3**2", "y = 2^3^2"),
+        ("y = 1.0e-05*x**-2.0", "y = 1.0e-05*x^-2.0"),
+    ],
+)
+def test_format_equation_makes_a_power_under_a_unary_minus_unambiguous(
+    text: str, expected: str
+) -> None:
+    # Excel binds unary minus tighter than ^: '-x^2' is (-x)^2 there, not -(x^2).
+    assert format_equation(text) == expected
+
+
 def test_latex_is_non_empty() -> None:
     assert make_spec().latex() == "y = a e^{b x}"
+
+
+def test_latex_prints_the_natural_log_as_ln() -> None:
+    latex = make_spec("a*log(x) + b").latex()
+    assert r"\ln" in latex
+    assert r"\log" not in latex
+
+
+def test_latex_keeps_log_base10_as_a_ratio_of_natural_logs() -> None:
+    latex = make_spec("a*log10(x) + b").latex()
+    assert r"\ln{\left(x \right)}" in latex
+    assert r"\ln{\left(10 \right)}" in latex
+    assert r"\log" not in latex
 
 
 @pytest.mark.parametrize(
@@ -272,6 +311,46 @@ def test_non_finite_results_are_returned_not_raised() -> None:
     spec = make_spec("a*log(x)")
     out = spec.evaluate(np.array([-1.0, 0.0]), a=1.0, b=0.0)
     assert not np.isfinite(out).any()
+
+
+@pytest.mark.parametrize(
+    ("expression", "params"),
+    [
+        ("a**b*x", {"a": -2.0, "b": 0.7}),
+        ("(-a)**b*x", {"a": 2.3, "b": 0.7}),
+        ("(-2*a)**b*x", {"a": 2.0, "b": 0.7}),
+    ],
+)
+def test_negative_parameter_base_to_a_fractional_power_is_nan(
+    expression: str, params: dict[str, float]
+) -> None:
+    # Python floats turn (-2)**0.7 into a complex number; numpy float64 semantics give NaN.
+    spec = make_spec(expression, parameters=(Parameter("a"), Parameter("b")))
+    x = np.array([1.0, 2.0, 3.0])
+    assert not np.isfinite(spec.evaluate(x, **params)).any()
+    assert not np.isfinite(spec.jacobian(x, **params)).any()
+
+
+@pytest.mark.parametrize(
+    ("expression", "names", "params"),
+    [
+        ("0**b*x", ("b",), {"b": -0.5}),
+        ("(-3)**b*a", ("a", "b"), {"a": 1.0, "b": 0.7}),
+        ("a**b*x", ("a", "b"), {"a": 10.0, "b": 400.0}),
+        ("a/b*x", ("a", "b"), {"a": 1.0, "b": 0.0}),
+    ],
+)
+def test_evaluate_and_jacobian_map_arithmetic_failures_to_non_finite(
+    expression: str, names: tuple[str, ...], params: dict[str, float]
+) -> None:
+    spec = make_spec(expression, parameters=tuple(Parameter(n) for n in names))
+    x = np.array([1.0, 2.0])
+    values = spec.evaluate(x, **params)
+    jac = spec.jacobian(x, **params)
+    assert values.shape == x.shape
+    assert jac.shape == (x.size, len(names))
+    assert not np.isfinite(values).any()
+    assert not np.isfinite(jac).any()
 
 
 def test_initial_guess_is_not_called_at_construction() -> None:

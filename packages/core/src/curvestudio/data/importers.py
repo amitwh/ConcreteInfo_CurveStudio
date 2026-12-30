@@ -132,6 +132,56 @@ def read_dataset(
     return _from_delimited(path.stem, text, delimiter, limits, notes)
 
 
+def sheet_names(
+    source: str | os.PathLike[str], *, limits: ImportLimits = DEFAULT_LIMITS
+) -> tuple[str, ...]:
+    """The sheet names of an xlsx workbook, in workbook order.
+
+    A read-only accessor for file pickers: it performs the same existence, size and
+    archive-expansion checks as :func:`read_dataset` before opening the workbook.
+
+    Raises:
+        DataError: ``UNSUPPORTED_FORMAT`` for a non-xlsx path, ``FILE_NOT_FOUND``,
+            ``FILE_UNREADABLE``, ``FILE_TOO_LARGE`` or ``PARSE_ERROR`` for a workbook
+            that cannot be opened.
+    """
+    path = Path(source)
+    if path.suffix.lower().lstrip(".") != "xlsx":
+        raise DataError("UNSUPPORTED_FORMAT", f"not an xlsx workbook: {path.name}")
+    if not path.is_file():
+        raise DataError("FILE_NOT_FOUND", f"File not found: {path}")
+    try:
+        size = path.stat().st_size
+    except OSError as exc:
+        raise _unreadable(path, exc) from exc
+    if size > limits.max_bytes:
+        raise _too_large(size, limits)
+    try:
+        with path.open("rb") as handle:
+            with zipfile.ZipFile(handle) as archive:
+                expanded = sum(info.file_size for info in archive.infolist())
+            if expanded > ZIP_EXPANSION_LIMIT * limits.max_bytes:
+                raise DataError(
+                    "FILE_TOO_LARGE",
+                    f"Workbook expands to {expanded:,} bytes; the limit is "
+                    f"{ZIP_EXPANSION_LIMIT * limits.max_bytes:,} bytes",
+                )
+            handle.seek(0)
+            workbook = load_workbook(handle, read_only=True, data_only=True)
+            try:
+                return tuple(workbook.sheetnames)
+            finally:
+                workbook.close()
+    except DataError:
+        raise
+    except OSError as exc:
+        raise _unreadable(path, exc) from exc
+    except Exception as exc:  # malformed archive/workbook: same wording as _read_xlsx
+        raise DataError(
+            "PARSE_ERROR", f"Cannot read workbook: {type(exc).__name__}: {exc}"
+        ) from exc
+
+
 def read_text(text: str, *, name: str = "pasted", limits: ImportLimits = DEFAULT_LIMITS) -> Dataset:
     """Import a pasted table; the delimiter is sniffed among tab, ``;``, ``,`` and spaces."""
     size = len(text.encode("utf-8", errors="replace"))

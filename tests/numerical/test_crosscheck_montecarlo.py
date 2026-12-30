@@ -2,9 +2,9 @@
 
 The fixtures hold the Statsmodels covariance of every dataset and its ``get_prediction``
 confidence band. The Monte-Carlo sampler draws from the covariance of our fit, so the
-covariance of the draws must be the Statsmodels covariance, and the Monte-Carlo band must
-be the Statsmodels band with its Student-t quantile replaced by the normal one (the
-Monte-Carlo band is a percentile band of normal draws and carries no t correction).
+covariance of the draws must be the Statsmodels covariance, and the Monte-Carlo band's
+percentiles are rescaled by the fit's Student-t quantile, so it must agree with the
+Statsmodels Student-t band too (within the Monte-Carlo sampling error).
 
 Two tolerances are looser than the 1e-9 of the deterministic cross-checks, because a
 Monte-Carlo estimate carries a sampling error: the covariance of 200 000 draws is good to
@@ -16,7 +16,6 @@ from typing import Any
 import numpy as np
 import pytest
 from crosscheck import fixture_xy, load_fixtures
-from scipy import stats as sps
 
 from curvestudio.fitting import fit_polynomial
 from curvestudio.statistics import FitView, build_view, monte_carlo_band, sample_parameters
@@ -67,9 +66,7 @@ def test_monte_carlo_band_matches_the_statsmodels_band(name: str) -> None:
     band = monte_carlo_band(view, grid, n=BAND_DRAWS, seed=0)
 
     np.testing.assert_allclose(band.fit, reference_fit, rtol=1e-9, atol=1e-12)
-    z = float(sps.norm.ppf(0.975))
-    t = float(sps.t.ppf(0.975, view.df))
-    expected = (z / t) * reference_half
+    expected = reference_half
     got = np.asarray(band.upper, dtype=float) - np.asarray(band.fit, dtype=float)
     np.testing.assert_allclose(
         got,
@@ -80,7 +77,7 @@ def test_monte_carlo_band_matches_the_statsmodels_band(name: str) -> None:
 
 
 @pytest.mark.parametrize("name", sorted(FIXTURES))
-def test_monte_carlo_band_is_narrower_than_the_statsmodels_band(name: str) -> None:
+def test_monte_carlo_band_matches_the_statsmodels_t_band(name: str) -> None:
     view, entry = view_and_entry(name)
     grid = np.asarray(entry["bands"]["x"], dtype=float)
     reference_fit = np.asarray(entry["bands"]["mean"], dtype=float)
@@ -89,4 +86,4 @@ def test_monte_carlo_band_is_narrower_than_the_statsmodels_band(name: str) -> No
     band = monte_carlo_band(view, grid, n=BAND_DRAWS, seed=0)
 
     got = np.asarray(band.upper, dtype=float) - np.asarray(band.fit, dtype=float)
-    assert np.all(got < reference_half)
+    np.testing.assert_allclose(got, reference_half, rtol=BAND_RTOL)

@@ -220,6 +220,21 @@ def test_exp_decay_offset_and_exp_offset_are_distinct_parametrisations() -> None
     assert [p.name for p in _by_id("exp_offset").parameters] == ["a", "b", "c"]
 
 
+def test_logistic3_rate_description_matches_the_slope_at_the_midpoint() -> None:
+    rate = next(p for p in _by_id("logistic3").parameters if p.name == "r")
+    expected = "Intrinsic growth rate per unit x (the slope at the midpoint is r·k/4)"
+    assert rate.description == expected
+
+
+def test_natural_log_latex_uses_ln_and_log_base10_stays_honest() -> None:
+    assert r"\ln" in _by_id("log_natural").latex()
+    assert r"\log" not in _by_id("log_natural").latex()
+    base10 = _by_id("log_base10").latex()
+    assert r"\ln{\left(x \right)}" in base10
+    assert r"\ln{\left(10 \right)}" in base10
+    assert r"\log" not in base10
+
+
 @pytest.mark.parametrize("model_id", ["log_natural", "log_base10", "power"])
 def test_log_models_reject_nonpositive_x(model_id: str) -> None:
     spec = _by_id(model_id)

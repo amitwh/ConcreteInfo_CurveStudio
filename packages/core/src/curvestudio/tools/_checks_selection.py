@@ -24,9 +24,11 @@ def expected_cv_ratio(n: int, k: int, folds: int) -> float:
     With ``n`` points, ``k`` parameters and ``folds`` folds, a fold's fit uses ``m = n - n/folds``
     training points (the mean training size: ``k_fold_cv`` splits the points into folds that
     differ by at most one) and predicts a new point with expected squared error
-    ``sigma^2 (1 + k/m)``. The in-sample mean square, ``SSE / n`` as the core defines it, is
-    ``sigma^2 (1 - k/n)`` in expectation. The root of their ratio is what a model with nothing
-    missing shows. Leave-one-out (``folds == n``) trains every fold on ``n - 1`` points.
+    ``sigma^2 (1 + k/m)``. The in-sample mean square, ``SSE / n`` unweighted (the weighted
+    mean of squared residuals, ``sum(w * r**2) / sum(w)``, when weighted), is
+    ``sigma^2 (1 - k/n)`` in expectation for unweighted least squares. The root of their
+    ratio is what a model with nothing missing shows. Leave-one-out (``folds == n``)
+    trains every fold on ``n - 1`` points.
 
     Raises:
         ValueError: fewer than two folds, more folds than points, or as many parameters as

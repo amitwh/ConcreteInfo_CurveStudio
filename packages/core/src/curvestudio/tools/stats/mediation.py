@@ -62,7 +62,8 @@ SMALL_ROWS = 30
 """Below this many complete rows the bootstrap interval is called approximate."""
 
 NEAR_ZERO_TOTAL = 0.05
-"""A total effect under this share of the outcome's standard deviation is called near zero."""
+"""A total effect whose standardised value, |c| times SD(X) over SD(Y), is at most this is called
+near zero."""
 
 _PATH_COLUMNS: tuple[tuple[str, str, ColumnKind], ...] = (
     ("path", "Path", "text"),
@@ -178,25 +179,41 @@ def _ols(design: FloatArray, outcome: FloatArray, *, where: str) -> _Fit:
     return _Fit(beta=beta, se=se, statistic=statistic, p_value=p_value, df=df)
 
 
+def _rank(design: FloatArray) -> int:
+    """The numerical rank of ``design``, with its columns scaled to unit maximum magnitude."""
+    maxima = np.max(np.abs(design), axis=0)
+    scaled = np.where(maxima > 0.0, design / np.where(maxima > 0.0, maxima, 1.0), 0.0)
+    return int(np.linalg.matrix_rank(scaled))
+
+
 def _bootstrap(
     predictor: FloatArray, mediator: FloatArray, outcome: FloatArray, draws: int, seed: int
-) -> FloatArray:
-    """The indirect effect of ``draws`` resamples of the rows, each with both models refit.
+) -> tuple[FloatArray, int]:
+    """The indirect effect of ``draws`` informative resamples, and how many were redrawn.
 
     The rows are drawn with replacement from a generator seeded with ``seed``, so the same
-    seed gives the same resamples and the same interval.
+    seed gives the same resamples and the same interval. A resample whose predictor or
+    mediator leaves either design rank-deficient is redrawn: the least-squares solution there
+    is not unique, so its indirect effect carries no information and would only widen the
+    interval.
     """
     rng = np.random.default_rng(seed)
     n = predictor.size
     first = np.column_stack([np.ones(n), predictor])
     second = np.column_stack([np.ones(n), predictor, mediator])
     values = np.empty(draws, dtype=np.float64)
+    discarded = 0
     for index in range(draws):
-        chosen = rng.integers(0, n, size=n)
+        while True:
+            chosen = rng.integers(0, n, size=n)
+            if _rank(first[chosen]) < 2 or _rank(second[chosen]) < 3:
+                discarded += 1
+                continue
+            break
         a = float(np.linalg.lstsq(first[chosen], mediator[chosen], rcond=None)[0][1])
         b = float(np.linalg.lstsq(second[chosen], outcome[chosen], rcond=None)[0][2])
         values[index] = a * b
-    return values
+    return values, discarded
 
 
 def _interval(values: FloatArray, level: float) -> tuple[float, float]:
@@ -275,7 +292,9 @@ def _complete_rows(n_used: int, n_excluded: int) -> AuditCheck:
     )
 
 
-def _warnings(n_used: int, total: float, outcome: FloatArray) -> tuple[str, ...]:
+def _warnings(
+    n_used: int, total: float, predictor: FloatArray, outcome: FloatArray
+) -> tuple[str, ...]:
     """The cautions a reader needs: few rows, and a total effect too near zero to divide by."""
     warnings: list[str] = []
     if n_used < SMALL_ROWS:
@@ -283,10 +302,12 @@ def _warnings(n_used: int, total: float, outcome: FloatArray) -> tuple[str, ...]
             f"The fit rests on {n_used} complete rows, which is few for a bootstrap interval; "
             "treat the interval as approximate."
         )
-    scale = float(np.std(outcome, ddof=1))
+    outcome_scale = float(np.std(outcome, ddof=1))
+    predictor_scale = float(np.std(predictor, ddof=1))
+    standardised = 0.0 if outcome_scale == 0.0 else abs(total) * predictor_scale / outcome_scale
     if total == 0.0:
         warnings.append("The total effect is zero, so the proportion mediated is undefined.")
-    elif abs(total) <= NEAR_ZERO_TOTAL * scale:
+    elif standardised <= NEAR_ZERO_TOTAL:
         warnings.append(
             "The total effect is close to zero, so the proportion mediated is poorly "
             "determined; the indirect effect is the better summary."
@@ -344,6 +365,7 @@ def _methods(draws: int, level: float) -> str:
         "total effect c is the coefficient of the predictor alone. The indirect effect is a "
         "times b, and its interval is the percentile bootstrap of Preacher and Hayes: "
         f"{draws:,} resamples of the rows with replacement, both models refit in each, with "
+        "any resample whose predictor or mediator leaves a model rank-deficient redrawn, and "
         f"the {num(level * 100)} % interval read from the ordered a times b of the resamples."
     )
 
@@ -396,7 +418,7 @@ def _analyse(request: MediationRequest) -> ToolResult:
     total = float(total_fit.beta[1])
     indirect = a * b
 
-    resamples = _bootstrap(x, m, y, request.draws, request.seed)
+    resamples, discarded = _bootstrap(x, m, y, request.draws, request.seed)
     lower, upper = _interval(resamples, request.level)
     proportion = None if total == 0.0 else indirect / total
 
@@ -441,7 +463,12 @@ def _analyse(request: MediationRequest) -> ToolResult:
         ),
     )
     listed, unlisted = list_excluded(pairing.excluded)
-    warnings = _warnings(n, total, y)
+    warnings = list(_warnings(n, total, x, y))
+    if discarded:
+        warnings.append(
+            f"{discarded:,} bootstrap resamples were redrawn because the predictor or mediator "
+            "left a model rank-deficient; the interval uses the informative resamples."
+        )
     return ToolResult(
         tool="mediation",
         title=(f"Mediation of {predictor.name} on {outcome.name} through {mediator.name}"),
@@ -449,7 +476,7 @@ def _analyse(request: MediationRequest) -> ToolResult:
         estimates=tuple(estimates),
         tests=tests,
         assumptions=(_linearity(), _complete_rows(n, excluded)),
-        warnings=warnings,
+        warnings=tuple(warnings),
         interpretation=_interpretation(
             predictor.name,
             mediator.name,

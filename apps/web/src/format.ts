@@ -77,11 +77,143 @@ export function fmtCI(
 /**
  * An equation as the reader should see it: the engine stores expressions in Python's
  * operator syntax, where a power is `x**2`. Display and copy both use `^` — it is what a
- * scientist writes, what Excel evaluates, and never reads as a stray pair of asterisks.
+ * scientist writes, and never reads as a stray pair of asterisks.
+ *
+ * A power directly under a unary minus is parenthesised (`-(x-2)^2` → `-((x-2)^2)`):
+ * Python reads `-(x-2)**2` as the negated power, but Excel binds unary minus tighter than
+ * `^` and reads it as the square of the negated base. The parentheses make both agree, the
+ * same rule the engine's `format_equation` applies.
  */
 export function fmtEquation(text: string | null | undefined): string {
   if (!text) return "";
-  return text.replaceAll("**", "^");
+  const prefix = /^(\s*(?:y|f\(\s*x\s*\))\s*=\s*)/.exec(text);
+  const head = prefix ? (prefix[1] ?? "") : "";
+  const body = text.slice(head.length);
+  const spans = unaryMinusPowers(body);
+  if (spans.length === 0) return head + body.replaceAll("**", "^");
+  let out = "";
+  let cursor = 0;
+  for (const [start, end] of spans) {
+    out += body.slice(cursor, start) + "(" + body.slice(start, end) + ")";
+    cursor = end;
+  }
+  out += body.slice(cursor);
+  return head + out.replaceAll("**", "^");
+}
+
+type FormulaToken = { kind: "num" | "id" | "op" | "punct"; value: string; start: number; end: number };
+
+const FORMULA_TOKEN =
+  /(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?|[A-Za-z_][A-Za-z0-9_]*|\*\*|[+\-*/^(),]/g;
+
+function tokenizeFormula(body: string): FormulaToken[] | null {
+  const tokens: FormulaToken[] = [];
+  let index = 0;
+  for (const match of body.matchAll(FORMULA_TOKEN)) {
+    if (match.index !== index) return null; // something the tokenizer does not know
+    const value = match[0];
+    const kind: FormulaToken["kind"] = /^[\d.]/.test(value)
+      ? "num"
+      : /^[A-Za-z_]/.test(value)
+        ? "id"
+        : value === "(" || value === ")" || value === ","
+          ? "punct"
+          : "op";
+    tokens.push({ kind, value, start: match.index, end: match.index + value.length });
+    index = match.index + value.length;
+  }
+  return index === body.length ? tokens : null;
+}
+
+type FormulaNode = { kind: "pow" | "other"; start: number; end: number };
+
+/** Spans of powers that sit directly under a unary minus, in source order. */
+function unaryMinusPowers(body: string): Array<[number, number]> {
+  const tokens = tokenizeFormula(body);
+  if (!tokens) return [];
+  let position = 0;
+  const peek = (): FormulaToken | undefined => tokens[position];
+  const isOp = (value: string): boolean => peek()?.kind === "op" && peek()?.value === value;
+  const spans: Array<[number, number]> = [];
+
+  function parseFactor(): FormulaNode {
+    const token = peek();
+    if (token && token.kind === "op" && (token.value === "-" || token.value === "+")) {
+      position += 1;
+      const operand = parseFactor();
+      if (token.value === "-" && operand.kind === "pow") spans.push([operand.start, operand.end]);
+      return { kind: "other", start: token.start, end: operand.end };
+    }
+    return parsePower();
+  }
+
+  function parsePower(): FormulaNode {
+    const atom = parseAtom();
+    if (isOp("**")) {
+      position += 1;
+      const exponent = parseFactor();
+      return { kind: "pow", start: atom.start, end: exponent.end };
+    }
+    return atom;
+  }
+
+  function parseAtom(): FormulaNode {
+    const token = peek();
+    if (!token) throw new Error("unexpected end of formula");
+    if (token.kind === "punct" && token.value === "(") {
+      position += 1;
+      parseExpression();
+      const close = peek();
+      if (!close || close.value !== ")") throw new Error("missing closing parenthesis");
+      position += 1;
+      return { kind: "other", start: token.start, end: close.end };
+    }
+    if (token.kind === "num" || token.kind === "id") {
+      position += 1;
+      if (peek()?.kind === "punct" && peek()?.value === "(") {
+        position += 1;
+        let args = parseExpression();
+        while (peek()?.kind === "punct" && peek()?.value === ",") {
+          position += 1;
+          args = parseExpression();
+        }
+        const close = peek();
+        if (!close || close.value !== ")") throw new Error("missing closing parenthesis");
+        position += 1;
+        return { kind: "other", start: token.start, end: Math.max(args.end, close.end) };
+      }
+      return { kind: "other", start: token.start, end: token.end };
+    }
+    throw new Error("unexpected token");
+  }
+
+  function parseTerm(): FormulaNode {
+    let left = parseFactor();
+    while (isOp("*") || isOp("/")) {
+      position += 1;
+      const right = parseFactor();
+      left = { kind: "other", start: left.start, end: right.end };
+    }
+    return left;
+  }
+
+  function parseExpression(): FormulaNode {
+    let left = parseTerm();
+    while (isOp("+") || isOp("-")) {
+      position += 1;
+      const right = parseTerm();
+      left = { kind: "other", start: left.start, end: right.end };
+    }
+    return left;
+  }
+
+  try {
+    parseExpression();
+    if (position !== tokens.length) return [];
+  } catch {
+    return [];
+  }
+  return spans.sort((a, b) => a[0] - b[0]);
 }
 
 /** ISO-8601 timestamp → DD/MM/YYYY displayed in IST (Asia/Kolkata), "n/a" when absent. */
@@ -119,9 +251,9 @@ export function fmtDateTime(iso: string | null | undefined): string {
   return `${padded(day)}/${padded(month)}/${year} ${IST_TIME.format(date)}`;
 }
 
-/** A share held as a fraction, as a whole percentage ("58%" for 0.58); "–" when not defined. */
+/** A share held as a fraction, as a whole percentage ("58%" for 0.58); "n/a" when not defined. */
 export function fmtPercent(fraction: number | null | undefined): string {
-  if (!isDefined(fraction)) return "–";
+  if (!isDefined(fraction)) return NA;
   const percent = fraction * 100;
   const whole = Math.round(percent);
   // A share that exists is never shown as 0%: under half a percent keeps one decimal.

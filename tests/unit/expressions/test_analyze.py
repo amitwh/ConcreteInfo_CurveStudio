@@ -15,6 +15,11 @@ def test_parameters_inferred_in_order() -> None:
     assert report.parameters == ("a", "b", "c")
 
 
+def test_a_bare_parameter_is_reported_as_a_parameter() -> None:
+    assert analyze_expression("c").parameters == ("c",)
+    assert analyze_expression("2*c").parameters == ("c",)
+
+
 def test_names_that_are_constants_or_functions_are_not_parameters() -> None:
     report = analyze_expression("a*sin(2*pi*x/E)")
     assert report.parameters == ("a",)

@@ -36,7 +36,10 @@ from curvestudio_models.families._kit import (
 
 # References are cited only where the work treats the model. Author, year and title
 # are given; a chapter or page is added only where it is certain.
-_LEVENSPIEL = "Levenspiel O. (1962) Chemical Reaction Kinetics, Wiley"
+_LEVENSPIEL = (
+    "Levenspiel O. (1962) Chemical Reaction Engineering: An Introduction to the Design of "
+    "Chemical Reactors, Wiley"
+)
 _FOGLER = "Fogler H.S. (1999) Elements of Chemical Reaction Engineering, 3rd ed., Prentice Hall"
 _LANGMUIR = (
     "Langmuir I. (1918) The adsorption of gases on plane surfaces of glass, mica and "
@@ -52,7 +55,7 @@ _DEAL_GROVE = (
     "J. Appl. Phys. 36:3770-3778"
 )
 _CABRERA_MOTT = (
-    "Cabrera N., Mott N.F. (1949) Theory of oxidation of metals, Rep. Prog. Phys. 12:163-184"
+    "Cabrera N., Mott N.F. (1949) Theory of the oxidation of metals, Rep. Prog. Phys. 12:163-184"
 )
 _BUTLER = "Butler J.A.V. (1932) Trans. Faraday Soc. 28:379"
 _BARD = "Bard A.J., Faulkner L.R. (2001) Electrochemical Methods, 2nd ed., Wiley"
@@ -683,7 +686,8 @@ _P_HALDANE = (
     ),
     Parameter(
         "km",
-        "Michaelis constant: the substrate concentration of the half-maximum rate",
+        "Michaelis constant of the uninhibited rate law (the half-maximum constant when "
+        "ki -> infinity); in this law the rate at x = km is vmax/(2 + km/ki)",
         lower=0.0,
         upper=math.inf,
     ),
@@ -698,19 +702,21 @@ _P_HALDANE = (
 _P_LH = (
     Parameter(
         "a",
-        "Scale of the rate (the rate per unit product of the two coverages)",
+        "Scale of the rate (the rate per unit product of the two site coverages)",
         lower=0.0,
         upper=math.inf,
     ),
     Parameter(
         "b",
-        "Smaller of the two Langmuir constants (adsorption constant of one reactant)",
+        "Smaller of the two Langmuir constants (adsorption constant of one reactant on its "
+        "own site type)",
         lower=0.0,
         upper=math.inf,
     ),
     Parameter(
         "d",
-        "Gap to the larger Langmuir constant (the constants are ordered b <= b + d)",
+        "Gap to the larger Langmuir constant (the constants are ordered b <= b + d; each "
+        "reactant has its own site type)",
         lower=0.0,
         upper=math.inf,
     ),
@@ -740,7 +746,13 @@ _P_BATEMAN = (
     ),
 )
 _P_PARABOLIC = (
-    Parameter("b", "Parabolic rate constant of the film growth", lower=0.0, upper=math.inf),
+    Parameter(
+        "b",
+        "Half the parabolic rate constant B of the Deal-Grove relation: the film thickness "
+        "satisfies x**2 = 2*b*(t + tau)",
+        lower=0.0,
+        upper=math.inf,
+    ),
     Parameter("tau", "Incubation time before the film starts to grow", lower=0.0, upper=math.inf),
 )
 _P_DEAL_GROVE = (
@@ -910,7 +922,8 @@ MODELS: tuple[ModelSpec, ...] = (
         name="Langmuir-Hinshelwood bimolecular surface reaction",
         category="kinetics",
         description=(
-            "Rate of a bimolecular surface reaction: two adsorbed reactants meet on the surface."
+            "Rate of a bimolecular surface reaction on two different site types: two adsorbed "
+            "reactants meet on the surface and the rate saturates."
         ),
         example=ModelExample({"a": 20.0, "b": 0.2, "d": 0.4}, x_range=(0.1, 20.0)),
         expression="a*x**2/((1+b*x)*(1+(b+d)*x))",
@@ -919,8 +932,9 @@ MODELS: tuple[ModelSpec, ...] = (
         domain_check=domain_check(x_positive_for="the surface coverage"),
         references=(_LANGMUIR, _HINSHELWOOD),
         assumptions=(
-            "Both reactants compete for the same sites and the surface reaction needs one "
-            "molecule of each; the rate rises to a maximum and falls again."
+            "The two reactants adsorb on two different site types (Langmuir constants b and "
+            "b + d), so each coverage is independent; the rate rises monotonically to the "
+            "plateau a/(b*(b + d)), not through a maximum."
         ),
     ),
     ModelSpec(
@@ -1115,10 +1129,6 @@ EQUIVALENT_PAIRS: tuple[tuple[str, str], ...] = (
     # 1/y = km/(vmax*x) + 1/vmax + x/(vmax*ki): the Haldane rate is the generated
     # 1/(a + b*x + c/x) with the three constants read off the enzyme parameters.
     ("kinetics_haldane_substrate_inhibition", "tc3_inv_x_inv"),
-    # a0*(1 - (k2*exp(-k1*x) - k1*exp(-k2*x))/(k2 - k1)) is the Chapman-Richards
-    # a*(1 - b*exp(-c*x))**d curve: the product of the Bateman pair is its exact
-    # reparametrisation with d tied to the rate ratio.
-    ("kinetics_bateman_product", "chapman_richards"),
     # a*x**b*exp(-c*x) is a*exp(b*x)*x**c with the exponent sign folded into the rate.
     ("kinetics_power_exponential", "exponential_power_growth"),
     # sqrt(2*b*(x + tau)) is sqrt(a + b*x) with a = 2*b*tau.
@@ -1130,8 +1140,7 @@ EQUIVALENT_PAIRS: tuple[tuple[str, str], ...] = (
 """No two kinetics models of this family describe the same curve.
 
 The pairs declared above name models of other families that are the same curve on
-purpose (the generated algebraic defaults and the growth family's
-Chapman-Richards curve, which the Bateman product's plateau reproduces exactly);
+purpose (the generated algebraic defaults);
 each is declared so the duplicate hunt accepts it and Auto-fit can tie the twins.
 
 The Michaelis-Menten curve is deliberately absent: it is in the core starter set and

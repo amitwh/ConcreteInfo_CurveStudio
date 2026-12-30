@@ -77,6 +77,105 @@ def test_equation_prefix_accepted() -> None:
     assert_allclose(spec.evaluate(np.array([1.0, 2.0]), a=2.0, b=1.0), [3.0, 5.0])
 
 
+@pytest.mark.parametrize(
+    "text",
+    [
+        "1000*y = a*x",
+        "2*y = a*x",
+        "a*y = x",
+        "-y = a*x",
+        "2*f(x) = b*x",
+        "day = 24*x",
+        "xy = a*x",
+    ],
+)
+def test_equation_not_solved_for_y_is_refused(text: str) -> None:
+    with pytest.raises(ValueError, match="stray '='"):
+        build_custom_model(CustomModelDefinition(id="bad", name="Bad", expression=text))
+
+
+def test_bare_parameter_expression_is_inferred_and_builds() -> None:
+    inferred = build_custom_model(CustomModelDefinition(id="c_inferred", name="C", expression="c"))
+    assert inferred.expression == "c"
+    assert [p.name for p in inferred.parameters] == ["c"]
+    assert_allclose(inferred.evaluate(np.array([0.0, 2.0]), c=3.5), [3.5, 3.5])
+    declared = build_custom_model(
+        CustomModelDefinition(
+            id="c_declared",
+            name="C",
+            expression="c",
+            parameters=(ParameterDefinition(name="c"),),
+        )
+    )
+    assert [p.name for p in declared.parameters] == ["c"]
+
+
+def test_constant_name_in_an_inferred_equation_is_noted() -> None:
+    spec = build_custom_model(CustomModelDefinition(id="euler", name="Euler", expression="E*x + b"))
+    assert [p.name for p in spec.parameters] == ["b"]
+    assert "Euler" in spec.assumptions and "E" in spec.assumptions
+    pi_spec = build_custom_model(
+        CustomModelDefinition(id="pi_note", name="Pi note", expression="pi*a*x")
+    )
+    assert [p.name for p in pi_spec.parameters] == ["a"]
+    assert "pi" in pi_spec.assumptions
+    # With parameters declared explicitly the author has chosen the names; no note is added.
+    declared = build_custom_model(
+        CustomModelDefinition(
+            id="declared_euler",
+            name="Declared",
+            expression="E*x + b",
+            parameters=(ParameterDefinition(name="b"),),
+        )
+    )
+    assert declared.assumptions == ""
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "0**b*x",
+        "min(0, atan2(0, 0))",
+        "max(0, atan2(0, 0))",
+        "a*x*3**600*3**400",
+    ],
+)
+def test_build_refuses_undefined_or_non_finite_models(text: str) -> None:
+    with pytest.raises(ValueError):
+        build_custom_model(CustomModelDefinition(id="unusable", name="Unusable", expression=text))
+
+
+def test_negative_fourth_root_fit_never_converges_at_an_undefined_parameter() -> None:
+    spec = build_custom_model(
+        CustomModelDefinition(id="fourth", name="Fourth root", expression="c + a**0.25*x")
+    )
+    x = np.linspace(1.0, 10.0, 25)
+    result = fit(spec, _xy(x, 2.0 * x + 1.0), FitConfig(n_starts=1))
+    if result.status is FitStatus.CONVERGED:
+        a = next(p.value for p in result.parameters if p.name == "a")
+        assert a >= 0.0, a
+    assert not np.isfinite(spec.evaluate(np.array([1.0]), a=-64.0, c=1.0)).any()
+
+
+def test_fractional_power_denominator_fit_stays_in_its_domain() -> None:
+    spec = build_custom_model(
+        CustomModelDefinition(
+            id="ratio",
+            name="Ratio",
+            expression="A*x/(K**1.5 + x**1.5)",
+            parameters=(
+                ParameterDefinition(name="A", initial=2.0),
+                ParameterDefinition(name="K", initial=4.0),
+            ),
+        )
+    )
+    x = np.linspace(1.0, 10.0, 25)
+    result = fit(spec, _xy(x, 2.0 * x + 1.0), FitConfig(n_starts=1))
+    if result.status is FitStatus.CONVERGED:
+        k = next(p.value for p in result.parameters if p.name == "K")
+        assert k >= 0.0, k
+
+
 def test_multi_variable_spec_evaluates_but_fit_refuses() -> None:
     spec = build_custom_model(
         CustomModelDefinition(

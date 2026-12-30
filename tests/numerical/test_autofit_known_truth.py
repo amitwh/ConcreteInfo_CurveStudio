@@ -40,7 +40,8 @@ pytestmark = pytest.mark.real_plugins
 
 def test_the_catalogue_is_as_large_as_the_plan_promises() -> None:
     assert len(library_catalogue()) + len(STARTER_MODELS) >= 150  # hand-written
-    assert len(generated_ids()) >= 100  # default generated ids
+    # default generated ids; 4 are suppressed as catalogue duplicates
+    assert len(generated_ids()) >= 96
     assert len(engineering_catalogue()) >= 30
 
 

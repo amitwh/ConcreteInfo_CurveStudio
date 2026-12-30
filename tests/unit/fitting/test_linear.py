@@ -5,9 +5,11 @@ import warnings
 
 import numpy as np
 import pytest
+import sympy
 from scipy import stats as scipy_stats
 
 from curvestudio.data import XY
+from curvestudio.expressions import split_equation, to_sympy
 from curvestudio.fitting import FitResult, FitStatus, fit_polynomial
 
 
@@ -303,3 +305,35 @@ def test_degree_zero_through_origin_raises() -> None:
 def test_invalid_confidence_level_raises(level: float) -> None:
     with pytest.raises(ValueError, match="confidence_level"):
         fit_polynomial(make_xy([1, 2, 3], [1, 2, 3]), 1, confidence_level=level)
+
+
+def _evaluate_equation(text: str, x: np.ndarray) -> np.ndarray:
+    """Evaluate a printed ``y = ...`` fitted equation through the project grammar."""
+    symbols = {"x": sympy.Symbol("x", real=True)}
+    expr = to_sympy(split_equation(text), symbols)
+    function = sympy.lambdify(symbols["x"], expr, "numpy")
+    return np.asarray(function(x), dtype=float)
+
+
+def test_printed_equation_reproduces_a_large_offset_line() -> None:
+    rng = np.random.default_rng(1)
+    x = 1e6 + np.linspace(0.0, 1.0, 15)
+    y = 2.0 + 3.0 * (x - 1e6) + rng.normal(0.0, 0.02, x.size)
+    res = fit_polynomial(make_xy(x, y), 1)
+    assert res.status is FitStatus.CONVERGED
+    assert res.equation_fitted is not None
+    evaluated = _evaluate_equation(res.equation_fitted, x)
+    np.testing.assert_allclose(evaluated, res.fitted, rtol=1e-8, atol=1e-8)
+
+
+def test_printed_equation_reproduces_a_large_offset_polynomial() -> None:
+    rng = np.random.default_rng(1)
+    x0 = np.linspace(0.0, 1.0, 15)
+    truth = 2.0 + 1.5 * x0 - 0.4 * x0**2 + 0.3 * x0**3
+    y = truth + rng.normal(0.0, 0.05, x0.size)
+    x = 1000.0 + x0
+    res = fit_polynomial(make_xy(x, y), 4)
+    assert res.status is FitStatus.CONVERGED
+    assert res.equation_fitted is not None
+    evaluated = _evaluate_equation(res.equation_fitted, x)
+    np.testing.assert_allclose(evaluated, res.fitted, rtol=1e-8, atol=1e-8)

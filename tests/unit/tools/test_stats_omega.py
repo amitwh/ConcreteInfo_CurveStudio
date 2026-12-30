@@ -189,7 +189,7 @@ def test_a_row_missing_in_one_item_is_left_out_and_listed() -> None:
     columns = (
         _column("a", [1.0, 2.0, 3.0, float("nan"), 5.0]),
         _column("b", [2.0, 2.0, 4.0, 4.0, 6.0]),
-        _column("c", [3.0, 1.0, 5.0, 2.0, 7.0]),
+        _column("c", [3.0, 1.0, 5.0, 2.0, 8.0]),
     )
 
     result = _run(items=columns)
@@ -204,7 +204,7 @@ def test_the_result_is_the_contract() -> None:
     assert type(result) is ToolResult
     assert result.tool == "omega"
     assert result.title == "McDonald's omega"
-    assert result.level == 0.95
+    assert result.level is None
     assert result.counts == Counts(n_offered=6, n_used=6, n_excluded=0)
     assert [estimate.label for estimate in result.estimates] == ["McDonald's omega"]
     assert [table.title for table in result.tables] == ["Factor loadings"]
@@ -301,13 +301,33 @@ def test_a_singular_correlation_matrix_is_refused() -> None:
     assert "singular" in refused.value.message
 
 
-@pytest.mark.parametrize("level", [0.0, 1.0, -0.1, 1.1])
-def test_a_confidence_level_outside_zero_and_one_is_refused(level: float) -> None:
-    columns = (_column("a", [1.0, 2.0, 3.0]), _column("b", [2.0, 4.0, 5.0]))
+def test_a_total_beside_its_parts_is_refused_as_singular() -> None:
+    rng = np.random.default_rng(3)
+    base = rng.normal(size=(30, 2))
+    data = np.column_stack([base, base.sum(axis=1)])
 
     with pytest.raises(ToolError) as refused:
-        _run(items=columns, level=level)
-    assert refused.value.code == "INVALID_OPTION"
+        _run(items=_columns(data))
+    assert refused.value.code == "COLLINEAR"
+
+
+def test_the_level_option_is_not_accepted_because_no_interval_is_built() -> None:
+    columns = (_column("a", [1.0, 2.0, 3.0]), _column("b", [2.0, 4.0, 5.0]))
+
+    with pytest.raises(ValidationError):
+        OmegaRequest(items=columns, level=0.9)  # type: ignore[call-arg]
+
+
+def test_the_principal_axis_iteration_converges_on_a_slow_three_item_dataset() -> None:
+    rng = np.random.default_rng(7)
+    loadings = rng.normal(size=(3, 1))
+    data = rng.normal(size=(100, 1)) @ loadings.T + rng.normal(size=(100, 3))
+
+    result = _run(items=_columns(data))
+
+    assert not any("iteration limit" in warning for warning in result.warnings)
+    omega = _estimate(result, "McDonald's omega")
+    assert omega.value == pytest.approx(0.22151839, abs=1e-5)
 
 
 def test_a_request_of_another_tool_is_refused() -> None:
@@ -337,11 +357,11 @@ def test_the_registry_lists_and_runs_the_tool() -> None:
 
     info = TOOLS.info("omega")
     assert info.needs_data
-    assert [field.name for field in info.fields] == ["items", "level"]
-    assert [field.kind for field in info.fields] == ["columns", "option"]
-    assert [field.label for field in info.fields] == ["Items", "Level"]
+    assert [field.name for field in info.fields] == ["items"]
+    assert [field.kind for field in info.fields] == ["columns"]
+    assert [field.label for field in info.fields] == ["Items"]
     assert all(field.description for field in info.fields)
-    assert info.fields[-1].option_schema is not None
+    assert info.fields[-1].option_schema is None
     assert "omega" in {entry.name for entry in catalogue() if entry.family == "measurement"}
 
     data = _one_factor_data((0.8, 0.7, 0.6), seed=6)
@@ -352,12 +372,12 @@ def test_the_registry_lists_and_runs_the_tool() -> None:
 
     request = build_request(
         "omega",
-        {"items": ["a", "b", "c"], "level": 0.9},
+        {"items": ["a", "b", "c"]},
         column=columns.__getitem__,
         group=group,  # type: ignore[arg-type]
     )
     result = run_tool("omega", request)
 
     assert result.tool == "omega"
-    assert result.level == 0.9
+    assert result.level is None
     assert math.isfinite(result.estimates[0].value)

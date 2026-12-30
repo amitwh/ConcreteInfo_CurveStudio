@@ -85,6 +85,19 @@ describe("fmtEquation — the engine's ** is shown and copied as ^", () => {
     expect(fmtEquation("y = 1.07529e-05*x")).toBe("y = 1.07529e-05*x");
   });
 
+  it("parenthesises a power directly under a unary minus so Excel reads it the same", () => {
+    expect(fmtEquation("y = 5*exp(-(x-2)**2/(2*1.2**2))")).toBe(
+      "y = 5*exp(-((x-2)^2)/(2*1.2^2))",
+    );
+    expect(fmtEquation("y = 1-exp(-(x/3)**2)")).toBe("y = 1-exp(-((x/3)^2))");
+    expect(fmtEquation("y = a + (-x)**2")).toBe("y = a + (-x)^2");
+    expect(fmtEquation("y = a - x**2")).toBe("y = a - x^2");
+  });
+
+  it("leaves a formula the parser does not understand as a plain caret replacement", () => {
+    expect(fmtEquation("y = a?b**2")).toBe("y = a?b^2");
+  });
+
   it("renders an empty string for a missing equation", () => {
     expect(fmtEquation(null)).toBe("");
     expect(fmtEquation(undefined)).toBe("");
@@ -172,10 +185,10 @@ describe("fmtPercent — a fraction as a whole percentage", () => {
     expect(fmtPercent(0.0001)).toBe("0%");
   });
 
-  it("renders an en dash when the share is not defined", () => {
-    expect(fmtPercent(null)).toBe("–");
-    expect(fmtPercent(undefined)).toBe("–");
-    expect(fmtPercent(Number.NaN)).toBe("–");
+  it("renders n/a when the share is not defined", () => {
+    expect(fmtPercent(null)).toBe("n/a");
+    expect(fmtPercent(undefined)).toBe("n/a");
+    expect(fmtPercent(Number.NaN)).toBe("n/a");
   });
 });
 

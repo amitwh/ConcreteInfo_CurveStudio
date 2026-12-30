@@ -16,10 +16,22 @@ from numpy.typing import NDArray
 
 from curvestudio.data import XY
 from curvestudio.fitting import FitResult, FitStatus
+from curvestudio.fitting._polynomial import (
+    PolynomialBasis,
+    build_scaled_design,
+    shift_matrix,
+    solve_scaled_design,
+)
 from curvestudio.models import ModelSpec, get_model
 from curvestudio.statistics.errors import StatisticsError
 
 FloatArray = NDArray[np.float64]
+
+EXACT_FIT_RATIO = 1e-10
+"""The fit counts as exact when the residuals are this small relative to the data scale."""
+
+OFFSET_FLOOR_RATIO = 1e-4
+"""Rounding in a large ``y`` offset reaches this fraction of ``max|y|``; it floors the scale."""
 
 _POLYNOMIAL_ID = re.compile(r"poly(\d+)(_origin)?")
 """Model ids written by ``fit_polynomial``: ``poly2`` or ``poly2_origin``."""
@@ -56,11 +68,25 @@ class FitView:
     cov: FloatArray | None
     df: int
     s2: float | None
+    poly_basis: PolynomialBasis | None = None
 
     @property
     def _powers(self) -> FloatArray:
         """Polynomial powers; the coefficient names are ``b<power>``."""
         return np.array([int(name[1:]) for name in self.names], dtype=np.float64)
+
+    def stable_polynomial_basis(self) -> PolynomialBasis | None:
+        """The centred polynomial basis when the covariance is still the fit's own.
+
+        ``None`` for nonlinear fits, through-origin polynomials (whose model is not
+        shift-invariant) and views whose ``cov`` was replaced after construction.
+        """
+        if self.poly_basis is None or self.cov is None or self.result.covariance is None:
+            return None
+        recorded = np.asarray(self.result.covariance, dtype=np.float64)
+        if self.cov.shape != recorded.shape or not np.array_equal(self.cov, recorded):
+            return None
+        return self.poly_basis
 
     def jacobian_at(self, x: FloatArray) -> FloatArray:
         """Unweighted ``d f / d theta`` at ``x``, shape ``(len(x), k)``."""
@@ -75,12 +101,30 @@ class FitView:
         """Fitted curve ``f(x; theta)``."""
         points = np.asarray(x, dtype=np.float64)
         if self.model is None:
+            if self.poly_basis is not None:
+                return self.poly_basis.predict(points)
             powers = self._powers.astype(int)
             coefficients = np.zeros(int(powers.max()) + 1)
             coefficients[powers] = self.theta
             return np.asarray(np.polynomial.polynomial.polyval(points, coefficients))
         return self.model.evaluate(
             points, **dict(zip(self.names, self.theta.tolist(), strict=True))
+        )
+
+    def mean_variance(self, x: FloatArray) -> FloatArray:
+        """Per-point variance ``g' C g`` of the mean response at ``x``.
+
+        Polynomials are evaluated in their centred, scaled basis when the covariance is
+        the fit's own, so the variance stays accurate when x carries an offset.
+        """
+        points = np.asarray(x, dtype=np.float64)
+        basis = self.stable_polynomial_basis()
+        if basis is not None and self.s2 is not None:
+            return basis.variance_per_unit_s2(points) * self.s2
+        cov = self.require_covariance()
+        jac = self.jacobian_at(points)
+        return np.asarray(
+            np.maximum(np.einsum("ij,jk,ik->i", jac, cov, jac), 0.0), dtype=np.float64
         )
 
     @property
@@ -109,6 +153,63 @@ class FitView:
                 "parameter uncertainty is not defined",
             )
         return self.cov
+
+
+def is_exact_fit(view: FitView) -> bool:
+    """Whether the residuals are zero to machine precision relative to the data scale.
+
+    The scale is ``max(ptp(y), OFFSET_FLOOR_RATIO * max|y|)`` over the active points; a
+    residual maximum at or below ``EXACT_FIT_RATIO`` of it is rounding noise, not scatter.
+    """
+    data_scale = max(float(np.ptp(view.y)), OFFSET_FLOOR_RATIO * float(np.max(np.abs(view.y))))
+    residual_scale = float(np.max(np.abs(view.residuals)))
+    return residual_scale <= EXACT_FIT_RATIO * data_scale
+
+
+def _stable_polynomial_basis(
+    model_id: str,
+    names: tuple[str, ...],
+    x: FloatArray,
+    y: FloatArray,
+    w: FloatArray,
+    theta: FloatArray,
+) -> PolynomialBasis | None:
+    """Recompute the stable u basis for a regular polynomial, or return ``None``."""
+    match = _POLYNOMIAL_ID.fullmatch(model_id)
+    if match is None or match.group(2) is not None or not names:
+        return None
+    if not all(name.startswith("b") and name[1:].isdigit() for name in names):
+        return None
+    powers = tuple(int(name[1:]) for name in names)
+    if powers != tuple(range(len(names))):
+        return None
+    root_w = np.sqrt(w)
+    try:
+        with np.errstate(over="ignore", invalid="ignore", divide="ignore"):
+            design = build_scaled_design(x, powers, root_w)
+            theta_u, factor, rank, _ = solve_scaled_design(design, y, root_w)
+            if factor is None or rank != len(powers):
+                return None
+            transform = shift_matrix(design.center, design.scale, powers)
+            raw_theta = transform @ theta_u
+    except ValueError, np.linalg.LinAlgError:
+        return None
+    if not (
+        np.all(np.isfinite(theta_u))
+        and np.all(np.isfinite(factor))
+        and np.all(np.isfinite(raw_theta))
+    ):
+        return None
+    if not np.allclose(raw_theta, theta, rtol=1e-9, atol=1e-12):
+        return None
+    return PolynomialBasis(
+        center=design.center,
+        scale=design.scale,
+        powers=powers,
+        theta=_frozen(theta_u),
+        factor=_frozen(factor),
+        col_scale=_frozen(design.col_scale),
+    )
 
 
 def build_view(data: XY, result: FitResult, model: ModelSpec | str | None = None) -> FitView:
@@ -164,17 +265,25 @@ def build_view(data: XY, result: FitResult, model: ModelSpec | str | None = None
             )
 
     df = result.stats.df
+    theta = _frozen([p.value for p in result.parameters])
+    x_active = data.x[active]
+    y_active = data.y[active]
+    w_active = w_all[active]
+    poly_basis = _stable_polynomial_basis(
+        result.model_id, names, x_active, y_active, w_active, theta
+    )
     return FitView(
         model=spec,
         result=result,
-        x=_frozen(data.x[active]),
-        y=_frozen(data.y[active]),
-        w=_frozen(w_all[active]),
+        x=_frozen(x_active),
+        y=_frozen(y_active),
+        w=_frozen(w_active),
         fitted=_frozen(np.asarray(result.fitted)[active]),
         residuals=_frozen(np.asarray(result.residuals)[active]),
         names=names,
-        theta=_frozen([p.value for p in result.parameters]),
+        theta=theta,
         cov=None if result.covariance is None else _frozen(result.covariance),
         df=df,
         s2=result.stats.sse / df if df > 0 else None,
+        poly_basis=poly_basis,
     )

@@ -1552,7 +1552,8 @@ def _print_stats_report(result: ToolResult, top: int | None = None) -> None:
     the interpretation still describe the whole result.
     """
     print(result.title)
-    print(f"Tool: {result.tool}, level: {_g(result.level)}")
+    level = "" if result.level is None else f", level: {_g(result.level)}"
+    print(f"Tool: {result.tool}{level}")
     print()
     if result.estimates:
         print("Estimates:")

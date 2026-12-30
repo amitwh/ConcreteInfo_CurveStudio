@@ -27,8 +27,9 @@ from curvestudio.models import ModelExample, ModelSpec, Parameter, rules_guess
 
 FloatArray = NDArray[np.float64]
 
-# References are cited only where the work treats the model; no page or chapter is given
-# because none was verified.
+# A model's own source is cited where one is known; a nonlinear least-squares fitting
+# reference (marked as such) is cited for fitting background, not as the origin of the
+# curve.
 _GAUSS = (
     "Gauss C.F. (1809) Theoria motus corporum coelestium in sectionibus conicis solem ambientium"
 )
@@ -50,9 +51,9 @@ _THOMPSON = (
     "synchrotron X-ray data from Al2O3, Journal of Applied Crystallography 20:79-83"
 )
 _KALAMBET = (
-    "Kalambet Y., Kozmin Y., Mikhailova K., Naulaeva I., Kalambet Y. (2011) Reconstruction "
+    "Kalambet Y., Kozmin Y., Mikhailova K., Nagaev I., Tikhonov P. (2011) Reconstruction "
     "of chromatographic peaks using the exponentially modified Gaussian function, Journal "
-    "of Chemometrics"
+    "of Chemometrics 25(7):352-356"
 )
 _AZZALINI = (
     "Azzalini S. (1985) A class of distributions which includes the normal ones, "
@@ -62,10 +63,8 @@ _PEARSON = (
     "Pearson K. (1895) Contributions to the Mathematical Theory of Evolution II. Skew "
     "Variation, Philosophical Transactions of the Royal Society of London A 186:343-414"
 )
-_BARD = "Bard Y. (1974) Nonlinear Parameter Estimation, Academic Press, New York"
-_NUMERICAL_RECIPES = (
-    "Press W.H., Teukolsky S.A., Vetterling W.T., Flannery B.P. (2007) Numerical Recipes: "
-    "The Art of Scientific Computing, 3rd ed., Cambridge University Press "
+_BARD = (
+    "Bard Y. (1974) Nonlinear Parameter Estimation, Academic Press, New York "
     "(nonlinear least squares)"
 )
 
@@ -525,7 +524,8 @@ _P_POWER_PEAK = (
     Parameter(
         "w",
         "Width scale of the peak: at the distance w from the centre the height has fallen "
-        "to a*2**(-b) (halved when b = 1)",
+        "to a*2**(-b/2); the half width at half maximum is w*sqrt(2**(2/b)-1), which equals "
+        "w for the Lorentzian b = 2",
         lower=0.0,
     ),
     Parameter("b", "Exponent of the tail: the peak falls off like a power law", lower=0.0),
@@ -643,10 +643,10 @@ def _split_gaussian_columns(xs: FloatArray, values: Mapping[str, float]) -> list
 
 
 def _power_peak_columns(xs: FloatArray, values: Mapping[str, float]) -> list[FloatArray]:
-    """Column of the power-law peak."""
+    """Column of the smooth power-law peak."""
     mu, w, b = (np.float64(values[name]) for name in ("mu", "w", "b"))
     with np.errstate(all="ignore"):
-        return [(1.0 + np.abs((xs - mu) / w)) ** (-b)]
+        return [(1.0 + ((xs - mu) / w) ** 2) ** (-b / 2.0)]
 
 
 def _two_gaussian_columns(xs: FloatArray, values: Mapping[str, float]) -> list[FloatArray]:
@@ -880,7 +880,7 @@ MODELS: tuple[ModelSpec, ...] = (
         assumptions=(
             "The peak is a Gaussian of standard deviation sigma convolved with an exponential "
             "of mean tau, so it has a longer right-hand tail than a Gaussian. For sigma/tau "
-            "above about 38 the closed form is no longer finite around the peak; fit a "
+            "above about 30 the closed form is no longer finite in the left flank; fit a "
             "Gaussian peak when the exponential tail is that much narrower than the Gaussian."
         ),
     ),
@@ -932,7 +932,7 @@ MODELS: tuple[ModelSpec, ...] = (
             columns=_split_gaussian_columns,
         ),
         domain_check=_domain_check(),
-        references=(_BARD, _NUMERICAL_RECIPES),
+        references=(_BARD,),
         assumptions=(
             "The peak has one standard deviation below mu and another above it; the two "
             "halves join with the same height and the same slope at mu."
@@ -944,7 +944,7 @@ MODELS: tuple[ModelSpec, ...] = (
         category="peak",
         description="A peak whose height falls off as a power of the distance from its centre.",
         example=ModelExample({"a": 3.0, "mu": 0.5, "w": 1.2, "b": 2.5}, x_range=(-4.0, 5.0)),
-        expression="a*(1+abs((x-mu)/w))**(-b)",
+        expression="a*(1+((x-mu)/w)**2)**(-b/2)",
         parameters=_P_POWER_PEAK,
         initial_guess=_profile_guess(
             parameters=_P_POWER_PEAK,
@@ -962,17 +962,20 @@ MODELS: tuple[ModelSpec, ...] = (
             columns=_power_peak_columns,
         ),
         domain_check=_domain_check(),
-        references=(_BARD, _NUMERICAL_RECIPES),
+        references=(_BARD,),
         assumptions=(
-            "The peak is symmetric about mu and its height falls off like the power b; b = 2 "
-            "gives a Lorentzian shape."
+            "The peak is smooth and symmetric about mu; its height falls off like a power of "
+            "the distance from the centre and b = 2 gives a Lorentzian shape of half width w."
         ),
     ),
     ModelSpec(
         id="peak_two_gaussian",
         name="Two Gaussian peaks",
         category="peak",
-        description="Two Gaussian peaks on a common baseline, the second one to the right.",
+        description=(
+            "Two Gaussian peaks on a zero baseline (no baseline parameter; subtract the "
+            "baseline first), the second one to the right."
+        ),
         example=ModelExample(
             {"a1": 3.0, "mu1": 0.0, "s1": 0.55, "a2": 2.0, "d": 5.0, "s2": 0.8},
             x_range=(-2.0, 8.0),
@@ -1000,15 +1003,19 @@ MODELS: tuple[ModelSpec, ...] = (
         domain_check=_domain_check(),
         references=(_GAUSS, _BARD),
         assumptions=(
-            "The two peaks are on the same baseline and the second one is the later of the "
-            "two (d >= 0), so the fit cannot swap them; the data must show both peaks."
+            "The two peaks are on a zero baseline (there is no baseline parameter), and the "
+            "second one is the later of the two (d >= 0), so the fit cannot swap them; the "
+            "data must show both peaks."
         ),
     ),
     ModelSpec(
         id="peak_three_gaussian",
         name="Three Gaussian peaks",
         category="peak",
-        description="Three Gaussian peaks on a common baseline, in order of position.",
+        description=(
+            "Three Gaussian peaks on a zero baseline (no baseline parameter; subtract the "
+            "baseline first), in order of position."
+        ),
         example=ModelExample(
             {
                 "a1": 3.0,
@@ -1056,18 +1063,18 @@ MODELS: tuple[ModelSpec, ...] = (
         domain_check=_domain_check(),
         references=(_GAUSS, _BARD),
         assumptions=(
-            "The three peaks are on the same baseline and ordered by position (d2, d3 >= 0), "
-            "so the fit cannot permute them; the data must show all three peaks."
+            "The three peaks are on a zero baseline (there is no baseline parameter) and "
+            "ordered by position (d2, d3 >= 0), so the fit cannot permute them; the data must "
+            "show all three peaks."
         ),
     ),
 )
 
 EQUIVALENT_PAIRS: tuple[tuple[str, str], ...] = (
-    # A Gaussian peak on a baseline and a Weibull growth curve of shape c = 2 describe the
-    # same curve: d+(a-d)*(1-exp(-(x/b)**2)) is a Gaussian of centre 0 and width b/sqrt(2)
-    # standing on the baseline a (the Weibull example uses c = 2).
-    ("peak_gaussian_offset", "weibull_growth"),
     # The quadratic inverse polynomial 1/(a0+a1*x+a2*x**2) is a Lorentzian of any centre:
     # the peak and the (centred) Cauchy density are the same curve in other parameters.
     ("peak_lorentzian", "invpoly_2"),
+    # a*(1+((x-mu)/w)**2)**(-b/2) is the Pearson VII profile with g = w and nu = b/2: the
+    # smooth power-law peak is the same curve family in the two standard parametrisations.
+    ("peak_power_tail", "peak_pearson_vii"),
 )

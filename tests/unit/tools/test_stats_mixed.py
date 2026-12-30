@@ -7,7 +7,7 @@ generalized least squares form computed from the reference's own variance compon
 tool reports the conditional covariance at the optimum, whereas statsmodels' ``bse`` inverts
 the Hessian over the fixed effects and the variance parameters together, so the two are
 different estimators and only the model's own form is comparable. The denominator degrees of
-freedom follow the stated Satterthwaite-type rule for a random-intercept model.
+freedom follow Satterthwaite's approximation for a random-intercept model.
 
 The published example is the Sitka growth data's random-intercept REML fit printed in the
 statsmodels documentation page "Linear Mixed Effects Models"
@@ -581,17 +581,23 @@ def test_the_standard_errors_are_the_models_own_gls_ones(sizes: Sequence[int], s
     assert fixed["x"]["se"] == pytest.approx(expected[1], rel=STAT_RTOL)
 
 
-def test_the_denominator_degrees_of_freedom_follow_the_stated_rule() -> None:
-    result, _frame, _reference_fit = _fitted([6] * 8, 11)
+def test_the_denominator_degrees_of_freedom_follow_satterthwaites_approximation() -> None:
+    result, frame, _reference_fit = _fitted([6] * 8, 11)
     fixed = _keyed(result, "Fixed effects")
-    n = sum([6] * 8)
-    groups = 8
+    labels = list(frame["g"])
+    expected = _dense_satterthwaite_df(
+        frame["y"].to_numpy(),
+        frame["x"].to_numpy(),
+        labels,
+        float(_estimate(result, "Residual variance (sigma squared)")),
+        float(_estimate(result, "Between-group variance (tau squared)")),
+    )
 
-    assert fixed["(Intercept)"]["df"] == float(groups - 1)
-    assert fixed["x"]["df"] == float(n - 3)
+    assert float(fixed["(Intercept)"]["df"]) == pytest.approx(expected[0], rel=0.01)
+    assert float(fixed["x"]["df"]) == pytest.approx(expected[1], rel=0.01)
     tests = {test.name: test for test in result.tests}
-    assert "number of groups minus one" in tests["t test of (Intercept)"].method
-    assert "rows minus fixed parameters minus one" in tests["t test of x"].method
+    assert "Satterthwaite's approximation" in tests["t test of (Intercept)"].method
+    assert "Satterthwaite's approximation" in tests["t test of x"].method
     for term in ("(Intercept)", "x"):
         test = tests[f"t test of {term}"]
         assert test.statistic == pytest.approx(
@@ -1046,3 +1052,199 @@ def test_the_request_refuses_bad_options() -> None:
     assert wrong_names.value.code == "INVALID_OPTION"
     with pytest.raises(ValidationError):
         MixedRequest(**base, extra="field")  # type: ignore[arg-type]
+
+
+# ----------------------------------------------------------------- S5 audit regressions (mixed)
+
+
+def _clustered_no_effect(
+    groups: int,
+    size: int,
+    seed: int,
+    *,
+    between_sd: float,
+    within_sd: float,
+    icc: float = 0.3,
+) -> tuple[np.ndarray, np.ndarray, list[str]]:
+    """An outcome with a random intercept and a predictor carrying no fixed effect."""
+    rng = np.random.default_rng(seed)
+    codes = np.repeat(np.arange(groups), size)
+    predictor = between_sd * rng.normal(size=groups)[codes] + within_sd * rng.normal(
+        size=groups * size
+    )
+    shift = rng.normal(scale=np.sqrt(icc / (1.0 - icc)), size=groups)[codes]
+    outcome = 1.0 + shift + rng.normal(size=groups * size)
+    labels = [f"g{code}" for code in codes]
+    return outcome, predictor, labels
+
+
+def _dense_satterthwaite_df(
+    outcome: np.ndarray,
+    predictor: np.ndarray,
+    labels: Sequence[str],
+    sigma2: float,
+    tau2: float,
+) -> np.ndarray:
+    """Satterthwaite's denominator df from the dense REML information matrix."""
+    n = outcome.size
+    order = list(dict.fromkeys(labels))
+    codes = np.array([order.index(label) for label in labels], dtype=np.intp)
+    groups = len(order)
+    design = np.column_stack((np.ones(n), predictor))
+    z = np.zeros((n, groups))
+    z[np.arange(n), codes] = 1.0
+    zz = z @ z.T
+    v = sigma2 * np.eye(n) + tau2 * zz
+    v_inv = np.linalg.inv(v)
+    information_x = design.T @ v_inv @ design
+    p = v_inv - v_inv @ design @ np.linalg.solve(information_x, design.T @ v_inv)
+    blocks = [np.eye(n), zz]
+    information = np.array(
+        [[0.5 * float(np.trace(p @ blocks[a] @ p @ blocks[b])) for b in range(2)] for a in range(2)]
+    )
+    covariance_theta = np.linalg.inv(information)
+
+    def fixed_variance(ss: float, tt: float) -> np.ndarray:
+        lam = tt / ss
+        sizes = np.bincount(codes, minlength=groups).astype(float)
+        sums = np.zeros((groups, design.shape[1]))
+        np.add.at(sums, codes, design)
+        shrink = lam / (1.0 + lam * sizes)
+        info_x = design.T @ (design - shrink[codes, None] * sums[codes])
+        return np.diag(ss * np.linalg.inv(info_x))
+
+    h_s, h_t = 1e-4 * sigma2, 1e-4 * max(tau2, 1e-12)
+    v_values = fixed_variance(sigma2, tau2)
+    dfs = []
+    for column in range(design.shape[1]):
+        gradient = np.array(
+            [
+                (
+                    fixed_variance(sigma2 + h_s, tau2)[column]
+                    - fixed_variance(sigma2 - h_s, tau2)[column]
+                )
+                / (2.0 * h_s),
+                (
+                    fixed_variance(sigma2, tau2 + h_t)[column]
+                    - fixed_variance(sigma2, max(tau2 - h_t, 1e-300))[column]
+                )
+                / (h_t + min(h_t, tau2)),
+            ]
+        )
+        dfs.append(2.0 * v_values[column] ** 2 / float(gradient @ covariance_theta @ gradient))
+    return np.array(dfs)
+
+
+def test_satterthwaite_df_is_validated_against_the_dense_information_matrix() -> None:
+    outcome, predictor, labels = _clustered_no_effect(3, 20, 301, between_sd=3.0, within_sd=1.0)
+    result = _run(
+        outcome=_column("y", outcome),
+        predictors=(_column("x", predictor),),
+        group=_group("g", labels),
+    )
+    fixed = _keyed(result, "Fixed effects")
+    expected = _dense_satterthwaite_df(
+        outcome,
+        predictor,
+        labels,
+        float(_estimate(result, "Residual variance (sigma squared)")),
+        float(_estimate(result, "Between-group variance (tau squared)")),
+    )
+
+    assert float(fixed["(Intercept)"]["df"]) == pytest.approx(expected[0], rel=0.25)
+    assert float(fixed["x"]["df"]) == pytest.approx(expected[1], rel=0.25)
+    assert float(fixed["x"]["df"]) < 0.8 * (outcome.size - 3)
+    tests = {test.name: test for test in result.tests}
+    assert "Satterthwaite" in tests["t test of x"].method
+
+
+def test_mostly_between_predictors_with_few_clusters_get_far_fewer_degrees_of_freedom() -> None:
+    for groups, size, seed, ceiling in (
+        (3, 50, 401, 100),
+        (4, 25, 402, 80),
+        (5, 40, 403, 160),
+    ):
+        outcome, predictor, labels = _clustered_no_effect(
+            groups, size, seed, between_sd=3.0, within_sd=1.0
+        )
+        result = _run(
+            outcome=_column("y", outcome),
+            predictors=(_column("x", predictor),),
+            group=_group("g", labels),
+        )
+        fixed = _keyed(result, "Fixed effects")
+        assert 0.0 < float(fixed["x"]["df"]) < ceiling
+        assert float(fixed["x"]["df"]) < 0.8 * (outcome.size - 3)
+
+
+def test_pure_between_half_between_and_pure_within_degrees_of_freedom() -> None:
+    pure_within_outcome, pure_within_x, labels = _clustered_no_effect(
+        6, 20, 501, between_sd=0.0, within_sd=1.0
+    )
+    pure_within = _run(
+        outcome=_column("y", pure_within_outcome),
+        predictors=(_column("x", pure_within_x),),
+        group=_group("g", labels),
+    )
+    within_fixed = _keyed(pure_within, "Fixed effects")
+    assert float(within_fixed["x"]["df"]) > 0.8 * (pure_within_outcome.size - 3)
+    assert float(within_fixed["x"]["df"]) <= pure_within_outcome.size - 3
+
+    half_outcome, half_x, half_labels = _clustered_no_effect(
+        6, 20, 502, between_sd=1.0, within_sd=1.0
+    )
+    half = _run(
+        outcome=_column("y", half_outcome),
+        predictors=(_column("x", half_x),),
+        group=_group("g", half_labels),
+    )
+    half_fixed = _keyed(half, "Fixed effects")
+    assert float(half_fixed["x"]["df"]) > 0.7 * (half_outcome.size - 3)
+
+    between_outcome, between_x, between_labels = _clustered_no_effect(
+        6, 20, 503, between_sd=1.0, within_sd=0.0
+    )
+    between = _run(
+        outcome=_column("y", between_outcome),
+        predictors=(_column("x", between_x),),
+        group=_group("g", between_labels),
+    )
+    between_fixed = _keyed(between, "Fixed effects")
+    between_df = float(between_fixed["x"]["df"])
+    assert between_df == pytest.approx(4.0, abs=0.5)
+    assert between_df < 5.0
+
+
+def test_satterthwaite_df_controls_the_type_one_error_with_three_clusters() -> None:
+    rejections = 0
+    used = 0
+    repetitions = 100
+    for repetition in range(repetitions):
+        outcome, predictor, labels = _clustered_no_effect(
+            3, 20, 600 + repetition, between_sd=3.0, within_sd=1.0
+        )
+        result = _run(
+            outcome=_column("y", outcome),
+            predictors=(_column("x", predictor),),
+            group=_group("g", labels),
+        )
+        test = next(test for test in result.tests if test.name == "t test of x")
+        assert test.p_value is not None
+        used += 1
+        rejections += int(test.p_value < 0.05)
+    assert used == repetitions
+    assert rejections <= 9
+
+
+def test_independent_predictors_with_a_huge_scale_ratio_are_not_called_collinear() -> None:
+    outcome, predictor, labels = _fixture([4, 4, 4], 34)
+    tiny = 1e-12 * np.random.default_rng(35).normal(size=predictor.size)
+
+    result = _run(
+        outcome=_column("y", outcome),
+        predictors=(_column("x", predictor), _column("tiny", tiny)),
+        group=_group("g", labels),
+    )
+    fixed = _keyed(result, "Fixed effects")
+    assert "tiny" in fixed
+    assert np.isfinite(float(fixed["tiny"]["estimate"]))

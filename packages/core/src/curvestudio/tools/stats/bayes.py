@@ -28,8 +28,9 @@ from collections.abc import Callable
 from typing import Literal, NamedTuple
 
 import numpy as np
+from numpy.polynomial.legendre import leggauss
 from pydantic import BaseModel, ConfigDict, Field
-from scipy import integrate
+from scipy import integrate, optimize
 from scipy import stats as scipy_stats
 
 from curvestudio.data import Column, GroupColumn
@@ -86,8 +87,30 @@ GRID_POINTS = 4_001
 PLOT_POINTS = 200
 """The most points the posterior density plot carries."""
 
-BF_BANDS = (3.0, 10.0, 30.0)
-"""The conventional evidence bands of a Bayes factor, named as conventions only."""
+BF_BANDS = (3.0, 10.0, 30.0, 100.0)
+"""The conventional evidence bands of a Bayes factor (Lee & Wagenmakers, 2013)."""
+
+BF_OVERFLOW_BOUND = 1e308
+"""The finite lower bound a Bayes factor above the double range is reported as."""
+
+_LOG_TWO_PI = math.log(2.0 * math.pi)
+_LOG_G_LIMIT = 80.0
+"""The widest log g the Bayes factor's integral over the mixing variable samples."""
+
+_LOG_G_SAMPLES = 321
+"""The points the log g range is sampled at to bracket the integrand's peak."""
+
+_NCT_NODES = 96
+"""The Gauss-Legendre nodes the non-central t density is integrated with."""
+
+_NCT_Z_LOWER = -15.0
+"""The left limit of the scaled error around the density's peak integrand."""
+
+_NCT_Z_UPPER = 20.0
+"""The right limit of the scaled error around the density's peak integrand."""
+
+_NCT_X, _NCT_W = leggauss(_NCT_NODES)
+"""The Gauss-Legendre nodes and weights on [-1, 1]."""
 
 _SCALE_LABEL = "Prior scale"
 _ROPE_LABEL = "Null region"
@@ -208,14 +231,23 @@ def run_bayes(request: BaseModel) -> ToolResult:
     """Run the Bayesian test on its own request.
 
     Raises:
-        ToolError: ``INVALID_OPTION`` when the request is not a :class:`BayesRequest`.
+        ToolError: ``INVALID_OPTION`` when the request is not a :class:`BayesRequest`;
+            ``NUMERICAL_ERROR`` when a numerical evaluation inside the tool fails.
     """
     if not isinstance(request, BayesRequest):
         raise ToolError(
             "INVALID_OPTION",
             f"bayes takes a BayesRequest, not a request of {type(request).__name__}",
         )
-    return _analyse(request)
+    try:
+        return _analyse(request)
+    except ToolError:
+        raise
+    except (ArithmeticError, ValueError) as exc:
+        raise ToolError(
+            "NUMERICAL_ERROR",
+            f"the Bayesian test could not be evaluated numerically ({type(exc).__name__}: {exc})",
+        ) from exc
 
 
 def _analyse(request: BayesRequest) -> ToolResult:
@@ -446,35 +478,89 @@ def _require_variation(sd: float, label: str) -> None:
         )
 
 
-def _prior_density(g: float) -> float:
-    """The JZS prior density of the mixing variable ``g``: inverse chi-square on one df."""
-    return float((2.0 * math.pi) ** -0.5 * g**-1.5 * math.exp(-1.0 / (2.0 * g)))
+def _log_prior_density(g: float) -> float:
+    """The log JZS prior density of the mixing variable ``g``: inverse chi-square on one df."""
+    return -0.5 * _LOG_TWO_PI - 1.5 * math.log(g) - 0.5 / g
 
 
-def _likelihood_ratio(g: float, t: float, n_eff: float, df: float, scale: float) -> float:
-    """The integrand of the JZS Bayes factor: the ratio at ``g``, times the prior density."""
+def _log_likelihood_ratio(g: float, t: float, n_eff: float, df: float, scale: float) -> float:
+    """The log of the JZS Bayes factor integrand relative to the null density at ``g``.
+
+    Dividing the likelihood ratio by the null kernel inside the log keeps both large factors
+    finite when the evidence is overwhelming, where the null density itself underflows to
+    zero in double precision.
+    """
     variance = 1.0 + n_eff * scale * scale * g
-    return float(
-        variance**-0.5 * (1.0 + t * t / (variance * df)) ** (-(df + 1.0) / 2.0) * _prior_density(g)
+    t_squared = t * t
+    exponent = 0.5 * (df + 1.0)
+    return (
+        -0.5 * math.log(variance)
+        + exponent * (math.log1p(t_squared / df) - math.log1p(t_squared / (variance * df)))
+        + _log_prior_density(g)
     )
 
 
-def _integrate_g(integrand: Callable[[float], float]) -> tuple[float, str | None]:
-    """Integrate ``integrand`` over g in (0, infinity), split at 1, at the stated tolerance.
+def _log_integrate_over_g(log_integrand: Callable[[float], float]) -> tuple[float, str | None]:
+    """The log of ``integrand`` over g in (0, infinity), integrated in log g space.
 
-    Returns the value and a note when a part did not converge (``None`` when it did). The
-    split keeps the peak at g = 1/3 and the long tail on separate intervals, which is what
-    makes the tolerance of :data:`INTEGRATION_TOLERANCE` reachable.
+    ``log_integrand`` is the log of the integrand in g. Substituting ``g = exp(x)`` adds
+    ``x`` to the log and makes the long right tail exponential; the peak is bracketed and
+    refined, and the integrand is shifted by the peak before quadrature so no value can
+    overflow or underflow on the way to the integral. Returns the log of the integral and a
+    note when a part did not converge (``None`` when it did).
+
+    Raises:
+        ValueError: the integrand is zero over the whole range or the integral did not
+            converge to a positive finite value.
     """
+
+    def log_in_x(x: float) -> float:
+        if x > _LOG_G_LIMIT or x < -_LOG_G_LIMIT:
+            return -math.inf
+        try:
+            g = math.exp(x)
+        except OverflowError:
+            return -math.inf
+        value = log_integrand(g)
+        return value + x if math.isfinite(value) else -math.inf
+
+    xs = np.linspace(-_LOG_G_LIMIT, _LOG_G_LIMIT, _LOG_G_SAMPLES)
+    values = np.array([log_in_x(float(x)) for x in xs])
+    finite = np.isfinite(values)
+    if not finite.any():
+        raise ValueError("the Bayes factor integrand is zero over the whole range")
+    best = int(np.argmax(np.where(finite, values, -np.inf)))
+    peak_x = float(xs[best])
+    shift = float(values[best])
+    low = float(xs[max(best - 1, 0)])
+    high = float(xs[min(best + 1, xs.size - 1)])
+    if high > low:
+        found = optimize.minimize_scalar(
+            lambda x: -log_in_x(float(x)),
+            bounds=(low, high),
+            method="bounded",
+            options={"xatol": 1e-8},
+        )
+        if found.success and math.isfinite(float(found.fun)):
+            peak_x = float(found.x)
+            shift = -float(found.fun)
+
+    def shifted(x: float) -> float:
+        value = log_in_x(x)
+        if not math.isfinite(value):
+            return 0.0
+        offset = value - shift
+        return math.exp(offset) if offset > -745.0 else 0.0
+
     total = 0.0
     notes: list[str] = []
-    for low, high in ((0.0, 1.0), (1.0, np.inf)):
+    for left, right in ((-np.inf, peak_x), (peak_x, np.inf)):
         with warnings.catch_warnings(record=True) as caught:
             warnings.simplefilter("always")
             part, error, info = integrate.quad(
-                integrand,
-                low,
-                high,
+                shifted,
+                left,
+                right,
                 epsabs=INTEGRATION_TOLERANCE,
                 epsrel=INTEGRATION_TOLERANCE,
                 limit=INTEGRATION_LIMIT,
@@ -484,11 +570,13 @@ def _integrate_g(integrand: Callable[[float], float]) -> tuple[float, str | None
         message = info.get("message")
         if caught or message is not None:
             notes.append(
-                f"the integration over g from {low:g} to {high:g} did not reach the "
+                "the integration over g did not reach the "
                 f"{INTEGRATION_TOLERANCE:g} tolerance (estimated error {error:.3g}); the "
                 "Bayes factor is the value at the last subdivision"
             )
-    return total, "; ".join(notes) if notes else None
+    if not total > 0.0 or not math.isfinite(total):
+        raise ValueError("the Bayes factor integral did not converge to a positive finite value")
+    return shift + math.log(total), "; ".join(notes) if notes else None
 
 
 def jzs_bayes_factor(t: float, n_eff: float, df: float, scale: float = PRIOR_SCALE) -> float:
@@ -498,7 +586,8 @@ def jzs_bayes_factor(t: float, n_eff: float, df: float, scale: float = PRIOR_SCA
     mixing variable of the t likelihood ratio under a normal prior on the standardised
     effect, divided by the null model's central-t kernel. ``n_eff`` is the sample size for a
     one-sample or paired design and ``n1 n2 / (n1 + n2)`` for two independent samples, with
-    ``df`` the design's degrees of freedom. ``scale`` is the Cauchy prior's scale.
+    ``df`` the design's degrees of freedom. ``scale`` is the Cauchy prior's scale. A factor
+    beyond the double range is returned as the finite lower bound :data:`BF_OVERFLOW_BOUND`.
 
     Raises:
         ValueError: ``df`` below 1, so the t distribution the factor is built on has no
@@ -511,17 +600,28 @@ def jzs_bayes_factor(t: float, n_eff: float, df: float, scale: float = PRIOR_SCA
 def _bayes_factor_with_note(
     t: float, n_eff: float, df: float, scale: float
 ) -> tuple[float, str | None]:
-    """The JZS Bayes factor and the integration's convergence note.
+    """The JZS Bayes factor and a note when it overflows or the integral did not converge.
 
     Raises:
         ValueError: ``df`` below 1, so the t distribution the factor is built on has no
-            degrees of freedom.
+            degrees of freedom; or the factor is outside the representable double range.
     """
     if df < 1.0:
         raise ValueError(f"the JZS Bayes factor needs at least one degree of freedom, not {df}")
-    numerator, note = _integrate_g(lambda g: _likelihood_ratio(g, t, n_eff, df, scale))
-    null = (1.0 + t * t / df) ** (-(df + 1.0) / 2.0)
-    return numerator / null, note
+    log_bf, note = _log_integrate_over_g(lambda g: _log_likelihood_ratio(g, t, n_eff, df, scale))
+    if not math.isfinite(log_bf):
+        raise ValueError("the Bayes factor could not be evaluated as a finite value")
+    notes = [note] if note is not None else []
+    if log_bf > math.log(BF_OVERFLOW_BOUND):
+        notes.append(
+            "the Bayes factor (BF10) exceeds the double-precision range (log BF10 is about "
+            f"{log_bf:.4g}); it is reported as the finite lower bound {BF_OVERFLOW_BOUND:g}"
+        )
+        return BF_OVERFLOW_BOUND, "; ".join(notes)
+    value = math.exp(log_bf)
+    if not (math.isfinite(value) and value > 0.0):
+        raise ValueError("the Bayes factor is outside the representable double range")
+    return value, "; ".join(notes) if notes else None
 
 
 def _normalised(grid: FloatArray, density: FloatArray) -> tuple[FloatArray, float]:
@@ -547,7 +647,8 @@ def _posterior(
     """The summaries of a posterior given on a grid, normalised on that grid.
 
     The credible interval is equal-tailed: the grid's CDF is interpolated at the two tails
-    the level leaves. The probability is the grid's share inside ``rope``.
+    the level leaves. The probability is the grid's share inside ``rope``, read from the
+    same CDF at the region's bounds so a bound falling on a grid point is not miscounted.
     """
     normalised, _mass = _normalised(grid, density)
     mean = float(np.trapezoid(grid * normalised, grid))
@@ -557,8 +658,7 @@ def _posterior(
     cdf = cdf / cdf[-1]
     alpha = 1.0 - level
     low, high = rope
-    inside = (grid >= low) & (grid <= high)
-    probability = float(np.trapezoid(normalised[inside], grid[inside])) if inside.size else 0.0
+    probability = float(np.interp(high, grid, cdf) - np.interp(low, grid, cdf))
     return _Posterior(
         mean=mean,
         sd=math.sqrt(max(variance, 0.0)),
@@ -568,6 +668,63 @@ def _posterior(
         grid=grid,
         density=normalised,
     )
+
+
+def _log_noncentral_t_density(t: float, df: float, noncentrality: FloatArray) -> FloatArray:
+    """The log non-central t density at ``t`` for each non-centrality, evaluated stably.
+
+    The density is written as the integral over the chi-square denominator's scaled value
+    ``u``::
+
+        f(t; df, mu) = 2 C exp(-mu^2 / 2) integral_0^inf u^df exp(-a u^2 + b u) du
+
+    with ``a = (df + t^2) / 2``, ``b = t mu`` and
+    ``C = df^(df/2) / (2^(df/2) Gamma(df/2) sqrt(2 pi))``. The integrand's peak ``u*``, its
+    curvature and a scaled variable around it are computed per non-centrality, and
+    Gauss-Legendre quadrature over that variable records the result in log space. This stays
+    accurate when SciPy's non-central t density overflows on its gamma functions (large df
+    and large non-centrality).
+
+    Raises:
+        ValueError: ``df`` is not positive, or the evaluation produced a NaN (a numerical
+            failure rather than a true underflow).
+    """
+    if not (math.isfinite(df) and df > 0.0):
+        raise ValueError(f"the non-central t density needs a positive df, not {df}")
+    if not math.isfinite(t):
+        raise ValueError(f"the non-central t density needs a finite t, not {t}")
+    mu = np.asarray(noncentrality, dtype=np.float64)
+    with np.errstate(over="ignore", under="ignore", invalid="ignore", divide="ignore"):
+        a = 0.5 * (df + t * t)
+        b = t * mu
+        root = np.sqrt(b * b + 8.0 * a * df)
+        u_star = np.where(b >= 0.0, (b + root) / (4.0 * a), (2.0 * df) / (root - b))
+        curvature = df / (u_star * u_star) + 2.0 * a
+        sigma = 1.0 / np.sqrt(curvature)
+        z_low = np.maximum(-u_star / sigma, _NCT_Z_LOWER)
+        z_high = np.full_like(u_star, _NCT_Z_UPPER)
+        centre = 0.5 * (z_low + z_high)
+        half = 0.5 * (z_high - z_low)
+        u = u_star[:, None] + sigma[:, None] * (centre[:, None] + half[:, None] * _NCT_X[None, :])
+        u = np.maximum(u, np.finfo(np.float64).tiny)
+        log_integrand = df * np.log(u) - a * (u * u) + b[:, None] * u
+        peak = log_integrand.max(axis=1)
+        weighted = np.sum(
+            _NCT_W[None, :] * np.exp(log_integrand - peak[:, None]),
+            axis=1,
+        )
+        log_integral = peak + np.log(sigma) + np.log(half) + np.log(weighted)
+        log_constant = (
+            math.log(2.0)
+            + 0.5 * df * math.log(df)
+            - 0.5 * df * math.log(2.0)
+            - math.lgamma(0.5 * df)
+            - 0.5 * _LOG_TWO_PI
+        )
+        log_density = log_constant - 0.5 * mu * mu + log_integral
+    if np.isnan(log_density).any() or np.isposinf(log_density).any():
+        raise ValueError("the non-central t density could not be evaluated without a NaN")
+    return np.asarray(log_density, dtype=np.float64)
 
 
 def _effect_posterior(
@@ -584,11 +741,12 @@ def _effect_posterior(
     spread = 1.0 / math.sqrt(n_eff)
     half = max(3.0 * scale, abs(centroid) + 8.0 * spread, 4.0)
     grid = np.linspace(-half, half, GRID_POINTS)
-    density = scipy_stats.nct.pdf(t, df, grid * math.sqrt(n_eff)) * scipy_stats.cauchy.pdf(
-        grid, loc=0.0, scale=scale
-    )
-    # SciPy gives NaN for a non-centrality so far from t that the density has underflowed;
-    # the density there is 0, not undefined, so the grid carries no NaN into the result.
+    log_prior = -math.log(math.pi * scale) - np.log1p((grid / scale) ** 2)
+    log_density = _log_noncentral_t_density(t, df, grid * math.sqrt(n_eff)) + log_prior
+    with np.errstate(over="ignore", under="ignore", invalid="ignore"):
+        density = np.exp(log_density)
+    # Where the density has underflowed the log density is far below the double range; the
+    # density there is 0, not undefined, so the grid carries no NaN into the result.
     density = np.where(np.isfinite(density), density, 0.0)
     return _posterior(grid, np.asarray(density, dtype=np.float64), level, rope)
 
@@ -613,7 +771,7 @@ def _effect_result(
     listed, unlisted = list_excluded(excluded_rows)
     plot = _density_plot("Standardised effect delta", posterior)
     estimate = Estimate(
-        label="Standardised effect delta (posterior mean; credible interval)",
+        label=_delta_label(request.null),
         value=posterior.mean,
         lower=posterior.lower,
         upper=posterior.upper,
@@ -630,7 +788,9 @@ def _effect_result(
         tests=(test,),
         assumptions=(_effect_prior(request.prior_scale),),
         warnings=() if note is None else (note,),
-        interpretation=_effect_words(bf10, posterior, request, low, high),
+        interpretation=_effect_words(
+            bf10, posterior, request, low, high, bound=bf10 >= BF_OVERFLOW_BOUND
+        ),
         methods_fragment=_effect_methods(request, posterior, low, high),
         counts=_row_count(used, len(excluded_rows)),
         excluded=listed,
@@ -734,24 +894,47 @@ def _density_plot(x_label: str, posterior: _Posterior) -> MultiLinePlot:
 
 def _band(magnitude: float) -> str:
     """The conventional name of a Bayes factor's band, naming the bands as conventions."""
-    moderate, strong, very_strong = BF_BANDS
+    moderate, strong, very_strong, extreme = BF_BANDS
     if magnitude < moderate:
         return "anecdotal"
     if magnitude < strong:
         return "moderate"
     if magnitude < very_strong:
         return "strong"
-    return "very strong"
+    if magnitude < extreme:
+        return "very strong"
+    return "extreme"
 
 
-def _evidence_sentence(bf10: float) -> str:
+def _evidence_sentence(bf10: float, *, bound: bool = False) -> str:
     """What the Bayes factor says, with the side and the conventional bands named."""
+    conventional = "3, 10, 30 and 100 bands (conventions, not cut-offs)"
+    if bf10 == 1.0:
+        return (
+            "The Bayes factor (BF10) is 1, which is no evidence for either hypothesis by the "
+            f"conventional {conventional}."
+        )
+    if bound or bf10 >= BF_OVERFLOW_BOUND:
+        return (
+            "The Bayes factor (BF10) exceeds the largest representable value and is reported "
+            f"as a finite lower bound of {num(bf10)}, which is extreme evidence for the "
+            f"alternative by the conventional {conventional}."
+        )
     lower = bf10 < 1.0
     magnitude = 1.0 / bf10 if lower else bf10
     subject = "the null" if lower else "the alternative"
     return (
         f"The Bayes factor (BF10) is {num(bf10)}, which is {_band(magnitude)} evidence for "
-        f"{subject} by the conventional 3, 10 and 30 bands (conventions, not cut-offs)."
+        f"{subject} by the conventional {conventional}."
+    )
+
+
+def _delta_label(null: float) -> str:
+    """The posterior mean's label, naming the hypothesised value when it is not zero."""
+    if null == 0.0:
+        return "Standardised effect delta (posterior mean; credible interval)"
+    return (
+        "Standardised effect delta from the hypothesised value (posterior mean; credible interval)"
     )
 
 
@@ -761,12 +944,14 @@ def _effect_words(
     request: BayesRequest,
     low: float,
     high: float,
+    *,
+    bound: bool = False,
 ) -> str:
     """One to three sentences: the Bayes factor, the posterior and what neither proves."""
     percent = num(request.level * 100)
     first = (
-        f"{_evidence_sentence(bf10)} The posterior mean of the standardised effect is "
-        f"{num(posterior.mean)}, with a {percent} % credible interval from "
+        f"{_evidence_sentence(bf10, bound=bound)} The posterior mean of the standardised "
+        f"effect is {num(posterior.mean)}, with a {percent} % credible interval from "
         f"{num(posterior.lower)} to {num(posterior.upper)}."
     )
     second = (
@@ -783,6 +968,13 @@ def _effect_words(
 
 def _effect_methods(request: BayesRequest, posterior: _Posterior, low: float, high: float) -> str:
     """One fragment a methods paragraph can carry as it stands."""
+    counted_from = ""
+    if request.null != 0.0:
+        counted_from = (
+            f" The standardised effect delta is measured from the hypothesised value "
+            f"{num(request.null)}: it is the effect minus that value, divided by the "
+            "estimated standard deviation."
+        )
     return (
         "The Bayes factor is the JZS Bayes factor for a two-sided t test (Rouder, Speckman, "
         "Sun, Morey, and Iverson, 2009, Psychonomic Bulletin and Review 16(2), 225-237), "
@@ -791,7 +983,7 @@ def _effect_methods(request: BayesRequest, posterior: _Posterior, low: float, hi
         f"adaptive quadrature at a tolerance of {INTEGRATION_TOLERANCE:g}. The posterior, its "
         f"{num(request.level * 100)} % equal-tailed credible interval and the null region's "
         "probability are read from a grid under that same prior, not under a flat prior; the "
-        f"null region is the standardised effect from {num(low)} to {num(high)}."
+        f"null region is the standardised effect from {num(low)} to {num(high)}.{counted_from}"
     )
 
 

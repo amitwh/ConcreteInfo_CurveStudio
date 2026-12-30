@@ -42,6 +42,7 @@ from curvestudio.tools.stats import (
     catalogue,
     run_tool,
 )
+from curvestudio.tools.stats._base import p_text
 from curvestudio.tools.stats.pca import (
     PcaRequest,
     _bartlett,
@@ -439,14 +440,85 @@ def test_fewer_than_ten_rows_are_warned_about() -> None:
     assert any("Only 6 rows" in warning for warning in result.warnings)
 
 
-@pytest.mark.parametrize("level", [0.0, 1.0, -0.1, 1.1])
-def test_a_confidence_level_outside_zero_and_one_is_refused(level: float) -> None:
+def test_the_level_option_is_not_accepted_because_no_interval_is_built() -> None:
     data = _sample(n=12, seed=14, columns=2)
 
-    with pytest.raises(ToolError) as refused:
-        _run(columns=_columns(data), level=level)
+    with pytest.raises(ValidationError):
+        PcaRequest(columns=_columns(data), level=0.9)  # type: ignore[call-arg]
 
-    assert refused.value.code == "INVALID_OPTION"
+
+def test_the_sphericity_threshold_states_the_rule_that_is_applied() -> None:
+    result = _run(columns=_usa_arrests())
+
+    sphericity = result.assumptions[0]
+    assert sphericity.threshold == ("p < 0.05 pass; 0.05 <= p < 0.1 caution; p >= 0.1 fail")
+    assert sphericity.verdict is Verdict.PASS
+
+
+@pytest.mark.parametrize("correlation", [0.9999, -0.24])
+def test_two_columns_report_factorability_as_not_applicable(correlation: float) -> None:
+    rng = np.random.default_rng(22)
+    first = rng.normal(size=60)
+    second = correlation * first + (1.0 - correlation**2) ** 0.5 * rng.normal(size=60)
+
+    result = _run(columns=(_column("a", first), _column("b", second)))
+
+    factorability = result.assumptions[1]
+    assert factorability.verdict is Verdict.NOT_APPLICABLE
+    assert "two columns" in factorability.evidence
+    assert "0.5" in factorability.evidence
+    sphericity = result.assumptions[0]
+    assert "1 degree of freedom," in sphericity.evidence
+
+
+def test_collinear_columns_are_singular_by_rank_not_by_determinant_sign() -> None:
+    rng = np.random.default_rng(3)
+    base = rng.normal(size=(30, 3))
+    data = np.column_stack([base, base.sum(axis=1)])
+
+    result = _run(columns=_columns(data))
+
+    sphericity = result.assumptions[0]
+    assert sphericity.verdict is Verdict.NOT_APPLICABLE
+    assert "singular" in sphericity.evidence.lower()
+    factorability = result.assumptions[1]
+    assert factorability.verdict is Verdict.NOT_APPLICABLE
+    assert "singular" in factorability.evidence.lower()
+    test = result.tests[0]
+    assert test.statistic is None
+    assert test.p_value is None
+    assert test.reason is not None and "singular" in test.reason.lower()
+
+
+def test_nearly_collinear_columns_are_still_analysed() -> None:
+    rng = np.random.default_rng(42)
+    first = rng.normal(size=200)
+    second = 0.99 * first + (1.0 - 0.99**2) ** 0.5 * rng.normal(size=200)
+    third = rng.normal(size=200)
+
+    result = _run(columns=_columns(np.column_stack([first, second, third])))
+
+    sphericity = result.assumptions[0]
+    assert sphericity.verdict is not Verdict.NOT_APPLICABLE
+    assert result.tests[0].statistic is not None
+    assert result.tests[0].p_value is not None
+
+
+def test_bartlett_is_returned_as_a_test_block_in_full_precision() -> None:
+    data = _sample(seed=31)
+    correlation = np.corrcoef(data, rowvar=False)
+    found = _bartlett(correlation, data.shape[0])
+
+    result = _run(columns=_columns(data))
+
+    assert [test.name for test in result.tests] == ["Bartlett's test of sphericity"]
+    test = result.tests[0]
+    assert test.statistic == pytest.approx(found.statistic, rel=1e-12)
+    assert test.df == found.df
+    assert test.p_value == pytest.approx(found.p_value, rel=1e-12)
+    assert test.p_value_text == p_text(found.p_value)
+    assert test.effect is not None and test.effect.label == "Chi-square"
+    assert test.effect.value == test.statistic
 
 
 def test_a_request_of_another_tool_is_refused() -> None:
@@ -476,11 +548,11 @@ def test_the_result_is_the_contract() -> None:
     assert type(result) is ToolResult
     assert result.tool == "pca"
     assert result.title == "Principal component analysis"
-    assert result.level == 0.95
+    assert result.level is None
     assert result.counts == Counts(n_offered=40, n_used=40, n_excluded=0)
     assert result.excluded == ()
     assert result.excluded_unlisted == 0
-    assert result.tests == ()
+    assert [test.name for test in result.tests] == ["Bartlett's test of sphericity"]
     assert [estimate.label for estimate in result.estimates] == [
         "Variance explained by the first component",
         "Variance explained by the first two components",
@@ -555,7 +627,6 @@ def test_every_request_field_is_described_and_the_options_are_labelled() -> None
         "columns",
         "standardise",
         "max_components",
-        "level",
     ]
     assert all(field.description for field in found.fields)
     assert found.fields[0].kind == "columns"
@@ -572,7 +643,7 @@ def test_the_registry_builds_and_runs_the_tool_from_column_names() -> None:
 
     request = build_request(
         "pca",
-        {"columns": ["x1", "x2"], "standardise": True, "max_components": 1, "level": 0.9},
+        {"columns": ["x1", "x2"], "standardise": True, "max_components": 1},
         column=columns.__getitem__,
         group=group,  # type: ignore[arg-type]
     )
@@ -580,6 +651,6 @@ def test_the_registry_builds_and_runs_the_tool_from_column_names() -> None:
 
     assert isinstance(request, PcaRequest)
     assert result.tool == "pca"
-    assert result.level == 0.9
+    assert result.level is None
     assert len(result.tables[0].rows) == 1
     assert "curvestudio.tools.stats.pca" in TOOL_MODULES

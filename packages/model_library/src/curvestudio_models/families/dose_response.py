@@ -626,7 +626,12 @@ _P_4PL = (
 _P_5PL = (
     Parameter("c", "Lower asymptote (the response at infinite dose)"),
     Parameter("d", "Upper asymptote (the response at zero dose)"),
-    Parameter("e", "Dose at the inflection point (ED50/EC50)", lower=0.0),
+    Parameter(
+        "e",
+        "Dose at which the response is c + (d - c)/2**f (equals the EC50 only when f = 1); "
+        "the EC50 is e*(2**(1/f)-1)**(1/b), the inflection point is e*f**(-1/b)",
+        lower=0.0,
+    ),
     Parameter("b", "Hill slope: steepness of the curve on log-dose axes", lower=0.0),
     Parameter("f", "Asymmetry exponent: 1 is symmetric, other values skew the curve", lower=0.0),
 )
@@ -795,7 +800,7 @@ MODELS: tuple[ModelSpec, ...] = (
         category="dose_response",
         description="Log-logistic dose response with low-dose stimulation.",
         example=ModelExample(
-            {"b": 1.5, "c": 1.0, "d": 8.0, "e": 2.0, "f": 0.6}, x_range=(0.05, 20.0)
+            {"b": 1.5, "c": 1.0, "d": 8.0, "e": 2.0, "f": 3.0}, x_range=(0.05, 20.0)
         ),
         expression="c+(d-c+f*x)/(1+(x/e)**b)",
         parameters=_P_BRAIN_COUSENS,
@@ -814,7 +819,7 @@ MODELS: tuple[ModelSpec, ...] = (
         category="dose_response",
         description="Log-logistic dose response with a smooth low-dose stimulation term.",
         example=ModelExample(
-            {"a": 1.5, "b": 1.2, "c": 1.0, "d": 6.0, "e": 2.0, "f": 3.0},
+            {"a": 1.5, "b": 1.2, "c": 1.0, "d": 6.0, "e": 10.0, "f": 3.0},
             x_range=(0.2, 20.0),
         ),
         expression="c+(d-c+f*exp(-1/x**a))/(1+(x/e)**b)",

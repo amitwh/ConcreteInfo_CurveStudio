@@ -60,8 +60,9 @@ class Analysis(BaseModel):
     ``kind="fit"`` holds a complete :class:`FitResult`; ``kind="autofit"`` holds the
     Auto-fit table as opaque JSON (validated to be plain JSON data) until the Auto-fit
     result type lands. ``kind="stat"`` holds a statistics result as plain JSON (the
-    serialized ``ToolResult``) and, in ``config``, the tool's name under ``"tool"`` and
-    the choices that produced it.
+    serialized ``ToolResult``); ``config`` normally carries the tool's name under
+    ``"tool"`` and the choices that produced it, but the tool name is display metadata:
+    an archive missing or malforming it still loads, and the tree falls back.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -111,10 +112,11 @@ class Analysis(BaseModel):
         return self
 
     def _check_stat_result(self) -> None:
-        """A stat result is a tool result's plain JSON, checked by its required fields."""
-        tool = self.config.get("tool")
-        if not isinstance(tool, str) or not tool:
-            raise ValueError('a "stat" analysis needs its tool name in config["tool"]')
+        """A stat result is a tool result's plain JSON, checked by its required fields.
+
+        The config's tool name is display metadata (the project tree names the row by it);
+        an archive whose config lost or malformed it still loads, and the tree falls back.
+        """
         if not isinstance(self.result, dict):
             raise ValueError('a "stat" analysis stores its result as plain JSON')
         missing = [field for field in STAT_RESULT_FIELDS if field not in self.result]

@@ -91,9 +91,8 @@ def check_residual_independence(inp: Inputs) -> AuditCheck:
     evidence = (
         "Exact Durbin-Watson p-values for the fitted model, from its Jacobian at the "
         f"estimates over {inp.n} points ({exact.df} residual degrees of freedom). {ljung_box}"
-        " That p does not change this verdict: on the residuals of a fitted model Ljung-Box "
-        "runs low, since it ignores the parameters that were estimated, so it is reported, "
-        "not followed."
+        " That p does not change this verdict: the exact Durbin-Watson test decides here, "
+        "and Ljung-Box is reported beside it."
     )
     return audit_check(
         INDEPENDENCE,

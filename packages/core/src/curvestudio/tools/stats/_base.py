@@ -145,17 +145,17 @@ class ToolResult(BaseModel):
 
     ``interpretation`` is one to three plain sentences for a person; ``methods_fragment`` is
     one a methods paragraph can carry as it stands. ``level`` is the confidence level the
-    intervals were built at. ``excluded`` lists the rows the tool left out and why: a tool
-    gives it what :func:`list_excluded` returns, at most :data:`MAX_LISTED_EXCLUDED` rows,
-    and ``excluded_unlisted`` counts the rest. No tool subclasses this: a result is built from
-    its blocks and nothing else.
+    intervals were built at, or ``None`` for a tool that builds no interval. ``excluded``
+    lists the rows the tool left out and why: a tool gives it what :func:`list_excluded`
+    returns, at most :data:`MAX_LISTED_EXCLUDED` rows, and ``excluded_unlisted`` counts the
+    rest. No tool subclasses this: a result is built from its blocks and nothing else.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     tool: str
     title: str
-    level: float
+    level: float | None = None
     estimates: tuple[Estimate, ...] = ()
     tests: tuple[HypothesisTest, ...] = ()
     assumptions: tuple[AuditCheck, ...] = ()

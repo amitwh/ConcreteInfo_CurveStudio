@@ -81,7 +81,7 @@ whether a simpler model already explains the data.
 | Model | Catalogue name. `✓` marks an exact fit, `⚠` a degenerate fit (a parameter at a bound, no effect on the curve), `≡` a model redundant with one ranked above it. |
 | R² | Coefficient of determination. Higher is better, but it always rises with more parameters. |
 | adj. R² | R² with the parameter count charged against it — the honest comparison. |
-| RMSE | Residual standard error in y units. |
+| RMSE | Root mean square residual in y units (√(Σ w r² / Σ w); denominator n for unweighted); Residual SE uses n − k. |
 | k | Number of fitted parameters. |
 | AICc / BIC | Information criteria (in the details report). Lower is better; both penalise parameters, AICc more strongly on small samples. |
 
@@ -791,8 +791,9 @@ alpha (which assumes tau-equivalence); a negative loading or a Heywood case is w
 ### Intraclass correlation (ICC)
 
 Reads two to twenty **Raters**' scores for the same rows in order and reports ICC(2,1) — a
-two-way random-effects model, absolute agreement, a single rater — with its Shrout–Fleiss
-interval, the F test and both degrees of freedom, from the subjects-by-raters mean squares.
+two-way random-effects model, absolute agreement, a single rater — with the Shrout–Fleiss
+closed-form interval with McGraw–Wong degrees of freedom and the F test, from the
+subjects-by-raters mean squares.
 It measures agreement, not consistency: a systematic shift between raters lowers it. Rows
 missing any rater are left out and listed; a constant rater or fewer than three subjects is
 refused.
@@ -871,11 +872,11 @@ Explains a numeric **Outcome** from one to twenty **Predictors** with a fixed li
 every level of the **Group** column its own random intercept — an amount drawn from one normal
 distribution with mean zero and one shared variance, added to that group's rows. The fixed
 effects are estimated by restricted maximum likelihood (REML), each coefficient with its
-standard error, t statistic, p-value and interval, on a two-case degrees-of-freedom rule: the
-number of groups minus one for a term that is constant within groups, and the number of rows
-minus the fixed parameters minus one otherwise. That rule is not Satterthwaite's
-approximation or Kenward-Roger's, and it does not read the fitted variance components, so a
-slope's t and interval can differ from what those methods give. The
+standard error, t statistic, p-value and interval, on Satterthwaite's denominator degrees of
+freedom computed for each fixed effect from the REML information matrix of the two variance
+parameters; when the between-group variance sits at its zero boundary the test falls back to
+the number of groups minus one for a term constant within groups and the residual degrees of
+freedom otherwise. The
 random intercept is tested against an ordinary least-squares line by a likelihood-ratio test
 whose null distribution is half chi-square with zero degrees of freedom and half with one. The
 estimates give the residual and between-group variances, the intraclass correlation, and

@@ -43,8 +43,17 @@ _R_COEFFICIENTS = _series_coefficients(lambda n: 2.0 * n + 2.0)
 
 
 def voigt_value(x: Any, sigma: Any, gamma: Any) -> NDArray[np.float64]:
-    """Area-normalised Voigt profile (``scipy.special.voigt_profile``)."""
-    return np.asarray(sps.voigt_profile(x, sigma, gamma), dtype=np.float64)
+    """Area-normalised Voigt profile (``scipy.special.voigt_profile``).
+
+    Defined for ``sigma > 0`` and ``gamma >= 0``; other values give NaN.
+    """
+    xs, sig, gam = np.broadcast_arrays(
+        *(np.asarray(a, dtype=np.float64) for a in (x, sigma, gamma))
+    )
+    with np.errstate(all="ignore"):
+        values = np.asarray(sps.voigt_profile(xs, sig, gam), dtype=np.float64)
+        out = np.where((sig > 0.0) & (gam >= 0.0), values, np.nan)
+    return np.asarray(out, dtype=np.float64)
 
 
 def voigt_partial_value(x: Any, sigma: Any, gamma: Any, index: Any) -> NDArray[np.float64]:
@@ -58,9 +67,9 @@ def voigt_partial_value(x: Any, sigma: Any, gamma: Any, index: Any) -> NDArray[n
 
     For ``|z| >= 10`` the two terms of ``w'`` cancel almost completely, so the partials come from
     the asymptotic series ``w'(z) = -(i / sqrt(pi)) sum_n (2n+1)!! / 2^n z^-(2n+2)`` instead,
-    written in ``s = x + i gamma`` so nothing is divided by ``sigma`` (``sigma = 0`` gives the
-    Lorentzian partials exactly). Both branches agree to better than 1e-6 relative error
-    wherever the partial is not negligible.
+    written in ``s = x + i gamma`` so nothing is divided by ``sigma``. Both branches agree to
+    better than 1e-6 relative error wherever the partial is not negligible. Outside the defined
+    domain (``sigma > 0`` and ``gamma >= 0``) the partial is NaN.
     """
     which = int(index)
     xs, sig, gam = np.broadcast_arrays(
@@ -94,6 +103,7 @@ def voigt_partial_value(x: Any, sigma: Any, gamma: Any, index: Any) -> NDArray[n
             w2 = -2.0 * w - 2.0 * z * w1
             near_value = w2.real / (2.0 * safe_sigma**2 * _SQRT_2PI)
         out = np.where(far, far_value, near_value)
+        out = np.where((sig > 0.0) & (gam >= 0.0), out, np.nan)
     return np.asarray(out, dtype=np.float64)
 
 
@@ -109,9 +119,9 @@ class voigt_partial(sympy.Function):  # type: ignore[misc]  # SymPy is untyped
 class voigt(sympy.Function):  # type: ignore[misc]  # SymPy is untyped
     """Area-normalised Voigt profile ``voigt(x, sigma, gamma)``, differentiable in all arguments.
 
-    Defined for ``sigma > 0`` and ``gamma >= 0`` (``sigma = 0`` is the Lorentzian of scale
-    ``gamma``, ``gamma = 0`` the Gaussian of standard deviation ``sigma``); other values give
-    non-finite results, never an exception.
+    Defined for ``sigma > 0`` and ``gamma >= 0`` (the limits ``sigma -> 0`` and ``gamma -> 0``
+    are the Lorentzian and Gaussian profiles); other values, including ``sigma <= 0`` or
+    ``gamma < 0``, give NaN, never an exception.
     """
 
     nargs = 3
@@ -157,6 +167,8 @@ class _Min(sympy.Function):  # type: ignore[misc]  # SymPy is untyped
 
     @classmethod
     def eval(cls, a: Any, b: Any) -> Any:
+        if a is sympy.nan or b is sympy.nan or a.has(sympy.nan) or b.has(sympy.nan):
+            return sympy.nan
         if a == b:
             return a
         if a.is_Number and b.is_Number:
@@ -182,6 +194,8 @@ class _Max(sympy.Function):  # type: ignore[misc]  # SymPy is untyped
 
     @classmethod
     def eval(cls, a: Any, b: Any) -> Any:
+        if a is sympy.nan or b is sympy.nan or a.has(sympy.nan) or b.has(sympy.nan):
+            return sympy.nan
         if a == b:
             return a
         if a.is_Number and b.is_Number:

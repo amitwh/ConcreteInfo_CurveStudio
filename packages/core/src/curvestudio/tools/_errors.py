@@ -18,6 +18,8 @@ class ToolError(Exception):
     - ``NO_DEGREES_OF_FREEDOM``: a fit leaves no residual direction beside its parameters.
     - ``INTEGRATION_NOT_CONVERGED``: a quadrature could not reach its tolerance, so the value
       it stopped at is not returned as if it were exact.
+    - ``NUMERICAL_ERROR``: an arithmetic, floating-point or value failure while evaluating a
+      result, reported instead of escaping as an uncaught exception.
 
     What the workflow refuses in a specification (``INVALID_SPEC``, ``UNKNOWN_MODEL``,
     ``INVALID_EQUATION``) or the core in a setting (``INVALID_SEED``, ...) is raised again

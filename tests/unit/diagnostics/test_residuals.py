@@ -230,9 +230,26 @@ def test_noiseless_data_gives_no_nan_and_no_warning() -> None:
     view = build_view(data, fit_polynomial(data, 1))
     with np.errstate(all="raise"):
         result = residual_set(view)
+    assert result.status == "not_applicable"
     for series in (result.standardized, result.cooks_distance, result.studentized_external):
         assert not any(v is not None and np.isnan(v) for v in series)
     assert all(np.isfinite(result.acf))
+
+
+def test_exact_unweighted_line_residual_panel_is_not_applicable() -> None:
+    x = np.linspace(0.0, 5.0, 12)
+    data = make_xy(x, 2.0 + 3.0 * x)
+    result = residual_set(build_view(data, fit_polynomial(data, 1)))
+    assert result.status == "not_applicable"
+    assert result.note is not None and "exact" in result.note.lower()
+    no_values = [None] * len(x)
+    assert result.standardized == no_values
+    assert result.studentized_external == no_values
+    assert result.cooks_distance == no_values
+    assert result.scale_location == no_values
+    assert result.acf == []
+    assert result.flagged_high_influence == []
+    assert len(result.x) == len(x)
 
 
 def test_invalid_nlags_and_bins_are_refused_and_large_nlags_clamped() -> None:

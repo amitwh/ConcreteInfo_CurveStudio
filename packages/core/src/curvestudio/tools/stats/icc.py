@@ -9,8 +9,11 @@ absolute-agreement, single-rater coefficient::
     ICC(2,1) = (MSR - MSE) / (MSR + (k - 1) MSE + k (MSC - MSE) / n)
 
 with ``n`` subjects and ``k`` raters. The F ratio ``MSR / MSE``, on ``n - 1`` and
-``(n - 1)(k - 1)`` degrees of freedom, tests the coefficient against zero, and Shrout and
-Fleiss's interval comes from the two central quantiles of the same F distribution.
+``(n - 1)(k - 1)`` degrees of freedom, tests the coefficient against zero. The confidence
+interval is the closed form of Shrout and Fleiss with the degrees of freedom of McGraw and
+Wong (1996) for absolute agreement: its two F quantiles are taken on ``n - 1`` and ``v``
+degrees of freedom, and on ``v`` and ``n - 1`` in reverse, where ``v`` depends on ``n``,
+``k``, the coefficient and ``MSC / MSE``.
 
 The coefficient is the share of a single rater's score variance that is due to the subjects,
 so a value near one means the raters order the subjects alike and agree on their absolute
@@ -137,8 +140,8 @@ def _require_varying(matrix: FloatArray, names: tuple[str, ...]) -> None:
         raise ToolError(
             "CONSTANT_COLUMN",
             f"the {listing(constant, 'rater')} hold{'s' if len(constant) == 1 else ''} one value "
-            f"repeated across the subjects, so {pronoun} variance is zero and the intraclass "
-            "correlation is undefined",
+            f"repeated across the subjects, so {pronoun} variance is zero; a constant rater "
+            "carries no information to compare, and the tool refuses it",
         )
 
 
@@ -196,23 +199,46 @@ def _coefficient(squares: _Squares, subjects: int, raters: int) -> float:
     return float(value)
 
 
-def _interval(squares: _Squares, subjects: int, raters: int, level: float) -> tuple[float, float]:
-    """Shrout and Fleiss's interval for ICC(2,1), from the F distribution's two quantiles.
+def _degrees_of_freedom(squares: _Squares, subjects: int, raters: int, coefficient: float) -> float:
+    """The denominator degrees of freedom ``v`` of the ICC(2,1) interval.
 
-    The bounds replace the observed F ratio with itself over each central quantile of
-    ``F(n - 1, (n - 1)(k - 1))``, keeping the denominator's structure.
+    McGraw and Wong (1996), as implemented by ``irr::icc`` and ``psych::ICC``::
+
+        v = (n - 1)(k - 1) [k kappa F_j + n (1 + (k - 1) kappa) - k kappa]^2
+            / {(n - 1) k^2 kappa^2 F_j^2 + [n (1 + (k - 1) kappa) - k kappa]^2}
+
+    with ``kappa`` the ICC(2,1) coefficient and ``F_j = MSC / MSE``.
+    """
+    rater_ratio = squares.ms_raters / squares.ms_residual
+    scale = raters * coefficient
+    shifted = subjects * (1.0 + (raters - 1.0) * coefficient) - scale
+    combined = scale * rater_ratio + shifted
+    numerator = (subjects - 1) * (raters - 1) * combined**2
+    denominator = (subjects - 1) * scale**2 * rater_ratio**2 + shifted**2
+    return numerator / denominator
+
+
+def _interval(
+    squares: _Squares, subjects: int, raters: int, coefficient: float, level: float
+) -> tuple[float, float]:
+    """The McGraw and Wong (1996) interval for ICC(2,1) absolute agreement.
+
+    The bounds keep the Shrout and Fleiss closed form and take their two F quantiles on
+    ``(n - 1, v)`` and ``(v, n - 1)``, where ``v`` is the Satterthwaite-type denominator
+    degrees of freedom computed from the coefficient, ``n``, ``k`` and ``MSC / MSE``.
     """
     tail = (1.0 - level) / 2.0
-    upper_quantile = float(scipy_stats.f.ppf(1.0 - tail, subjects - 1, squares.df_residual))
-    lower_quantile = float(scipy_stats.f.ppf(tail, subjects - 1, squares.df_residual))
+    df_denominator = _degrees_of_freedom(squares, subjects, raters, coefficient)
+    lower_f = float(scipy_stats.f.ppf(1.0 - tail, subjects - 1, df_denominator))
+    upper_f = float(scipy_stats.f.ppf(1.0 - tail, df_denominator, subjects - 1))
     correction = (raters - 1) * squares.ms_residual + (raters / subjects) * (
         squares.ms_raters - squares.ms_residual
     )
-    lower = (squares.ms_subjects - upper_quantile * squares.ms_residual) / (
-        squares.ms_subjects + upper_quantile * correction
+    lower = (squares.ms_subjects - lower_f * squares.ms_residual) / (
+        squares.ms_subjects + lower_f * correction
     )
-    upper = (squares.ms_subjects - lower_quantile * squares.ms_residual) / (
-        squares.ms_subjects + lower_quantile * correction
+    upper = (upper_f * squares.ms_subjects - squares.ms_residual) / (
+        upper_f * squares.ms_subjects + correction
     )
     return float(lower), float(upper)
 
@@ -263,7 +289,10 @@ def _methods() -> str:
         "subjects, raters and the residual, n subjects and k raters, the coefficient is "
         "(MSR - MSE) / (MSR + (k - 1) MSE + k (MSC - MSE) / n). The F ratio MSR / MSE, on "
         "n - 1 and (n - 1)(k - 1) degrees of freedom, tests it against zero, and the interval "
-        "is Shrout and Fleiss's, from the two central quantiles of the same F distribution."
+        "is the Shrout and Fleiss closed form with the McGraw and Wong (1996) degrees of "
+        "freedom for absolute agreement, from the F quantiles on n - 1 and v degrees of "
+        "freedom (and v and n - 1 in reverse), where v is computed from n, k, the coefficient "
+        "and MSC / MSE."
     )
 
 
@@ -293,7 +322,7 @@ def _analyse(request: IccRequest) -> ToolResult:
     _require_varying(matrix, names)
     squares = _mean_squares(matrix)
     value = _coefficient(squares, subjects, raters)
-    lower, upper = _interval(squares, subjects, raters, request.level)
+    lower, upper = _interval(squares, subjects, raters, value, request.level)
     statistic = squares.ms_subjects / squares.ms_residual
     p_value = float(
         scipy_stats.f.sf(statistic, float(squares.df_subjects), float(squares.df_residual))

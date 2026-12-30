@@ -132,9 +132,13 @@ def stats_to_pdf(
         story.append(Paragraph(escape(f"Prepared by {byline}"), hint))
     story.append(Spacer(1, 8))
     story.append(Paragraph(escape(result.title), heading))
-    subtitle = (
-        f"{dataset_name} · " if dataset_name else ""
-    ) + f"confidence level {num(result.level * 100)}% · {result.tool}"
+    subtitle_parts = []
+    if dataset_name:
+        subtitle_parts.append(dataset_name)
+    if result.level is not None:
+        subtitle_parts.append(f"confidence level {num(result.level * 100)}%")
+    subtitle_parts.append(result.tool)
+    subtitle = " · ".join(subtitle_parts)
     story.append(Paragraph(escape(subtitle), hint))
     story.append(
         Paragraph(

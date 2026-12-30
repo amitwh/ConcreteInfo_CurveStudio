@@ -77,7 +77,7 @@ def analyze_expression(text: str, variables: Sequence[str] = ("x",)) -> Expressi
     return ExpressionReport(
         expression=_normalised_text(expr, body, candidates | variable_set),
         parameters=tuple(free),
-        latex=sympy.latex(expr),
+        latex=sympy.latex(expr).replace("\\log", "\\ln"),
         node_count=sum(1 for _ in sympy.preorder_traversal(expr)),
     )
 
@@ -104,9 +104,9 @@ def _names_in_order(tree: ast.expr) -> list[str]:
     names: list[str] = []
 
     def visit(node: ast.AST) -> None:
+        if isinstance(node, ast.Name) and node.id not in names:
+            names.append(node.id)
         for child in ast.iter_child_nodes(node):
-            if isinstance(child, ast.Name) and child.id not in names:
-                names.append(child.id)
             visit(child)
 
     visit(tree)

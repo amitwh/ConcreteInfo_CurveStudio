@@ -58,16 +58,51 @@ def test_more_parameters_than_points_has_negative_df() -> None:
 def test_weighted_known_case() -> None:
     w = np.array([1.0, 2.0, 3.0, 4.0])
     s = fit_statistics(Y, FITTED, n_params=2, weights=w)
-    # sse = 1*0.01 + 2*0.01 + 3*0.04 + 4*0.04 = 0.31
+    # sse = 1*0.01 + 2*0.01 + 3*0.04 + 4*0.04 = 0.31; sum(w) = 10
     assert s.sse == pytest.approx(0.31, abs=1e-12)
     # weighted mean = (1+4+9+16)/10 = 3.0; sst = 1*4 + 2*1 + 3*0 + 4*1 = 10
     assert s.r2 == pytest.approx(1 - 0.31 / 10, abs=1e-12)
     # n and df are the unweighted counts
-    assert s.mse == pytest.approx(0.31 / 4, abs=1e-12)
+    assert s.mse == pytest.approx(0.31 / 10, abs=1e-12)
+    assert s.rmse == pytest.approx(math.sqrt(0.31 / 10), abs=1e-12)
     assert s.adj_r2 == pytest.approx(1 - (1 - s.r2) * 3 / 2, abs=1e-12)
-    assert s.residual_se == pytest.approx(math.sqrt(0.31 / 2), abs=1e-12)
-    # mae mirrors mse: weights multiply |r|, divided by n
-    assert s.mae == pytest.approx((0.1 + 2 * 0.1 + 3 * 0.2 + 4 * 0.2) / 4, abs=1e-12)
+    # Residual SE = sqrt((SSE / sum(w)) * n / df), in y units
+    assert s.residual_se == pytest.approx(math.sqrt((0.31 / 10) * 4 / 2), abs=1e-12)
+    # mae mirrors mse: weights multiply |r|, divided by sum(w)
+    assert s.mae == pytest.approx((0.1 + 2 * 0.1 + 3 * 0.2 + 4 * 0.2) / 10, abs=1e-12)
+
+
+def test_weighted_metrics_are_in_y_units_and_invariant_to_the_weight_scale() -> None:
+    residual_w = np.array([0.1, 1.2, 2.3, 0.4, 0.5])
+    y = np.array([1.0, 2.0, 3.0, 4.0, 5.0])
+    fitted = y - residual_w
+    base_weights = np.array([1.0, 2.0, 3.0, 4.0, 5.0])
+    results = [
+        fit_statistics(y, fitted, n_params=2, weights=base_weights * scale)
+        for scale in (0.01, 1.0, 100.0)
+    ]
+    unscaled = results[1]
+    for scale, s in zip((0.01, 1.0, 100.0), results, strict=True):
+        assert s.sse == pytest.approx(unscaled.sse * scale, rel=1e-12)  # SSE is weight-scaled
+        assert s.rmse == pytest.approx(unscaled.rmse, rel=1e-12)
+        assert s.mse == pytest.approx(unscaled.mse, rel=1e-12)
+        assert s.mae == pytest.approx(unscaled.mae, rel=1e-12)
+        assert s.residual_se == pytest.approx(unscaled.residual_se, rel=1e-12)
+
+    # Unweighted, the weighted definitions reduce exactly to SSE / n and SSE / (n - k).
+    plain = fit_statistics(y, fitted, n_params=2)
+    wsum = float(np.sum(base_weights))
+    weighted_mean_square = float(np.sum(base_weights * residual_w**2)) / wsum
+    assert results[1].rmse == pytest.approx(weighted_mean_square**0.5, rel=1e-12)
+    assert results[1].mae == pytest.approx(
+        float(np.sum(base_weights * np.abs(residual_w))) / wsum, rel=1e-12
+    )
+    assert results[1].residual_se == pytest.approx(
+        math.sqrt(weighted_mean_square * y.size / (y.size - 2)), rel=1e-12
+    )
+    assert plain.rmse == pytest.approx(math.sqrt(plain.sse / y.size), rel=1e-12)
+    assert plain.mae == pytest.approx(float(np.sum(np.abs(residual_w))) / y.size, rel=1e-12)
+    assert plain.residual_se == pytest.approx(math.sqrt(plain.sse / (y.size - 2)), rel=1e-12)
 
 
 def test_unit_weights_equal_unweighted() -> None:

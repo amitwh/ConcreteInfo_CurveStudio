@@ -52,6 +52,7 @@
   "NO_STATISTICS": "The fit converged but carries no statistics — refit it so its record is complete.",
   "NO_STATS": "The result carries no fit statistics, so no likelihood is defined — refit and try again.",
   "NO_X_VARIATION": "Every x value is the same, so no curve can be fitted — check the x column and try again.",
+  "NUMERICAL_ERROR": "A numerical evaluation inside the tool failed, so the result cannot be reported — check the inputs or simplify the model.",
   "PARSE_ERROR": "The text could not be parsed — check the encoding and format and try again.",
   "PERFECT_FIT": "The fit is exact, so likelihood-based criteria are undefined — it is reported without them.",
   "PROFILE_NOT_SUPPORTED": "A profile likelihood cannot be computed for this fit — use another interval type.",

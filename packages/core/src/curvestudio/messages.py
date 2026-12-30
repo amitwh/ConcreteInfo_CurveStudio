@@ -245,6 +245,10 @@ _SENTENCES: dict[str, str] = {
     "INVALID_SEED": (
         "The seed must be a whole number of zero or more — fix the seed and try again."
     ),
+    "NUMERICAL_ERROR": (
+        "A numerical evaluation inside the tool failed, so the result cannot be reported — "
+        "check the inputs or simplify the model."
+    ),
     "INTEGRATION_NOT_CONVERGED": (
         "A numerical integral did not reach its tolerance, so the value it stopped at "
         "is not reported as exact — try narrower bounds or simpler inputs."

@@ -13,14 +13,16 @@ effects are solved by their closed forms. The fixed-effect covariance is the gen
 least squares form at the optimum, ``sigma squared (X' V^-1 X)^-1`` with
 ``V = sigma squared (I + lambda Z Z')``.
 
-The denominator degrees of freedom follow a two-case rule, not the Satterthwaite
-approximation: the number of groups minus one for a term that is constant within groups,
-and the number of rows minus the fixed parameters minus one otherwise. The rule is
-conservative for the terms it applies to but it is not computed from the fitted variance
-components, so a slope's t and interval can differ from what a Satterthwaite or
-Kenward-Roger fit would give. The random intercept is tested against a fixed-effect
-ordinary-least-squares fit by a likelihood-ratio test, whose null distribution is the
-0.5 chi-square(0) plus 0.5 chi-square(1) mixture.
+The denominator degrees of freedom follow Satterthwaite's approximation, computed for each
+fixed effect from the REML information matrix of the two variance parameters (sigma squared and
+tau squared). The approximation accounts for the uncertainty in the variance components, so a
+term whose cluster means differ gets fewer degrees of freedom when there are few clusters. When
+the between-group variance sits at its zero boundary the approximation is not defined and the
+degrees of freedom fall back to the number of groups minus one for a term constant within
+groups and the residual degrees of freedom otherwise; that fallback can be optimistic with few
+clusters. The random intercept is tested against a fixed-effect ordinary-least-squares fit by a
+likelihood-ratio test, whose null distribution is the 0.5 chi-square(0) plus 0.5 chi-square(1)
+mixture.
 Marginal and conditional R squared follow Nakagawa and Schielzeth (2013), with the fixed
 part's variance the variance of the fixed-effect predictions.
 
@@ -221,6 +223,7 @@ class _Model(NamedTuple):
     lr: float
     lr_p: float
     converged: bool
+    satterthwaite: bool
     evaluations: int
     warnings: tuple[str, ...]
 
@@ -299,8 +302,14 @@ def _require_outcome(name: str, values: FloatArray) -> None:
 
 
 def _require_independent(names: Sequence[str], design: FloatArray) -> None:
-    """Refuse predictors whose design matrix has dependent columns."""
-    singular = np.linalg.svd(design, compute_uv=False)
+    """Refuse predictors whose design matrix has dependent columns.
+
+    The columns are scaled to unit norm before the singular-value test, so a predictor on a
+    very different scale from the others is not mistaken for a dependent one.
+    """
+    norms = np.linalg.norm(design, axis=0)
+    scaled = design / np.where(norms > 0.0, norms, 1.0)
+    singular = np.linalg.svd(scaled, compute_uv=False)
     independent = int(np.count_nonzero(singular > COLLINEAR_RTOL * singular[0]))
     if independent < design.shape[1]:
         raise ToolError(
@@ -386,6 +395,128 @@ def _profile(
     )
 
 
+def _reml_criterion2(
+    sigma2: float,
+    tau2: float,
+    design: FloatArray,
+    outcome: FloatArray,
+    codes: NDArray[np.intp],
+    groups: int,
+) -> float:
+    """``-2`` times the REML log-likelihood at arbitrary ``(sigma2, tau2)``, up to a constant."""
+    lam = tau2 / sigma2
+    found = _profile(lam, design, outcome, codes, groups)
+    residual_df = float(outcome.size - design.shape[1])
+    return float(
+        found.criterion
+        - residual_df * math.log(found.sigma2)
+        + residual_df * math.log(sigma2)
+        + found.sigma2 * residual_df / sigma2
+    )
+
+
+def _reml_information(
+    sigma2: float,
+    tau2: float,
+    design: FloatArray,
+    outcome: FloatArray,
+    codes: NDArray[np.intp],
+    groups: int,
+) -> FloatArray:
+    """The REML information matrix of ``(sigma2, tau2)``, Harville's ``1/2 d2 criterion2``."""
+    step_sigma = 3e-3 * sigma2
+    step_tau = 3e-3 * max(tau2, 1e-12)
+    low_tau = max(tau2 - step_tau, 1e-300)
+    high_tau = tau2 + step_tau
+
+    def criterion(ss: float, tt: float) -> float:
+        return _reml_criterion2(ss, tt, design, outcome, codes, groups)
+
+    second_sigma = (
+        criterion(sigma2 + step_sigma, tau2)
+        - 2.0 * criterion(sigma2, tau2)
+        + criterion(sigma2 - step_sigma, tau2)
+    ) / step_sigma**2
+    second_tau = (
+        criterion(sigma2, high_tau) - 2.0 * criterion(sigma2, tau2) + criterion(sigma2, low_tau)
+    ) / step_tau**2
+    cross = (
+        criterion(sigma2 + step_sigma, high_tau)
+        - criterion(sigma2 + step_sigma, low_tau)
+        - criterion(sigma2 - step_sigma, high_tau)
+        + criterion(sigma2 - step_sigma, low_tau)
+    ) / (4.0 * step_sigma * step_tau)
+    return 0.5 * np.array([[second_sigma, cross], [cross, second_tau]], dtype=np.float64)
+
+
+def _fixed_covariance_at(
+    sigma2: float,
+    lam: float,
+    design: FloatArray,
+    codes: NDArray[np.intp],
+    groups: int,
+) -> FloatArray:
+    """The fixed-effect covariance ``sigma2 (X' V^-1 X)^-1`` at ``lambda = tau2/sigma2``."""
+    sizes = _sizes(codes, groups).astype(np.float64)
+    sums = np.zeros((groups, design.shape[1]), dtype=np.float64)
+    np.add.at(sums, codes, design)
+    shrink = lam / (1.0 + lam * sizes)
+    information = design.T @ (design - shrink[codes, None] * sums[codes])
+    return sigma2 * np.linalg.inv(information)
+
+
+def _satterthwaite_degrees_of_freedom(
+    design: FloatArray,
+    outcome: FloatArray,
+    codes: NDArray[np.intp],
+    groups: int,
+    sigma2: float,
+    tau2: float,
+) -> FloatArray:
+    """Satterthwaite's denominator degrees of freedom per fixed effect.
+
+    ``theta = (sigma2, tau2)``; the covariance of its REML estimate is the inverse of the
+    information matrix ``I_kl = 1/2 d2 criterion / d theta_k d theta_l`` (Harville 1977). For
+    each fixed effect ``j`` let ``v_j(theta)`` be the diagonal of the generalized least squares
+    covariance. The delta-method variance of ``v_j`` is the quadratic form of its gradient with
+    that covariance, and Satterthwaite's degrees of freedom are ``2 v_j^2`` over it.
+    """
+    information = _reml_information(sigma2, tau2, design, outcome, codes, groups)
+    covariance_theta = np.linalg.inv(information)
+    lam = tau2 / sigma2
+    variances = np.diag(_fixed_covariance_at(sigma2, lam, design, codes, groups))
+    step_sigma = 1e-5 * sigma2
+    step_tau = 1e-5 * max(tau2, 1e-12)
+    low_tau = max(tau2 - step_tau, 1e-300)
+    tau_span = step_tau + min(step_tau, tau2)
+    high_lam = (tau2 + step_tau) / sigma2
+    low_lam = low_tau / sigma2
+    upper_sigma = _fixed_covariance_at(
+        sigma2 + step_sigma, tau2 / (sigma2 + step_sigma), design, codes, groups
+    )
+    lower_sigma = _fixed_covariance_at(
+        sigma2 - step_sigma, tau2 / (sigma2 - step_sigma), design, codes, groups
+    )
+    upper_tau = _fixed_covariance_at(sigma2, high_lam, design, codes, groups)
+    lower_tau = _fixed_covariance_at(sigma2, low_lam, design, codes, groups)
+    degrees = np.empty(design.shape[1], dtype=np.float64)
+    for column in range(design.shape[1]):
+        gradient = np.array(
+            [
+                (upper_sigma[column, column] - lower_sigma[column, column]) / (2.0 * step_sigma),
+                (upper_tau[column, column] - lower_tau[column, column]) / tau_span,
+            ],
+            dtype=np.float64,
+        )
+        variance_of_variance = float(gradient @ covariance_theta @ gradient)
+        degrees[column] = (
+            math.inf
+            if variance_of_variance <= 0.0
+            else 2.0 * variances[column] ** 2 / variance_of_variance
+        )
+    return degrees
+
+
 def _within_group_constant(values: FloatArray, codes: NDArray[np.intp], groups: int) -> bool:
     """Whether ``values`` holds one value inside every group."""
     low = np.full(groups, np.inf)
@@ -396,14 +527,19 @@ def _within_group_constant(values: FloatArray, codes: NDArray[np.intp], groups: 
 
 
 def _degrees_of_freedom(
-    design: FloatArray, codes: NDArray[np.intp], groups: int, n: int
+    design: FloatArray,
+    codes: NDArray[np.intp],
+    groups: int,
+    n: int,
+    *,
+    conservative: bool = False,
 ) -> FloatArray:
-    """The two-case denominator degrees of freedom of each fixed term.
+    """The fallback denominator degrees of freedom when Satterthwaite is not defined.
 
     A term that is constant within groups is informed by the groups' means alone, so it gets
     ``groups - 1``. Every other term gets the residual degrees of freedom of the fit,
-    ``n - p - 1``. This is a rule of thumb, not a Satterthwaite or Kenward-Roger
-    approximation: it reads the design, never the fitted variance components.
+    ``n - p - 1``; with ``conservative`` set and fewer than twenty groups, a within-varying
+    term whose cluster means differ falls back to ``groups - 1`` instead.
     """
     parameters = design.shape[1]
     residual_df = float(n - parameters - 1)
@@ -411,14 +547,35 @@ def _degrees_of_freedom(
         # One group carries no information about a between-group variance, so the residual
         # degrees of freedom are all there is.
         return np.full(parameters, residual_df, dtype=np.float64)
-    return np.array(
-        [
-            float(groups - 1)
-            if _within_group_constant(design[:, column], codes, groups)
-            else residual_df
-            for column in range(parameters)
-        ],
-        dtype=np.float64,
+    degrees = np.empty(parameters, dtype=np.float64)
+    for column in range(parameters):
+        values = design[:, column]
+        if _within_group_constant(values, codes, groups) or (
+            conservative and groups < 20 and _cluster_means_differ(values, codes, groups)
+        ):
+            degrees[column] = float(groups - 1)
+        else:
+            degrees[column] = residual_df
+    return degrees
+
+
+def _cluster_means_differ(values: FloatArray, codes: NDArray[np.intp], groups: int) -> bool:
+    """Whether the group means of ``values`` are more than rounding noise apart."""
+    sizes = _sizes(codes, groups).astype(np.float64)
+    means = _group_sums(values, codes, groups) / sizes
+    scale = max(1.0, float(np.max(np.abs(means))))
+    return bool(np.ptp(means) > 1e-12 * scale)
+
+
+def _conservative_fallback_used(design: FloatArray, codes: NDArray[np.intp], groups: int) -> bool:
+    """Whether any term takes the ``groups - 1`` fallback because its cluster means differ."""
+    return bool(
+        groups < 20
+        and any(
+            not _within_group_constant(design[:, column], codes, groups)
+            and _cluster_means_differ(design[:, column], codes, groups)
+            for column in range(design.shape[1])
+        )
     )
 
 
@@ -452,7 +609,7 @@ def _ordinary_least_squares(
     inverse_design = np.linalg.pinv(design)
     covariance = sigma2 * (inverse_design @ inverse_design.T)
     se = np.sqrt(np.maximum(np.diag(covariance), 0.0))
-    df = _degrees_of_freedom(design, codes, groups, n)
+    df = _degrees_of_freedom(design, codes, groups, n, conservative=True)
     statistic = beta / se
     p_value = 2.0 * scipy_stats.t.sf(np.abs(statistic), df)
     critical = scipy_stats.t.ppf(1.0 - (1.0 - level) / 2.0, df)
@@ -484,6 +641,7 @@ def _ordinary_least_squares(
         lr=0.0,
         lr_p=1.0,
         converged=True,
+        satterthwaite=False,
         evaluations=0,
         warnings=(),
     )
@@ -550,13 +708,35 @@ def _fit(
         )
     if lam <= ZERO_LAMBDA:
         boundary = _ordinary_least_squares(design, outcome, codes, groups, group_labels, level)
+        if _conservative_fallback_used(design, codes, groups):
+            warnings.append(
+                f"with {groups} groups and the between-group variance at its zero boundary, the "
+                "denominator degrees of freedom fall back to the number of groups minus one for "
+                "terms whose cluster means differ"
+            )
         return boundary._replace(evaluations=evaluations, warnings=tuple(warnings))
     beta = optimum.beta
     sigma2 = optimum.sigma2
     tau2 = lam * sigma2
     covariance = sigma2 * np.linalg.inv(optimum.information)
     se = np.sqrt(np.maximum(np.diag(covariance), 0.0))
-    df = _degrees_of_freedom(design, codes, groups, n)
+    try:
+        computed_df = _satterthwaite_degrees_of_freedom(
+            design, outcome, codes, groups, sigma2, tau2
+        )
+    except np.linalg.LinAlgError, _Degenerate, ZeroDivisionError, FloatingPointError:
+        computed_df = np.full(design.shape[1], np.nan, dtype=np.float64)
+    valid_df = bool(np.all(np.isfinite(computed_df))) and bool(np.all(computed_df > 0.0))
+    if valid_df:
+        df = computed_df
+    else:
+        df = _degrees_of_freedom(design, codes, groups, n, conservative=True)
+        if _conservative_fallback_used(design, codes, groups):
+            warnings.append(
+                "Satterthwaite's degrees of freedom could not be computed, so the denominator "
+                "degrees of freedom fall back to the number of groups minus one for terms whose "
+                "cluster means differ"
+            )
     statistic = beta / se
     p_value = 2.0 * scipy_stats.t.sf(np.abs(statistic), df)
     critical = scipy_stats.t.ppf(1.0 - (1.0 - level) / 2.0, df)
@@ -602,6 +782,7 @@ def _fit(
         lr=lr,
         lr_p=lr_p,
         converged=bool(result.success),
+        satterthwaite=valid_df,
         evaluations=evaluations,
         warnings=tuple(warnings),
     )
@@ -719,10 +900,11 @@ def _fixed_effects_table(model: _Model, names: Sequence[str], level: float) -> T
         rows,
         note=(
             "SE is the generalized least squares standard error at the optimum, and t is the "
-            "estimate over it. The denominator degrees of freedom follow a two-case rule (not "
-            "Satterthwaite's approximation): the number of groups minus one for a term constant "
-            "within groups, and the number of rows minus the fixed parameters minus one "
-            f"otherwise. The interval is at the {level * 100:g} % level."
+            "estimate over it. The denominator degrees of freedom follow Satterthwaite's "
+            "approximation from the REML information matrix of the two variance parameters; "
+            "when the between-group variance is at its zero boundary the test falls back to "
+            "the number of groups minus one for a term constant within groups and the residual "
+            f"degrees of freedom otherwise. The interval is at the {level * 100:g} % level."
         ),
     )
 
@@ -883,12 +1065,15 @@ def _fixed_tests(
     terms = (INTERCEPT, *names)
     tests: list[HypothesisTest] = []
     for index, term in enumerate(terms):
-        constant = _within_group_constant(design[:, index], codes, groups)
-        rule = (
-            "the number of groups minus one, for a term constant within groups"
-            if constant
-            else "rows minus fixed parameters minus one"
-        )
+        if model.satterthwaite:
+            rule = "Satterthwaite's approximation from the REML information matrix"
+        else:
+            constant = _within_group_constant(design[:, index], codes, groups)
+            rule = (
+                "the number of groups minus one, for a term constant within groups"
+                if constant
+                else "rows minus fixed parameters minus one"
+            )
         p_value = float(model.p_value[index])
         tests.append(
             HypothesisTest(
@@ -987,10 +1172,12 @@ def _methods() -> str:
         "(REML), profiling the REML log-likelihood over lambda = tau squared / sigma squared on "
         "the log scale; at each lambda the fixed effects and the group effects are solved by "
         "their closed forms, and the fixed-effect standard errors are the generalized least "
-        "squares standard errors at the optimum. The denominator degrees of freedom follow a "
-        "two-case rule, not Satterthwaite's approximation: the number of groups minus one for "
-        "a term constant within groups, and the number of rows minus the fixed parameters "
-        "minus one otherwise. The random intercept is tested against a fixed-effect "
+        "squares standard errors at the optimum. The denominator degrees of freedom follow "
+        "Satterthwaite's approximation, computed for each fixed effect from the REML "
+        "information matrix of the two variance parameters; when the between-group variance is "
+        "at its zero boundary they fall back to the number of groups minus one for a term "
+        "constant within groups and the residual degrees of freedom otherwise. The random "
+        "intercept is tested against a fixed-effect "
         "ordinary-least-squares fit by a likelihood-ratio test whose null distribution is the "
         "0.5 chi-square(0) plus 0.5 chi-square(1) mixture. Marginal and conditional R squared "
         "follow Nakagawa and Schielzeth: marginal is the variance of the fixed-effect "

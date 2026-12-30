@@ -342,6 +342,23 @@ def test_min_max_of_constants_fold() -> None:
     assert _spec("min(x, a) + max(x, a)").latex().startswith("y = ")
 
 
+@pytest.mark.parametrize("text", ["min(0, atan2(0, 0))", "max(0, atan2(0, 0))"])
+def test_min_max_with_an_undefined_constant_raises_value_error(text: str) -> None:
+    # SymPy's nan must turn into the documented ValueError, not a raw TypeError from
+    # comparing a number with nan.
+    with pytest.raises(ValueError, match="not defined for real numbers"):
+        to_sympy(text, _symbols("x"))
+
+
+def test_voigt_is_non_finite_outside_its_documented_domain() -> None:
+    spec = _spec("voigt(x, a, b)", ("a", "b"))
+    x = np.array([-1.0, 0.0, 1.0])
+    for sigma, gamma in ((0.0, 1.0), (-1.0, 1.0), (1.0, -0.5)):
+        assert not np.isfinite(spec.evaluate(x, a=sigma, b=gamma)).any(), (sigma, gamma)
+        jac = spec.jacobian(x, a=sigma, b=gamma)
+        assert not np.isfinite(jac).any(), (sigma, gamma)
+
+
 # -- user names can never collide with names printed into compiled code -------------------
 
 

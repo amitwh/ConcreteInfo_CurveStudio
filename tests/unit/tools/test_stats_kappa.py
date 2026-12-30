@@ -221,6 +221,35 @@ def test_perfect_agreement_gives_a_kappa_of_one_and_a_warning() -> None:
     assert any("agree on every row" in warning for warning in result.warnings)
 
 
+def test_the_wald_interval_is_clipped_to_the_kappa_range() -> None:
+    result = _kappa(np.array([[3, 1], [1, 3]]), ("yes", "no"), ("yes", "no"))
+    kappa = _estimate(result, "Cohen's kappa")
+
+    assert kappa.value == pytest.approx(0.5, rel=STAT_RTOL)
+    assert kappa.lower == pytest.approx(-0.1001139595, abs=1e-6)
+    assert kappa.upper == 1.0
+
+
+def test_a_negative_interval_below_minus_one_is_clipped() -> None:
+    result = _kappa(np.array([[0, 3], [7, 0]]), ("a", "b"), ("a", "b"))
+    kappa = _estimate(result, "Cohen's kappa")
+
+    assert kappa.value == pytest.approx(-0.724137931, rel=STAT_RTOL)
+    assert kappa.lower == -1.0
+    assert kappa.upper == pytest.approx(-0.0486902138, abs=1e-6)
+
+
+def test_perfect_agreement_reports_no_interval_with_a_reason() -> None:
+    result = _kappa(np.array([[10, 0], [0, 20]]), ("yes", "no"), ("yes", "no"))
+    kappa = _estimate(result, "Cohen's kappa")
+
+    assert kappa.se == 0.0
+    assert kappa.lower is None
+    assert kappa.upper is None
+    assert "standard error is zero" in result.interpretation
+    assert any("standard error is zero" in warning for warning in result.warnings)
+
+
 def test_less_than_chance_agreement_reads_as_the_lowest_band() -> None:
     result = _kappa(np.array([[0, 10], [10, 0]]), ("a", "b"), ("a", "b"))
     kappa = _estimate(result, "Cohen's kappa")

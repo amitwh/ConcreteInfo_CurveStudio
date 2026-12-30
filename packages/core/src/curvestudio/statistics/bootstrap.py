@@ -20,11 +20,14 @@ Conventions:
   the replicates and every number exactly. The replicate count, seed and level are stored
   on the result.
 * Every replicate refits through the supplied :class:`~curvestudio.statistics.Fitter`
-  (the caller supplies any warm start), and only replicates that return ``CONVERGED``
-  with the expected parameters contribute. Failed replicates are counted in ``n_failed``
-  and summarised, with counts, in ``reasons``; they are never dropped silently or
-  replaced. A standard error needs at least two converged replicates, so if fewer than two
-  converge ``StatisticsError("NO_CONVERGED_REPLICATES")`` is raised.
+  (the caller supplies any warm start).  A replicate contributes only when its fit returns
+  ``CONVERGED`` with the expected parameters, carries no ``PARAMETER_AT_BOUND`` warning,
+  has a present covariance not flagged ``SINGULAR_COVARIANCE`` or ``ILL_CONDITIONED``, and
+  lies within ``MAX_SE_DISTANCE`` full-data standard errors of the estimate on every
+  parameter.  A converged but degenerate replicate is therefore counted as failed: it is
+  included in ``n_failed`` and summarised, with counts, in ``reasons``; it is never
+  dropped silently or replaced.  A standard error needs at least two converged replicates,
+  so if fewer than two survive ``StatisticsError("NO_CONVERGED_REPLICATES")`` is raised.
 * Intervals are percentile intervals of the converged replicate estimates at ``level``
   (default 0.95). ``status="unreliable"`` when fewer than ``min_success`` of the
   requested replicates converged; the intervals are then still computed from what exists
@@ -56,6 +59,12 @@ from curvestudio.statistics.view import build_view
 FloatArray = NDArray[np.float64]
 
 BootstrapKind = Literal["residual", "case"]
+
+MAX_SE_DISTANCE = 5.0
+"""A replicate more than this many full-data standard errors from the estimate fails."""
+
+_AT_BOUND_PREFIX = "PARAMETER_AT_BOUND"
+_SINGULAR_WARNINGS = ("SINGULAR_COVARIANCE", "ILL_CONDITIONED")
 
 
 class BootstrapParameter(BaseModel):
@@ -134,6 +143,28 @@ def _count(counter: dict[str, int], reason: str) -> None:
     counter[reason] = counter.get(reason, 0) + 1
 
 
+def _replicate_rejection(
+    replicate: FitResult,
+    estimate: FloatArray,
+    full_se: FloatArray | None,
+) -> str | None:
+    """Why a converged replicate is degenerate, or ``None`` when it can contribute."""
+    if any(warning.startswith(_AT_BOUND_PREFIX) for warning in replicate.warnings):
+        return "fit reports a parameter at a bound (PARAMETER_AT_BOUND)"
+    if replicate.covariance is None or any(
+        warning.startswith(_SINGULAR_WARNINGS) for warning in replicate.warnings
+    ):
+        return "fit has a singular or ill-conditioned covariance"
+    if full_se is not None:
+        values = np.array([parameter.value for parameter in replicate.parameters])
+        if bool(np.any(np.abs(values - estimate) > MAX_SE_DISTANCE * full_se)):
+            return (
+                f"replicate estimate lies more than {MAX_SE_DISTANCE:g} full-data standard "
+                "errors from the full-data estimate on some parameter"
+            )
+    return None
+
+
 def _reason_lines(counter: dict[str, int]) -> list[str]:
     return [f"{count} replicate(s): {reason}" for reason, count in counter.items()]
 
@@ -164,8 +195,11 @@ def bootstrap(
     population respectively; the fit's weights are correct up to a common scale.
 
     Limitations: percentile intervals are first-order accurate and can be biased in small
-    samples or under a misspecified model; ``"ok"`` reports replicate convergence, never
-    model validity.
+    samples or under a misspecified model; ``"ok"`` reports that enough replicates
+    survived the degeneracy screen, never model validity.  A converged replicate that is
+    at a parameter bound, has a singular or ill-conditioned covariance, or lies more than
+    :data:`MAX_SE_DISTANCE` full-data standard errors from the estimate is counted as
+    failed and listed in ``reasons``.
 
     Raises:
         StatisticsError: ``INVALID_N_BOOT`` (``n_boot`` not an int >= 50);
@@ -192,6 +226,11 @@ def bootstrap(
 
     n = int(view.x.size)
     k = len(view.names)
+    full_se: FloatArray | None = None
+    if view.cov is not None:
+        covariance_diag = np.diag(np.asarray(view.cov, dtype=np.float64))
+        if bool(np.all(np.isfinite(covariance_diag)) and np.all(covariance_diag >= 0.0)):
+            full_se = np.sqrt(covariance_diag)
     sqrt_w = np.sqrt(view.w)
     # Whitened residuals, inflated to estimate the error scale: raw residuals are too small
     # by about a factor sqrt((n - k) / n).
@@ -241,6 +280,11 @@ def bootstrap(
                 failures,
                 f"fit returned parameters {list(names)}, expected {list(view.names)}",
             )
+            continue
+
+        rejection = _replicate_rejection(replicate, view.theta, full_se)
+        if rejection is not None:
+            _count(failures, rejection)
             continue
 
         replicates.append([parameter.value for parameter in replicate.parameters])

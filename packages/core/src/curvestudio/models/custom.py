@@ -13,6 +13,7 @@ import re
 import unicodedata
 from collections.abc import Sequence
 
+import numpy as np
 import sympy
 from pydantic import BaseModel, ConfigDict, field_serializer, field_validator
 
@@ -42,6 +43,61 @@ number, so the builder refuses them. They are reserved here rather than in the g
 direct :class:`~curvestudio.models.spec.ModelSpec` construction, which the model
 catalogues use with single-letter engineering symbols of their own (sorptivity ``S``).
 """
+
+_CONSTANT_PATTERNS = {
+    name: re.compile(rf"(?<![A-Za-z0-9_]){re.escape(name)}(?![A-Za-z0-9_])") for name in CONSTANTS
+}
+_CONSTANT_NOTES = {
+    "E": "`E` is Euler's number (2.71828...) here, not a fitted parameter; rename it if you "
+    "meant a parameter",
+    "pi": "`pi` is the circle constant (3.14159...) here, not a fitted parameter; rename it if "
+    "you meant a parameter",
+}
+
+_VALIDATION_GRID = np.array([-2.5, -0.75, 0.75, 1.25, 2.5, 4.0], dtype=np.float64)
+"""Short x grid on which a custom model must be usable at its starting parameters."""
+
+
+def _constant_note(expression: str) -> str:
+    used = [
+        name
+        for name in sorted(CONSTANTS, key=lambda key: expression.find(key))
+        if _CONSTANT_PATTERNS[name].search(expression)
+    ]
+    return "; ".join(_CONSTANT_NOTES[name] for name in used)
+
+
+def _validation_x(variables: Sequence[str]) -> FloatArray:
+    if len(variables) == 1:
+        return _VALIDATION_GRID
+    return np.column_stack(
+        [_VALIDATION_GRID * (1.0 + 0.1 * index) for index in range(len(variables))]
+    )
+
+
+def _check_start_values(spec: ModelSpec, starts: dict[str, float]) -> None:
+    """Refuse a model that is undefined (non-finite value or Jacobian) at its start vector.
+
+    A model needs at least one point on the short grid where both its value and every
+    Jacobian column are finite. Requiring every point would refuse legitimate domain-bound
+    models such as ``a*log(x)`` or ``a*sqrt(x)`` because the grid spans both signs.
+    """
+    x = _validation_x(spec.variables)
+    with np.errstate(all="ignore"):
+        try:
+            values = spec.evaluate(x, **starts)
+            jac = spec.jacobian(x, **starts)
+        except (ZeroDivisionError, TypeError, OverflowError, FloatingPointError) as exc:
+            raise ValueError(
+                f"model {spec.id!r} is not usable: evaluating {spec.expression!r} at its "
+                f"starting values failed ({type(exc).__name__}: {exc})"
+            ) from exc
+    usable = np.isfinite(values) & np.all(np.isfinite(jac), axis=1)
+    if not np.any(usable):
+        raise ValueError(
+            f"model {spec.id!r} is not usable: the expression {spec.expression!r} has no "
+            "finite value and derivative anywhere on a short grid at its starting values"
+        )
 
 
 def _has_control_characters(text: str) -> bool:
@@ -258,8 +314,10 @@ def build_custom_model(definition: CustomModelDefinition) -> ModelSpec:
     variables = tuple(definition.variables)
     if definition.parameters is None:
         declared = tuple(ParameterDefinition(name=name) for name in report.parameters)
+        assumptions = _constant_note(definition.expression)
     else:
         declared = definition.parameters
+        assumptions = ""
     _check_names(declared, variables, report.parameters)
     if not declared:
         raise ValueError(
@@ -290,7 +348,9 @@ def build_custom_model(definition: CustomModelDefinition) -> ModelSpec:
         parameters=parameters,
         initial_guess=initial_guess,
         variables=variables,
+        assumptions=assumptions,
     )
     _compile_with_derivative_cap(spec, report.expression, [d.name for d in declared])
     spec.compile()  # already compiled by adoption; idempotent, and a guard against regressions
+    _check_start_values(spec, starts)
     return spec

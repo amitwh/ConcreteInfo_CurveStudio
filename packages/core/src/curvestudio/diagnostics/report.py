@@ -103,6 +103,8 @@ def _findings(
             f"cross-validation is incomplete: {cv.n_failed} of {cv.folds} folds failed "
             f"({'; '.join(cv.reasons)})"
         )
+    if residuals.status == "not_applicable" and residuals.note is not None:
+        messages.append(f"residual diagnostics do not apply: {residuals.note}")
     if residuals.flagged_high_leverage:
         messages.append(
             f"{len(residuals.flagged_high_leverage)} point(s) have high leverage "

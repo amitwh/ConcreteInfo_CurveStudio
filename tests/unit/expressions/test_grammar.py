@@ -138,3 +138,23 @@ def test_equation_prefix_is_stripped() -> None:
 def test_split_equation_rejects_other_equals_signs(text: str) -> None:
     with pytest.raises(ValueError):
         split_equation(text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "1000*y = a*x",
+        "2*y = a*x",
+        "a*y = x",
+        "-y = a*x",
+        "2*f(x) = b*x",
+        "10*f(x)=b*x",
+        "day = 24*x",
+        "xy = a*x",
+    ],
+)
+def test_equation_prefix_is_anchored_to_the_start(text: str) -> None:
+    # A coefficient or a longer name on the left of '=' is not a 'y =' prefix: the
+    # equation was not solved for y, and the text must not be reinterpreted.
+    with pytest.raises(ValueError, match="stray '='"):
+        split_equation(text)

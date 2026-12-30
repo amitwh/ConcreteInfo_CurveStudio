@@ -72,16 +72,17 @@ def _build_band(
     kind: Literal["confidence", "prediction"],
     added_variance: FloatArray | None,
 ) -> Band:
-    cov = view.require_covariance()
+    view.require_covariance()
     fitted = view.predict(x)
-    jac = view.jacobian_at(x)
+    basis = view.stable_polynomial_basis()
+    jac = basis.design(x) if basis is not None else view.jacobian_at(x)
     if not (np.all(np.isfinite(fitted)) and np.all(np.isfinite(jac))):
         raise StatisticsError(
             "INVALID_X",
             "the model is not finite (outside its domain) at one or more of the requested x",
         )
-    # g' C g per point; rounding can leave a tiny negative for a (near) zero covariance
-    variance = np.maximum(np.einsum("ij,jk,ik->i", jac, cov, jac), 0.0)
+    # g' C g per point, in the stable polynomial basis when there is one
+    variance = view.mean_variance(x)
     if added_variance is not None:
         variance = variance + added_variance
     half_width = float(sps.t.ppf(1.0 - (1.0 - level) / 2.0, view.df)) * np.sqrt(variance)

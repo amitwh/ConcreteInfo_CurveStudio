@@ -13,6 +13,7 @@ flagged as both high-leverage and high-influence.
 """
 
 from dataclasses import dataclass
+from typing import Literal
 
 import numpy as np
 from numpy.typing import NDArray
@@ -20,6 +21,7 @@ from pydantic import BaseModel, ConfigDict
 from scipy.stats import norm
 
 from curvestudio.statistics import FitView, StatisticsError
+from curvestudio.statistics.view import is_exact_fit
 
 FloatArray = NDArray[np.float64]
 
@@ -28,6 +30,12 @@ _LEVERAGE_ONE_TOLERANCE = 1e-10
 
 _ACF_BOUND_Z = 1.96
 """Two-sided 95 % normal quantile used for the white-noise band of the ACF."""
+
+_EXACT_FIT_NOTE = (
+    "the fit is exact (the residuals are zero to machine precision), so the residual "
+    "diagnostics carry no information"
+)
+"""Why the residual panel of an exact fit is not applicable."""
 
 
 class ResidualSet(BaseModel):
@@ -46,6 +54,12 @@ class ResidualSet(BaseModel):
     residuals have no variance. ``acf_bound`` is ``1.96/sqrt(n)``. ``flagged_high_leverage``
     (``h > 2k/n``) and ``flagged_high_influence`` (Cook's ``> 4/n``) index the active arrays;
     leverage-one points are in both.
+
+    ``status`` is ``"not_applicable"`` for an exact fit (the same criterion as
+    :func:`run_diagnostics`): the residuals are rounding noise, so the influence series are
+    all ``None``, ``acf`` is empty and ``flagged_high_influence`` is empty, and ``note``
+    says why.  On such a fit the per-point raw series and leverage still describe the
+    fitted model.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -69,6 +83,8 @@ class ResidualSet(BaseModel):
     cooks_threshold: float
     flagged_high_leverage: list[int]
     flagged_high_influence: list[int]
+    status: Literal["ok", "not_applicable"]
+    note: str | None
 
 
 @dataclass(frozen=True)
@@ -184,8 +200,15 @@ def residual_set(view: FitView, nlags: int | None = None, bins: int | None = Non
     n = int(view.x.size)
     k = len(view.names)
     weighted = np.sqrt(view.w) * view.residuals
-    influence = influence_measures(weighted, view.weighted_jacobian, view.df, view.s2)
-    h = influence.leverage
+    exact = is_exact_fit(view)
+    if exact:
+        h = leverage(view.weighted_jacobian)
+        none = _undefined(n)
+        leverage_one = [int(i) for i in np.flatnonzero((1.0 - h) <= _LEVERAGE_ONE_TOLERANCE)]
+        influence = Influence(h, none, list(none), list(none), list(none), leverage_one)
+    else:
+        influence = influence_measures(weighted, view.weighted_jacobian, view.df, view.s2)
+        h = influence.leverage
 
     ordered = np.sort(weighted)
     blom = (np.arange(1, n + 1) - 0.375) / (n + 0.25)
@@ -199,17 +222,21 @@ def residual_set(view: FitView, nlags: int | None = None, bins: int | None = Non
 
     default_lags = int(10.0 * np.log10(n)) if n > 1 else 0
     lags = min(default_lags if nlags is None else nlags, n - 1)
-    acf = _autocorrelation(weighted[np.argsort(view.x, kind="stable")], lags)
+    acf = [] if exact else _autocorrelation(weighted[np.argsort(view.x, kind="stable")], lags)
 
     leverage_threshold = 2.0 * k / n
     cooks_threshold = 4.0 / n
     one = set(influence.leverage_one)
     high_leverage = [i for i in range(n) if i in one or h[i] > leverage_threshold]
-    high_influence = [
-        i
-        for i, d in enumerate(influence.cooks_distance)
-        if i in one or (d is not None and d > cooks_threshold)
-    ]
+    high_influence = (
+        []
+        if exact
+        else [
+            i
+            for i, d in enumerate(influence.cooks_distance)
+            if i in one or (d is not None and d > cooks_threshold)
+        ]
+    )
 
     return ResidualSet(
         x=view.x.tolist(),
@@ -231,6 +258,8 @@ def residual_set(view: FitView, nlags: int | None = None, bins: int | None = Non
         cooks_threshold=cooks_threshold,
         flagged_high_leverage=high_leverage,
         flagged_high_influence=high_influence,
+        status="not_applicable" if exact else "ok",
+        note=_EXACT_FIT_NOTE if exact else None,
     )
 
 

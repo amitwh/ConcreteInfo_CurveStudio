@@ -422,10 +422,10 @@ EXACT_STATISTIC = re.compile(
 )
 DECIDED = "Ljung-Box decided: the exact Durbin-Watson test was not run because "
 EXACT_RULE = "p >= 0.025 pass; 0.0005 <= p < 0.025 caution; p < 0.0005 fail"
-LJUNG_BOX_RULE = "p >= 0.025 pass; 0.0002 <= p < 0.025 caution; p < 0.0002 fail"
+LJUNG_BOX_RULE = "p >= 0.05 pass; 0.001 <= p < 0.05 caution; p < 0.001 fail"
 NOT_FOLLOWED = (
-    "That p does not change this verdict: on the residuals of a fitted model Ljung-Box runs "
-    "low, since it ignores the parameters that were estimated, so it is reported, not followed."
+    "That p does not change this verdict: the exact Durbin-Watson test decides here, and "
+    "Ljung-Box is reported beside it."
 )
 
 
@@ -473,7 +473,7 @@ def test_with_the_fit_s_settings_the_exact_durbin_watson_test_decides_independen
     assert clean.statistic == _exact_statistic("1.58", "0.0435", "0.957")
     assert clean.evidence == (
         "Exact Durbin-Watson p-values for the fitted model, from its Jacobian at the "
-        "estimates over 40 points (37 residual degrees of freedom). Ljung-Box p = 0.143, "
+        "estimates over 40 points (37 residual degrees of freedom). Ljung-Box p = 0.227, "
         f"residuals taken in ascending x. {NOT_FOLLOWED}"
     )
     assert clean.threshold == f"smaller Durbin-Watson p: {EXACT_RULE}"
@@ -482,7 +482,7 @@ def test_with_the_fit_s_settings_the_exact_durbin_watson_test_decides_independen
         "no autocorrelation (Durbin-Watson p = 0.0435)"
         in audits["clean_with_spec"].methods_fragment
     )
-    assert "no autocorrelation (Ljung-Box p = 0.143)" in audits["clean"].methods_fragment
+    assert "no autocorrelation (Ljung-Box p = 0.227)" in audits["clean"].methods_fragment
 
     # The same through weights, with the zero-weight rows left out of the points.
     weighted = _check(audits["zero_weights_with_spec"], "residual_independence")

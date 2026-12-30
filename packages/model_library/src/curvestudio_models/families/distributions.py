@@ -1007,7 +1007,4 @@ EQUIVALENT_PAIRS: tuple[tuple[str, str], ...] = (
     # a*exp(b*x)*x**c are the same family (k-1 = c, b = -1/t); only the amplitude and the
     # domain differ (the density lives on positive x).
     ("distribution_gamma", "exponential_power_growth"),
-    # The Weibull density of shape k = 2 (the example) is exp(a+b*ln(x)+c*x**2), the
-    # generated three-term chain tc3_exp_ln_sqr: one over t**2, b = 1, c = -1/t**2.
-    ("distribution_weibull", "tc3_exp_ln_sqr"),
 )

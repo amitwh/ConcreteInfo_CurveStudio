@@ -4,7 +4,7 @@ The tool reads two to fifty numeric items, keeps the rows complete in every one 
 fits one principal-axis factor to their correlation matrix. The communalities start at the
 squared multiple correlations (each item predicted from all the others), the diagonal of the
 correlation matrix is replaced by them, and the loop runs until the communalities stop moving
-(below 1e-6, at most 100 iterations); the loadings are the leading eigenvector of the reduced
+(below 1e-6, at most 50,000 iterations); the loadings are the leading eigenvector of the reduced
 matrix scaled by the square root of its eigenvalue. The one factor is then signed so that its
 largest absolute loading is positive, so the same data give the same table on every surface.
 
@@ -34,7 +34,6 @@ from curvestudio.tools.stats._base import (
     Counts,
     Estimate,
     ToolResult,
-    check_level,
     list_excluded,
     pairs,
 )
@@ -60,7 +59,7 @@ _ITEM_COLUMNS: tuple[tuple[str, str, ColumnKind], ...] = (
 
 
 class OmegaRequest(BaseModel):
-    """The items, and the confidence level the result carries."""
+    """The items."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -69,10 +68,6 @@ class OmegaRequest(BaseModel):
             "The two to fifty numeric items measured on the same rows. McDonald's omega "
             "measures the share of the total score's variance that is common to the items."
         ),
-    )
-    level: float = Field(
-        default=0.95,
-        description="The confidence level the result carries, between 0 and 1.",
     )
 
 
@@ -239,7 +234,6 @@ def run_omega(request: BaseModel) -> ToolResult:
 
 def _analyse(request: OmegaRequest) -> ToolResult:
     """The analysis itself, once the request is known to be this tool's own."""
-    check_level(request.level)
     names = _names(request)
     matrix, excluded, offered = _cases(request)
     rows = int(matrix.shape[0])
@@ -258,7 +252,7 @@ def _analyse(request: OmegaRequest) -> ToolResult:
     return ToolResult(
         tool="omega",
         title="McDonald's omega",
-        level=request.level,
+        level=None,
         estimates=(omega,),
         warnings=_warnings(loadings, names, converged=converged),
         interpretation=_interpretation(value, rows, len(names)),

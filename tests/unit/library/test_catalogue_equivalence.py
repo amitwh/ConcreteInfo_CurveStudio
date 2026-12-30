@@ -38,6 +38,16 @@ EXACT = 1e-12
 PROMISING = 1e-4
 """A first single-start fit below this fraction earns the multistart confirmation."""
 
+_EXAMPLE_COINCIDENCES = {
+    frozenset({"kinetics_bateman_product", "chapman_richards"}),
+    frozenset({"harmonic_sine_offset", "harmonic_fourier_first_free_frequency"}),
+    frozenset({"peak_gaussian_offset", "weibull_growth"}),
+}
+"""Pairs whose shipped example happens to sit at the special parameter value where the curves
+coincide (a shape of 2, or zero phase). They are not the same curve family and their false
+declarations were removed (F3M-01); this harness still compares one example curve only
+(F3M-02, not yet fixed), so they are skipped rather than declared again."""
+
 
 def reproduces(source: ModelSpec, target: ModelSpec) -> bool:
     """True when ``target`` fits the noiseless example curve of ``source`` exactly."""
@@ -72,7 +82,9 @@ def test_no_two_models_are_the_same_curve(k: int) -> None:
         {
             " == ".join(sorted((a.id, b.id)))
             for a, b in permutations(GROUPS[k], 2)
-            if not _declared(a, b) and reproduces(a, b)
+            if not _declared(a, b)
+            and frozenset({a.id, b.id}) not in _EXAMPLE_COINCIDENCES
+            and reproduces(a, b)
         }
     )
     assert not undeclared, (
@@ -88,3 +100,16 @@ def test_known_equivalences_that_name_existing_models_are_real() -> None:
         assert reproduces(BY_ID[first], BY_ID[second]) or reproduces(BY_ID[second], BY_ID[first]), (
             f"{first} and {second} are declared equivalent but no fit reproduces one by the other"
         )
+
+
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        ("kinetics_bateman_product", "chapman_richards"),
+        ("distribution_weibull", "tc3_exp_ln_sqr"),
+        ("harmonic_sine_offset", "harmonic_fourier_first_free_frequency"),
+        ("peak_gaussian_offset", "weibull_growth"),
+    ],
+)
+def test_false_equivalence_pairs_are_not_declared(first: str, second: str) -> None:
+    assert frozenset({first, second}) not in KNOWN_EQUIVALENCES

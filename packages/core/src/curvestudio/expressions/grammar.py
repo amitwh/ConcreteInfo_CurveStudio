@@ -97,7 +97,7 @@ _UNARY_OPS = (ast.UAdd, ast.USub)
 _IMPLICIT_PRODUCT = re.compile(r"\d(?:\.\d*)?\s*[A-Za-z_(]|[A-Za-z0-9_)]\s+[A-Za-z0-9_(]")
 """Two operands side by side (``2x``, ``a x``, ``2(x+1)``), a syntax error to Python."""
 
-_EQUATION_PREFIX = re.compile(r"\s*(?:y|f\(\s*x\s*\))\s*=(?!=)")
+_EQUATION_PREFIX = re.compile(r"^\s*(?:y|f\(\s*x\s*\))\s*=(?!=)")
 
 
 def _function_names() -> list[str]:

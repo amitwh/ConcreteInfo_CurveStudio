@@ -1,5 +1,6 @@
 """Tests for profile-likelihood confidence intervals."""
 
+import math
 from collections.abc import Iterator
 
 import numpy as np
@@ -277,3 +278,41 @@ def test_same_result_every_run() -> None:
 
     assert first == second
     assert first.model_dump_json() == second.model_dump_json()
+
+
+@pytest.mark.parametrize(
+    ("model_id", "truth", "x"),
+    [
+        ("exp_decay_offset", (2.5, 1.2, 0.5), np.linspace(0.0, 6.0, 15)),
+        ("hill_offset", (0.2, 3.0, 0.5, 1.5), np.logspace(-2.0, 1.0, 12)),
+        ("gaussian", (3.0, 2.0, 0.8), np.linspace(-1.0, 5.0, 10)),
+    ],
+)
+def test_noiseless_catalogue_models_give_zero_width_intervals_without_errors(
+    model_id: str, truth: tuple[float, ...], x: NDArray[np.float64]
+) -> None:
+    from curvestudio.models import get_model
+    from curvestudio.models.starter import register_starter_models
+    from curvestudio_models.register import register_all
+
+    register_starter_models()
+    register_all()
+    spec = get_model(model_id)
+    names = [parameter.name for parameter in spec.parameters]
+    data = _xy(
+        np.asarray(x, dtype=float),
+        spec.evaluate(x, **dict(zip(names, truth, strict=True))),
+        f"noiseless-{model_id}",
+    )
+    result = _fit(spec, data)
+    assert result.stats is not None and result.stats.sse < 1e-20
+
+    profile = profile_likelihood(data, spec, result)
+
+    for interval in profile.intervals:
+        assert interval.low_status == interval.high_status == "found"
+        assert interval.ci_low is not None and interval.ci_high is not None
+        assert math.isfinite(interval.ci_low) and math.isfinite(interval.ci_high)
+        assert interval.ci_low == pytest.approx(interval.estimate, rel=1e-9, abs=1e-9)
+        assert interval.ci_high == pytest.approx(interval.estimate, rel=1e-9, abs=1e-9)
+    assert math.isfinite(profile.threshold_sse)

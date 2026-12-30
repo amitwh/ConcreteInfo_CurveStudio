@@ -544,3 +544,67 @@ def test_the_registry_runs_the_tool_from_column_names() -> None:
     assert result.level == 0.9
     assert result.title == "Mediation of x on y through m"
     assert "150" in result.methods_fragment
+
+
+# ----------------------------------------------------------------- S5 audit regressions (mediation)
+
+
+def test_the_binary_predictor_bootstrap_discards_rank_deficient_resamples() -> None:
+    rng = np.random.default_rng(21)
+    n = 16
+    predictor = np.full(n, 1.0)
+    predictor[[3, 11]] = 2.0
+    mediator = 20.0 + 4.0 * (predictor - 1.0) + rng.normal(size=n)
+    outcome = 0.5 * mediator + rng.normal(size=n)
+
+    result = _run(
+        predictor=_column("group", predictor),
+        mediator=_column("m", mediator),
+        outcome=_column("y", outcome),
+        draws=2_000,
+        seed=0,
+    )
+    interval = _estimate(result, "Indirect effect (a*b)")
+
+    assert interval.lower == pytest.approx(2.63, abs=1.0)
+    assert interval.upper == pytest.approx(6.94, abs=1.0)
+    assert interval.upper < 8.0
+    redrawn = next(warning for warning in result.warnings if "redrawn" in warning)
+    assert "296 bootstrap resamples" in redrawn
+    assert "rank-deficient" in result.methods_fragment
+
+
+def test_the_total_effect_near_zero_warning_is_invariant_to_predictor_units() -> None:
+    rng = np.random.default_rng(5)
+    n = 80
+    predictor = rng.normal(size=n)
+    mediator = 0.5 * predictor + rng.normal(size=n)
+    outcome = 0.6 * mediator + 0.8 * predictor + rng.normal(size=n)
+
+    for factor in (1.0, 1e6):
+        result = _run(
+            predictor=_column("x", factor * predictor),
+            mediator=_column("m", mediator),
+            outcome=_column("y", outcome),
+            draws=100,
+            seed=0,
+        )
+        assert not any("close to zero" in warning for warning in result.warnings)
+
+
+def test_a_genuinely_small_total_effect_still_warns_whatever_the_predictor_units() -> None:
+    rng = np.random.default_rng(22)
+    n = 200
+    predictor = rng.normal(size=n)
+    mediator = 0.5 * predictor + rng.normal(size=n)
+    outcome = 0.001 * predictor + rng.normal(size=n)
+
+    for factor in (1.0, 1e6):
+        result = _run(
+            predictor=_column("x", factor * predictor),
+            mediator=_column("m", mediator),
+            outcome=_column("y", outcome),
+            draws=100,
+            seed=1,
+        )
+        assert any("close to zero" in warning for warning in result.warnings)

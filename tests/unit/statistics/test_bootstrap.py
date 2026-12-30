@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 
 from curvestudio.data import XY
-from curvestudio.fitting import FitResult, FitStatus, fit_polynomial
+from curvestudio.fitting import FitResult, FitStatus, fit, fit_polynomial
 from curvestudio.models import ModelSpec, Parameter, register
 from curvestudio.models.registry import _clear_registry
 from curvestudio.statistics import (
@@ -493,3 +493,96 @@ def test_residual_bootstrap_slope_ci_coverage_is_near_nominal() -> None:
         covered += int(slope.ci_low <= truth <= slope.ci_high)
 
     assert 90 <= covered <= 99
+
+
+class BoundWarningFitter:
+    """Report a parameter at a bound on every ``every``-th converged replicate."""
+
+    def __init__(self, every: int = 4) -> None:
+        self.every = every
+        self.calls = 0
+        self._poly = PolynomialFitter(1)
+
+    def fit(self, data: XY) -> FitResult:
+        self.calls += 1
+        result = self._poly.fit(data)
+        if self.calls % self.every != 0:
+            return result
+        return result.model_copy(update={"warnings": ("PARAMETER_AT_BOUND: b1",)})
+
+    def predict(self, result: FitResult, x: Any) -> Any:
+        return self._poly.predict(result, x)
+
+
+class SingularCovarianceFitter:
+    """Withhold the covariance on every ``every``-th converged replicate."""
+
+    def __init__(self, every: int = 5) -> None:
+        self.every = every
+        self.calls = 0
+        self._poly = PolynomialFitter(1)
+
+    def fit(self, data: XY) -> FitResult:
+        self.calls += 1
+        result = self._poly.fit(data)
+        if self.calls % self.every != 0:
+            return result
+        return result.model_copy(update={"covariance": None, "warnings": ("SINGULAR_COVARIANCE",)})
+
+    def predict(self, result: FitResult, x: Any) -> Any:
+        return self._poly.predict(result, x)
+
+
+def test_parameter_at_bound_replicates_are_counted_as_failed() -> None:
+    data = line_data(n=30, seed=8)
+    result = fitted_line(data)
+    boot = bootstrap(data, BoundWarningFitter(every=4), result, n_boot=100, seed=5)
+
+    assert boot.n_failed == 25 and boot.n_converged == 75
+    assert any(
+        "25 replicate(s)" in reason and "PARAMETER_AT_BOUND" in reason for reason in boot.reasons
+    )
+    assert boot.status == "unreliable"
+
+
+def test_singular_covariance_replicates_are_counted_as_failed() -> None:
+    data = line_data(n=30, seed=8)
+    result = fitted_line(data)
+    boot = bootstrap(data, SingularCovarianceFitter(every=5), result, n_boot=100, seed=6)
+
+    assert boot.n_failed == 20 and boot.n_converged == 80
+    assert any("20 replicate(s)" in reason and "covariance" in reason for reason in boot.reasons)
+    assert boot.status == "unreliable"
+
+
+def test_case_bootstrap_of_a_decay_fit_is_not_dominated_by_degenerate_replicates() -> None:
+    from curvestudio.models import get_model
+    from curvestudio.models.starter import register_starter_models
+
+    _clear_registry()
+    register_starter_models()
+    spec = get_model("exp_decay_offset")
+    rng = np.random.default_rng(777)
+    x = np.linspace(0.0, 6.0, 15)
+    truth = (2.5, 1.2, 0.5)
+    names = [parameter.name for parameter in spec.parameters]
+    y = spec.evaluate(x, **dict(zip(names, truth, strict=True))) + 0.08 * rng.normal(size=15)
+    data = make_xy(x, y, fingerprint="fp-case-degenerate")
+    result = fit(spec, data)
+    assert result.status is FitStatus.CONVERGED
+    assert result.covariance is not None
+    analytic = np.sqrt(np.diag(np.asarray(result.covariance)))
+    start = {parameter.name: parameter.value for parameter in result.parameters}
+
+    boot = bootstrap(
+        data, NonlinearFitter(spec, start=start), result, kind="case", n_boot=200, seed=0
+    )
+
+    assert boot.n_failed > 0
+    assert boot.n_converged == len(boot.replicates)
+    assert boot.n_converged + boot.n_failed == boot.n_requested
+    assert any("standard errors" in reason for reason in boot.reasons)
+    assert boot.status == "unreliable"
+    by_name = {parameter.name: parameter for parameter in boot.parameters}
+    # Before filtering the degenerate replicates the SE of a was 3.5x the analytic value.
+    assert by_name["a"].std_err < 2.5 * float(analytic[0])

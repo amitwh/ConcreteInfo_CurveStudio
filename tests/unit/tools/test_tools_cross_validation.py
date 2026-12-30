@@ -280,6 +280,29 @@ def test_with_cross_validation_the_audit_detects_overfitting(scenarios) -> None:
     assert verdict is Verdict.NOT_APPLICABLE
 
 
+def test_weighted_cross_validation_verdict_does_not_flip_with_the_weight_scale() -> None:
+    # The audit's own weighted example (n=40, 5 folds): the correct quadratic and an
+    # overfit degree-10 polynomial, with inverse-variance weights multiplied by a common
+    # scale. The verdict must not depend on that scale.
+    rng = np.random.default_rng(2024)
+    x = np.linspace(0.0, 10.0, 40)
+    sigma = 0.5 + 0.3 * x
+    y = 2.0 + 1.5 * x - 0.4 * x**2 + rng.normal(0.0, 1.0, x.size) * sigma
+
+    verdicts: dict[int, list[Verdict]] = {2: [], 10: []}
+    for scale in (1.0, 1e-6, 1e6):
+        data = _xy(x, y, scale / sigma**2, tag=f"audit-scale-{scale}")
+        for degree in (2, 10):
+            spec = FitSpec(model=PolynomialRef(degree=degree), use_weights=True)
+            bundle = fit_dataset(data, spec)
+            assert bundle.result.status.value == "converged"
+            verdicts[degree].append(_cv_verdict(bundle, spec, 5))
+
+    assert set(verdicts[2]) == {Verdict.PASS}
+    assert len(set(verdicts[10])) == 1
+    assert Verdict.PASS not in verdicts[10]
+
+
 def test_the_data_as_uploaded_are_right_for_a_fit_that_ignored_its_weights() -> None:
     # A fit that ignored its weights recorded the fingerprint of the data without them, so
     # data= is compared only after the specification's weight choice has been made.

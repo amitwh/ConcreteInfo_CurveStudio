@@ -36,13 +36,13 @@ from scipy import stats as scipy_stats
 from curvestudio.data import Column
 from curvestudio.tools._errors import ToolError
 from curvestudio.tools._types import AuditCheck, Verdict
-from curvestudio.tools._wording import listing, num, p_threshold
+from curvestudio.tools._wording import joined, listing, num
 from curvestudio.tools.stats._base import (
     Counts,
     Estimate,
+    HypothesisTest,
     ToolResult,
     assumption,
-    check_level,
     list_excluded,
     p_text,
     pairs,
@@ -68,9 +68,6 @@ MIN_ROWS = 4
 CAUTION_P = 0.05
 """A p-value below this leaves an assumption in doubt."""
 
-FAIL_P = 0.001
-"""A p-value below this contradicts an assumption."""
-
 KMO_PASS = 0.80
 """A Kaiser-Meyer-Olkin measure at or above this is good for a component analysis."""
 
@@ -82,6 +79,10 @@ VARIANCE_TARGET = 80.0
 
 WARN_ROWS = 10
 """Fewer used rows than this makes the components unstable enough to warn about."""
+
+SINGULAR_RATIO = 1e-12
+"""The smallest eigenvalue of a correlation matrix, relative to the largest, below which it
+counts as singular."""
 
 _COMPONENT_COLUMNS: tuple[tuple[str, str, ColumnKind], ...] = (
     ("component", "Component", "int"),
@@ -100,7 +101,7 @@ _SCORE_COLUMNS: tuple[tuple[str, str, ColumnKind], ...] = (
 
 
 class PcaRequest(BaseModel):
-    """The columns, the scaling, the most components to show and the level."""
+    """The columns, the scaling and the most components to show."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -127,10 +128,6 @@ class PcaRequest(BaseModel):
             "component is shown."
         ),
         json_schema_extra={"label": "Most components to show"},
-    )
-    level: float = Field(
-        default=0.95,
-        description="The confidence level the result carries, between 0 and 1.",
     )
 
 
@@ -186,7 +183,51 @@ def _decompose(matrix: FloatArray) -> tuple[FloatArray, FloatArray]:
     return np.where(ordered < 0.0, 0.0, ordered), components
 
 
-def _bartlett(correlation: FloatArray, n: int) -> _Bartlett:
+def _singular_correlation(correlation: FloatArray) -> bool:
+    """Whether ``correlation`` is singular, decided by the ratio of its extreme eigenvalues.
+
+    A rank test rather than the sign of the determinant: at rounding level an exactly
+    collinear matrix can have a positive determinant and a tiny negative one, while its
+    smallest eigenvalue always falls below :data:`SINGULAR_RATIO` times the largest.
+    """
+    values = np.linalg.eigvalsh(correlation)
+    largest = float(values[-1])
+    if not math.isfinite(largest) or largest <= 0.0:
+        return True
+    return float(values[0]) < SINGULAR_RATIO * largest
+
+
+def _dependent_columns(correlation: FloatArray) -> tuple[int, ...]:
+    """The indices of columns the other columns reproduce exactly.
+
+    Each column is regressed on all the others without inverting the matrix, so the test is
+    safe on a singular matrix. A column whose variance left unexplained is at most
+    :data:`SINGULAR_RATIO` times its own is a column of a linear dependence.
+    """
+    size = correlation.shape[0]
+    found: list[int] = []
+    for index in range(size):
+        others = [other for other in range(size) if other != index]
+        sub = correlation[np.ix_(others, others)]
+        target = correlation[others, index]
+        coefficients, *_ = np.linalg.lstsq(sub, target, rcond=None)
+        unexplained = 1.0 - float(target @ coefficients)
+        if unexplained <= SINGULAR_RATIO:
+            found.append(index)
+    return tuple(found)
+
+
+def _singular_reason(names: Sequence[str], consequence: str) -> str:
+    """The sentence for a singular correlation matrix, naming its dependent columns if known."""
+    which = (
+        f"the columns {joined(names)} are linearly dependent"
+        if names
+        else "two or more columns are linearly dependent"
+    )
+    return f"The correlation matrix is singular, because {which}, so {consequence}."
+
+
+def _bartlett(correlation: FloatArray, n: int, names: Sequence[str] = ()) -> _Bartlett:
     """Bartlett's test of sphericity of ``correlation`` on ``n`` rows.
 
     The null hypothesis is that the columns are uncorrelated, so the correlation matrix is an
@@ -196,16 +237,21 @@ def _bartlett(correlation: FloatArray, n: int) -> _Bartlett:
     """
     size = correlation.shape[0]
     df = float(size * (size - 1) // 2)
+    if _singular_correlation(correlation):
+        dependents = [names[index] for index in _dependent_columns(correlation)] if names else []
+        return _Bartlett(
+            statistic=None,
+            df=df,
+            p_value=None,
+            reason=_singular_reason(dependents, "its determinant and the test are undefined"),
+        )
     sign, log_determinant = np.linalg.slogdet(correlation)
     if sign <= 0.0 or not math.isfinite(float(log_determinant)):
         return _Bartlett(
             statistic=None,
             df=df,
             p_value=None,
-            reason=(
-                "The correlation matrix is singular, because two columns are exactly "
-                "collinear, so its determinant and the test are undefined."
-            ),
+            reason=_singular_reason((), "its determinant and the test are undefined"),
         )
     statistic = -(n - 1.0 - (2.0 * size + 5.0) / 6.0) * float(log_determinant)
     p_value = float(scipy_stats.chi2.sf(statistic, df))
@@ -220,6 +266,8 @@ def _kaiser_meyer_olkin(correlation: FloatArray) -> float | None:
     singular matrix, or one whose columns share no variance at all, has no measure.
     """
     size = correlation.shape[0]
+    if _singular_correlation(correlation):
+        return None
     sign, log_determinant = np.linalg.slogdet(correlation)
     if sign <= 0.0 or not math.isfinite(float(log_determinant)):
         return None
@@ -253,6 +301,14 @@ def _sphericity_verdict(p_value: float | None) -> Verdict:
     return Verdict.FAIL
 
 
+def _sphericity_threshold() -> str:
+    """The sphericity rule actually applied: small p passes, as the null is uncorrelated."""
+    return (
+        f"p < {num(CAUTION_P)} pass; {num(CAUTION_P)} <= p < {num(2.0 * CAUTION_P)} "
+        f"caution; p >= {num(2.0 * CAUTION_P)} fail"
+    )
+
+
 def _sphericity_check(found: _Bartlett) -> AuditCheck:
     """Bartlett's test as a check of whether the columns are correlated enough to summarise."""
     if found.statistic is None or found.p_value is None:
@@ -274,28 +330,53 @@ def _sphericity_check(found: _Bartlett) -> AuditCheck:
         "little to them.",
         Verdict.FAIL: "The columns are close to uncorrelated; components may not summarise them.",
     }
+    degrees = "degree" if found.df == 1.0 else "degrees"
     return assumption(
         "sphericity",
         titles[verdict],
         verdict,
         "Bartlett's test of sphericity gives chi-square = "
-        f"{num(found.statistic)} on {num(found.df)} degrees of freedom, "
+        f"{num(found.statistic)} on {num(found.df)} {degrees} of freedom, "
         f"{p_text(found.p_value)}.",
         statistic=f"chi-square = {num(found.statistic)}",
-        threshold=p_threshold(CAUTION_P, FAIL_P),
+        threshold=_sphericity_threshold(),
         next_step=next_steps[verdict],
     )
 
 
-def _factorability_check(measure: float | None) -> AuditCheck:
+def _factorability_check(
+    measure: float | None,
+    columns: int,
+    singular_names: Sequence[str] = (),
+) -> AuditCheck:
     """The Kaiser-Meyer-Olkin measure as a check of how well components can summarise."""
-    if measure is None:
+    if columns < 3:
         return assumption(
             "factorability",
-            "The Kaiser-Meyer-Olkin measure could not be computed",
+            "The Kaiser-Meyer-Olkin measure is not applicable with two columns",
             Verdict.NOT_APPLICABLE,
-            "The correlation matrix is singular or its columns share no variance, so the "
-            "partial correlations are undefined.",
+            "With two columns the partial correlation equals the correlation, so the "
+            "Kaiser-Meyer-Olkin measure is 0.5 whatever the correlation between them; it is "
+            "not a useful check here.",
+        )
+    if measure is None:
+        if singular_names:
+            title = "The correlation matrix is singular, so the KMO measure is undefined"
+            evidence = _singular_reason(
+                singular_names,
+                "the partial correlations and the Kaiser-Meyer-Olkin measure are undefined",
+            )
+        else:
+            title = "The Kaiser-Meyer-Olkin measure could not be computed"
+            evidence = (
+                "The correlation matrix is singular or its columns share no variance, so the "
+                "partial correlations are undefined."
+            )
+        return assumption(
+            "factorability",
+            title,
+            Verdict.NOT_APPLICABLE,
+            evidence,
         )
     if measure >= KMO_PASS:
         verdict = Verdict.PASS
@@ -320,6 +401,23 @@ def _factorability_check(measure: float | None) -> AuditCheck:
             f"caution; KMO < {num(KMO_CAUTION)} fail"
         ),
         next_step=next_step,
+    )
+
+
+def _sphericity_test(found: _Bartlett) -> HypothesisTest:
+    """Bartlett's test of sphericity as the result's one hypothesis test."""
+    return HypothesisTest(
+        name="Bartlett's test of sphericity",
+        method="Bartlett's test of sphericity, chi-square approximation",
+        null_hypothesis="the columns are uncorrelated",
+        statistic=found.statistic,
+        df=found.df,
+        p_value=found.p_value,
+        p_value_text=p_text(found.p_value),
+        effect=(
+            None if found.statistic is None else Estimate(label="Chi-square", value=found.statistic)
+        ),
+        reason=found.reason,
     )
 
 
@@ -490,7 +588,6 @@ def run_pca(request: BaseModel) -> ToolResult:
 
 def _analyse(request: PcaRequest) -> ToolResult:
     """The components themselves, once the request is known to be this tool's own."""
-    check_level(request.level)
     offered = len(request.columns)
     if not MIN_COLUMNS <= offered <= MAX_COLUMNS:
         raise ToolError(
@@ -543,8 +640,13 @@ def _analyse(request: PcaRequest) -> ToolResult:
     available = len(kept)
     shown = available if request.max_components is None else min(request.max_components, available)
     correlation = matrix if request.standardise else _correlation(data)
-    sphericity = _bartlett(correlation, n_used)
-    factorability = _kaiser_meyer_olkin(correlation)
+    sphericity = _bartlett(correlation, n_used, names)
+    singular_names = (
+        tuple(names[index] for index in _dependent_columns(correlation))
+        if _singular_correlation(correlation)
+        else ()
+    )
+    factorability = _kaiser_meyer_olkin(correlation) if available >= 3 else None
     tables: list[Table] = [
         _components_table(eigenvalues, percentages, cumulative, components, names, shown),
         _scores_table(scores, shown),
@@ -557,7 +659,7 @@ def _analyse(request: PcaRequest) -> ToolResult:
     return ToolResult(
         tool="pca",
         title="Principal component analysis",
-        level=request.level,
+        level=None,
         estimates=(
             Estimate(
                 label="Variance explained by the first component",
@@ -572,7 +674,11 @@ def _analyse(request: PcaRequest) -> ToolResult:
                 value=float(_components_for_target(cumulative)),
             ),
         ),
-        assumptions=(_sphericity_check(sphericity), _factorability_check(factorability)),
+        tests=(_sphericity_test(sphericity),),
+        assumptions=(
+            _sphericity_check(sphericity),
+            _factorability_check(factorability, available, singular_names),
+        ),
         warnings=_warnings(dropped, shown, available, n_used),
         interpretation=_interpretation(components, names, percentages),
         methods_fragment=_methods(request.standardise),

@@ -15,6 +15,7 @@ values or a sample that is too small give ``status="not_applicable"`` with a ``r
 Only a programming error - residuals and fitted values of different lengths - is raised.
 """
 
+import hashlib
 import warnings
 from typing import Literal
 
@@ -27,6 +28,7 @@ from scipy import stats as scipy_stats
 from curvestudio.fitting import FitStatus
 from curvestudio.fitting.metrics import FiniteFloat
 from curvestudio.statistics import FitView, StatisticsError
+from curvestudio.statistics.view import is_exact_fit
 
 FloatArray = NDArray[np.float64]
 
@@ -42,14 +44,14 @@ _ANDERSON_MIN_N = 8
 _SHAPIRO_LARGE_N = 5000
 """Above this many residuals SciPy's Shapiro-Wilk p-value is an approximation."""
 
-_EXACT_FIT_RATIO = 1e-10
-"""The fit counts as exact when the residuals are this small relative to the data scale."""
-
-_OFFSET_FLOOR_RATIO = 1e-4
-"""Rounding in a large ``y`` offset reaches this fraction of ``max|y|``; it floors the scale."""
-
 _CONSTANT_FITTED_RATIO = 1e-12
 """Fitted values spanning less than this fraction of their magnitude count as constant."""
+
+_LJUNG_BOX_SIMULATIONS = 2000
+"""Parametric-bootstrap residual sets used for the fitted-model Ljung-Box p-value."""
+
+_LJUNG_BOX_BOOTSTRAP_MAX_N = 1000
+"""Above this many residuals the parametric bootstrap is skipped for the chi-square reference."""
 
 _NORMALITY_NULL = (
     "The residuals are drawn from a normal distribution (mean and variance estimated)."
@@ -102,6 +104,8 @@ _METADATA: dict[str, tuple[str, tuple[str, ...], tuple[str, ...]]] = {
             "isolate the variance.",
             "With a large sample small departures are significant, so the size of the "
             "statistic matters as much as its p-value.",
+            "With fewer than about 50 points the actual significance level on fitted residuals "
+            "is unreliable: it ranges from about 0.1 % to 9 % at a nominal 5 %.",
         ),
     ),
     "ljung_box": (
@@ -111,11 +115,16 @@ _METADATA: dict[str, tuple[str, tuple[str, ...], tuple[str, ...]]] = {
             "The observations are equally spaced in the ordering used.",
             "The model is correctly specified; a misspecified mean leaves autocorrelation "
             "in the residuals.",
+            "On residuals of a fitted model the bootstrap null uses Gaussian errors projected "
+            "through the linearised hat matrix of the weighted Jacobian at the estimates.",
         ),
         (
             "The result depends on the lag count; a large lag spends degrees of freedom on "
             "high-order structure.",
-            "The chi-square distribution is an asymptotic approximation.",
+            "The chi-square distribution is an asymptotic approximation and ignores the "
+            "parameters estimated by the fit, so on fitted residuals its p-value runs low; "
+            "run_diagnostics replaces it with a parametric bootstrap through the linearised "
+            "hat matrix.",
             "The ordering is the ascending-x order, so the test assumes x is a sensible "
             "time-like order.",
         ),
@@ -416,8 +425,83 @@ def breusch_pagan(residuals: FloatArray, fitted: FloatArray) -> DiagnosticTest:
     )
 
 
+def _ljung_box_statistic(values: FloatArray, lags: int) -> float:
+    """``Q = n (n + 2) sum(rho_k**2 / (n - k))`` of one residual vector (not constant)."""
+    n = int(values.size)
+    centred = values - float(np.mean(values))
+    denominator = float(centred @ centred)
+    total = 0.0
+    for lag in range(1, lags + 1):
+        rho = float(centred[: n - lag] @ centred[lag:]) / denominator
+        total += rho**2 / (n - lag)
+    return n * (n + 2) * total
+
+
+def _bootstrap_seed(n: int, lags: int) -> int:
+    """Deterministic seed derived from the residual count and lag count.
+
+    Deriving it from the exact residual bytes would make the p-value jump when the same
+    data rows arrive in a different order and the fit changes in its last bits; the seed
+    need only identify the simulation run, not the data values.
+    """
+    payload = n.to_bytes(8, "little") + lags.to_bytes(8, "little")
+    return int.from_bytes(hashlib.blake2b(payload, digest_size=8).digest(), "little")
+
+
+def _projection_basis(weighted_jacobian: FloatArray) -> FloatArray:
+    """Orthonormal basis of the column space of the weighted Jacobian (the hat matrix factors)."""
+    jacobian = np.asarray(weighted_jacobian, dtype=np.float64)
+    if jacobian.ndim != 2:
+        raise StatisticsError(
+            "INVALID_ARGUMENT",
+            f"the weighted Jacobian must be two-dimensional, got shape {jacobian.shape}",
+        )
+    u, singular, _ = np.linalg.svd(jacobian, full_matrices=False)
+    if singular.size == 0 or singular[0] == 0.0:
+        return u[:, :0]
+    cutoff = max(jacobian.shape) * np.finfo(np.float64).eps * singular[0]
+    rank = int(np.count_nonzero(singular > cutoff))
+    return u[:, :rank]
+
+
+def _bootstrap_ljung_box_p(
+    statistic: float,
+    used: int,
+    basis: FloatArray,
+    residuals: FloatArray,
+) -> tuple[float, int, int]:
+    """Parametric-bootstrap p-value of ``Q``, its seed and the number of usable simulations.
+
+    Gaussian errors are drawn, projected through ``I - H`` with ``H = U U'`` from the
+    weighted Jacobian, demeaned and passed through the same Ljung-Box statistic.
+    """
+    n = int(residuals.size)
+    seed = _bootstrap_seed(n, used)
+    rng = np.random.default_rng(seed)
+    draws = rng.standard_normal((_LJUNG_BOX_SIMULATIONS, n))
+    projected = draws - (draws @ basis) @ basis.T
+    centred = projected - projected.mean(axis=1, keepdims=True)
+    denominators = np.einsum("ij,ij->i", centred, centred)
+    valid = denominators > 0.0
+    if not bool(np.any(valid)):
+        return float("nan"), seed, 0
+    safe = np.where(valid, denominators, 1.0)
+    total = np.zeros(_LJUNG_BOX_SIMULATIONS, dtype=np.float64)
+    for lag in range(1, used + 1):
+        rho = np.einsum("ij,ij->i", centred[:, : n - lag], centred[:, lag:]) / safe
+        total += rho * rho / (n - lag)
+    simulated = n * (n + 2) * total
+    surpass = int(np.count_nonzero(simulated[valid] >= statistic))
+    usable = int(np.count_nonzero(valid))
+    return (1.0 + surpass) / (float(usable) + 1.0), seed, usable
+
+
 def ljung_box(
-    residuals: FloatArray, lags: int | None = None, *, tied_x: bool = False
+    residuals: FloatArray,
+    lags: int | None = None,
+    *,
+    tied_x: bool = False,
+    weighted_jacobian: FloatArray | None = None,
 ) -> DiagnosticTest:
     """Ljung-Box test for serial correlation of the residuals.
 
@@ -425,8 +509,23 @@ def ljung_box(
     clamp is stated in ``reason``.  ``tied_x`` says that the ordering used has duplicated
     x values, which makes that order ambiguous.  The statistic is
     ``Q = n (n + 2) sum(rho_k**2 / (n - k))`` over ``k = 1..lags``, with the ``rho_k`` the
-    autocorrelations of the demeaned residuals, and it is compared with a chi-square with
-    ``lags`` degrees of freedom.
+    autocorrelations of the demeaned residuals.
+
+    Excess residuals change the null distribution of ``Q``: fitting a model projects the
+    errors through the hat matrix ``H = U U'`` of the weighted Jacobian and leaves
+    stochastically larger ``Q`` than ``chi-square(lags)``.  When ``weighted_jacobian`` is
+    given (the weighted Jacobian at the estimates, in the same order as ``residuals``),
+    the p-value is therefore a parametric bootstrap: Gaussian errors are drawn, projected
+    through ``I - H``, and the same ``Q`` recomputed, with a deterministic seed derived
+    from the residual count and lag count.  Without it the chi-square p-value is returned,
+    which is
+    valid for an externally supplied series but runs low on fitted residuals.  For more
+    than 1000 residuals the bootstrap is skipped and the chi-square value is returned.
+
+    Raises:
+        StatisticsError: ``INVALID_ARGUMENT`` when ``weighted_jacobian`` is not
+            two-dimensional; ``DATA_MISMATCH`` when its row count differs from the
+            residual count.
     """
     values = _as_vector(residuals, "residuals")
     unusable = _unusable(values)
@@ -441,20 +540,52 @@ def ljung_box(
             f"the lag count was clamped from {requested} to {used}; it must lie between 1 "
             f"and {n - 1} for {n} residuals"
         )
-    centred = values - float(np.mean(values))
-    denominator = float(centred @ centred)
-    total = 0.0
-    for lag in range(1, used + 1):
-        rho = float(centred[: n - lag] @ centred[lag:]) / denominator
-        total += rho**2 / (n - lag)
-    statistic = n * (n + 2) * total
+    statistic = _ljung_box_statistic(values, used)
+    extra_limitations: list[str] = [_TIED_X_LIMITATION] if tied_x else []
+    if weighted_jacobian is None:
+        p_value = float(scipy_stats.chi2.sf(statistic, used))
+    else:
+        jacobian = np.asarray(weighted_jacobian, dtype=np.float64)
+        if jacobian.ndim != 2 or jacobian.shape[0] != n:
+            raise StatisticsError(
+                "DATA_MISMATCH",
+                f"the weighted Jacobian has shape {jacobian.shape}, expected ({n}, k)",
+            )
+        basis = _projection_basis(jacobian)
+        if n - int(basis.shape[1]) <= 0:
+            return _not_applicable(
+                "ljung_box",
+                "the fitted model leaves no residual degrees of freedom, so the residual "
+                "projection is identically zero",
+            )
+        if n > _LJUNG_BOX_BOOTSTRAP_MAX_N:
+            p_value = float(scipy_stats.chi2.sf(statistic, used))
+            extra_limitations.append(
+                f"The parametric bootstrap was skipped because there are more than "
+                f"{_LJUNG_BOX_BOOTSTRAP_MAX_N} residuals; the chi-square p-value is an "
+                "approximation that ignores the estimated parameters."
+            )
+        else:
+            p_value, seed, usable = _bootstrap_ljung_box_p(statistic, used, basis, values)
+            if not np.isfinite(p_value):
+                p_value = float(scipy_stats.chi2.sf(statistic, used))
+                extra_limitations.append(
+                    "The parametric-bootstrap simulations gave empty residual projections; "
+                    "the chi-square p-value is used."
+                )
+            else:
+                extra_limitations.append(
+                    f"The p-value is a parametric-bootstrap value from {usable} simulated "
+                    f"residual sets drawn under the fitted model and projected through the "
+                    f"linearised hat matrix of the weighted Jacobian (seed {seed})."
+                )
     return _ok(
         "ljung_box",
         statistic=statistic,
-        p_value=float(scipy_stats.chi2.sf(statistic, used)),
+        p_value=p_value,
         df=float(used),
         reason=reason,
-        extra_limitations=(_TIED_X_LIMITATION,) if tied_x else (),
+        extra_limitations=tuple(extra_limitations),
     )
 
 
@@ -504,26 +635,20 @@ def run_diagnostics(view: FitView, lags: int | None = None) -> DiagnosticsReport
     fitted = view.fitted[order]
     tied = bool(np.unique(view.x).size != view.x.size)
 
-    if _is_exact_fit(view):
+    if is_exact_fit(view):
         reason = (
             "the fit is exact (the residuals are zero to machine precision), so the tests "
             "carry no information"
         )
         return DiagnosticsReport(tests=tuple(_not_applicable(name, reason) for name in _TEST_NAMES))
 
+    weighted_jacobian = view.weighted_jacobian[order]
     return DiagnosticsReport(
         tests=(
             shapiro_wilk(residuals),
             anderson_darling(residuals),
             breusch_pagan(residuals, fitted),
-            ljung_box(residuals, lags, tied_x=tied),
+            ljung_box(residuals, lags, tied_x=tied, weighted_jacobian=weighted_jacobian),
             durbin_watson(residuals, tied_x=tied),
         )
     )
-
-
-def _is_exact_fit(view: FitView) -> bool:
-    """Whether the residuals are zero to machine precision relative to the data scale."""
-    data_scale = max(float(np.ptp(view.y)), _OFFSET_FLOOR_RATIO * float(np.max(np.abs(view.y))))
-    residual_scale = float(np.max(np.abs(view.residuals)))
-    return residual_scale <= _EXACT_FIT_RATIO * data_scale

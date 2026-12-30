@@ -106,9 +106,9 @@ def _split_gaussian(x: FloatArray, *, a: float, mu: float, s1: float, s2: float)
 
 
 def _power_tail(x: FloatArray, *, a: float, mu: float, w: float, b: float) -> FloatArray:
-    """A peak whose height falls off as the power ``b`` of the distance from ``mu``."""
-    u = np.abs((np.asarray(x, dtype=np.float64) - mu) / w)
-    return np.asarray(a / (1.0 + u) ** b)
+    """A smooth peak whose height falls off as the power ``b`` of the distance from ``mu``."""
+    u = (np.asarray(x, dtype=np.float64) - mu) / w
+    return np.asarray(a / (1.0 + u**2) ** (b / 2.0))
 
 
 def _two_gaussian(

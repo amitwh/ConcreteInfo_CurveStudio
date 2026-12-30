@@ -77,7 +77,7 @@ SEPARATION_PROBABILITY = 1e-8
 """A fitted probability this close to 0 or 1 suggests complete or quasi-complete separation."""
 
 SEPARATION_COEFFICIENT = 25.0
-"""A coefficient larger than this in magnitude suggests separation."""
+"""A coefficient times the predictor's standard deviation larger than this suggests separation."""
 
 COLLINEAR_RTOL = 1e-10
 """A predictor counts as collinear with the others when the design's smallest singular value
@@ -197,6 +197,7 @@ class _Model(NamedTuple):
     aic: float
     fitted: FloatArray
     covariance: FloatArray
+    covariance_fallback: bool
     converged: bool
     last_change: float | None
 
@@ -321,13 +322,19 @@ def _require_varying(names: Sequence[str], columns: Sequence[FloatArray]) -> Non
 
 
 def _require_independent(names: Sequence[str], design: FloatArray) -> None:
-    """Refuse predictors whose design matrix has dependent columns."""
-    singular = np.linalg.svd(design, compute_uv=False)
+    """Refuse predictors whose design matrix has dependent columns.
+
+    The columns are scaled to unit norm before the singular-value test, so a predictor on a
+    very different scale from the others is not mistaken for a dependent one.
+    """
+    norms = np.linalg.norm(design, axis=0)
+    scaled = design / np.where(norms > 0.0, norms, 1.0)
+    singular = np.linalg.svd(scaled, compute_uv=False)
     independent = int(np.count_nonzero(singular > COLLINEAR_RTOL * singular[0]))
     if independent < design.shape[1]:
         raise ToolError(
             "COLLINEAR",
-            f"the predictors {listing(list(names), 'predictor')} are exactly collinear, so "
+            f"the {listing(list(names), 'predictor')} are exactly collinear, so "
             "their separate coefficients cannot be estimated",
         )
 
@@ -351,7 +358,9 @@ def _fit(design: FloatArray, outcome: FloatArray, level: float) -> _Model:
     Iteratively reweighted least squares (Newton-Raphson), at most :data:`MAX_ITERATIONS`
     steps, converged when the log-likelihood changes by less than :data:`CONVERGENCE`. The
     standard errors are the square roots of the diagonal of the inverse information matrix at
-    the last iterate, by the pseudo-inverse when that matrix is singular.
+    the last iterate, computed after scaling the matrix to unit diagonal so predictors on very
+    different scales do not lose their directions; the pseudo-inverse is the fallback when the
+    matrix is singular.
 
     Raises:
         ToolError: ``INVALID_OPTION`` for a confidence level outside (0, 1).
@@ -392,7 +401,19 @@ def _fit(design: FloatArray, outcome: FloatArray, level: float) -> _Model:
     probability = scipy_special.expit(eta)
     weights = probability * (1.0 - probability)
     information = design.T @ (design * weights[:, None])
-    covariance = np.linalg.pinv(information, hermitian=True)
+    diagonal = np.diag(information)
+    covariance_fallback = False
+    if bool(np.all(np.isfinite(diagonal))) and bool(np.all(diagonal > 0.0)):
+        scale = 1.0 / np.sqrt(diagonal)
+        scaled_information = information * scale[:, None] * scale[None, :]
+        try:
+            covariance = scale[:, None] * np.linalg.inv(scaled_information) * scale[None, :]
+        except np.linalg.LinAlgError:
+            covariance = np.linalg.pinv(information, hermitian=True)
+            covariance_fallback = True
+    else:
+        covariance = np.linalg.pinv(information, hermitian=True)
+        covariance_fallback = True
     se = np.sqrt(np.maximum(np.diag(covariance), 0.0))
     defined = (se > 0.0) & np.isfinite(se) & np.isfinite(beta)
     statistic = np.zeros(parameters, dtype=np.float64)
@@ -419,6 +440,7 @@ def _fit(design: FloatArray, outcome: FloatArray, level: float) -> _Model:
         aic=2.0 * parameters - 2.0 * log_likelihood,
         fitted=probability,
         covariance=covariance,
+        covariance_fallback=covariance_fallback,
         converged=converged,
         last_change=last_change,
     )
@@ -459,10 +481,21 @@ def _threshold_rates(outcome: FloatArray, fitted: FloatArray) -> tuple[float, fl
 
 
 def _deciles(fitted: FloatArray) -> list[NDArray[np.intp]]:
-    """The row indices sorted by fitted probability, split into at most ten nearly equal groups."""
-    groups = min(MAX_GROUPS, fitted.size)
-    order = np.argsort(fitted, kind="stable")
-    return [np.asarray(group, dtype=np.intp) for group in np.array_split(order, groups)]
+    """The rows grouped by fitted probability, at the unique quantiles, ties kept together.
+
+    The cut points are ``unique(quantile(fitted, probs=seq(0, 1, 1/g)))`` as in R's
+    ``ResourceSelection::hoslem.test``: rows with the same fitted probability never fall into
+    different groups, and the number of resulting groups can be fewer than ``g`` when there
+    are ties.
+    """
+    requested = min(MAX_GROUPS, fitted.size)
+    if requested < 2:
+        return [np.arange(fitted.size, dtype=np.intp)]
+    breaks = np.unique(np.quantile(fitted, np.linspace(0.0, 1.0, requested + 1)))
+    if breaks.size < 2:
+        return [np.arange(fitted.size, dtype=np.intp)]
+    codes = np.digitize(fitted, breaks[1:-1], right=True)
+    return [np.flatnonzero(codes == index).astype(np.intp) for index in range(breaks.size - 1)]
 
 
 class _Calibration(NamedTuple):
@@ -692,8 +725,9 @@ def _calibration_plot(
         y=y,
         lines=(Line(x0=0.0, y0=0.0, x1=1.0, y1=1.0, label="Perfect calibration"),),
         note=(
-            "Each point is one group of the rows sorted by fitted probability; a point on the "
-            "line means the predicted probability matched the observed proportion."
+            "Each point is one group of the rows grouped by fitted probability at its deciles, "
+            "with tied fitted values kept together; a point on the line means the predicted "
+            "probability matched the observed proportion."
         ),
     )
 
@@ -717,11 +751,12 @@ def _likelihood_ratio_test(model: _Model, mcfadden: float) -> HypothesisTest:
     )
 
 
-def _wald_tests(model: _Model, names: Sequence[str]) -> tuple[HypothesisTest, ...]:
+def _wald_tests(model: _Model, names: Sequence[str], separated: bool) -> tuple[HypothesisTest, ...]:
     """One two-sided Wald z test per coefficient, with the coefficient and its interval."""
     tests: list[HypothesisTest] = []
     for index, term in enumerate((INTERCEPT, *names)):
         defined = bool(model.defined[index])
+        separation_unreliable = separated and index > 0
         effect = Estimate(
             label=term,
             value=float(model.beta[index]),
@@ -729,47 +764,81 @@ def _wald_tests(model: _Model, names: Sequence[str]) -> tuple[HypothesisTest, ..
             lower=_optional(model.lower, model.bounded, index),
             upper=_optional(model.upper, model.bounded, index),
         )
+        p_value = None if separation_unreliable else _optional(model.p_value, model.defined, index)
+        if separation_unreliable:
+            reason = (
+                "complete or quasi-complete separation makes the Wald test unreliable; "
+                "the likelihood-ratio test is still reported"
+            )
+        elif not defined:
+            reason = "the information matrix leaves this coefficient's standard error undefined"
+        else:
+            reason = None
         tests.append(
             HypothesisTest(
                 name=f"{term} Wald test, two-sided",
                 method="Wald z test, two-sided",
                 null_hypothesis=f"the coefficient of {term} is zero",
                 statistic=_optional(model.statistic, model.defined, index),
-                p_value=_optional(model.p_value, model.defined, index),
-                p_value_text=p_text(_optional(model.p_value, model.defined, index)),
+                p_value=p_value,
+                p_value_text=p_text(p_value),
                 effect=effect,
-                reason=None
-                if defined
-                else "the information matrix leaves this coefficient's standard error undefined",
+                reason=reason,
             )
         )
     return tuple(tests)
 
 
-def _separating_predictor(model: _Model) -> int:
-    """The predictor whose coefficient is largest in magnitude, as an index into ``names``."""
-    return int(np.argmax(np.abs(model.beta[1:]))) if model.k else 0
+def _standardised_effects(model: _Model, predictors: Sequence[FloatArray]) -> tuple[float, ...]:
+    """Each predictor's coefficient times its own standard deviation, in magnitude."""
+    return tuple(
+        abs(float(model.beta[index + 1])) * float(np.std(values))
+        for index, values in enumerate(predictors)
+    )
 
 
-def _separation_warning(model: _Model, names: Sequence[str]) -> str | None:
-    """A warning when the fit looks completely or quasi-completely separated, else ``None``."""
+def _separating_predictor(standardised: Sequence[float]) -> int:
+    """The predictor whose standardised effect is largest, as an index into ``names``."""
+    return int(np.argmax(standardised)) if standardised else 0
+
+
+def _separation_state(
+    model: _Model, predictors: Sequence[FloatArray]
+) -> tuple[bool, tuple[float, ...]]:
+    """Whether the fit looks separated, and each predictor's standardised effect."""
     extreme = bool(
         np.any(model.fitted < SEPARATION_PROBABILITY)
         or np.any(model.fitted > 1.0 - SEPARATION_PROBABILITY)
     )
-    largest = float(np.max(np.abs(model.beta[1:]))) if model.k else 0.0
-    large = largest > SEPARATION_COEFFICIENT
-    if not extreme and not large:
+    standardised = _standardised_effects(model, predictors)
+    largest = max(standardised) if standardised else 0.0
+    return extreme or largest > SEPARATION_COEFFICIENT, standardised
+
+
+def _separation_warning(
+    model: _Model,
+    names: Sequence[str],
+    predictors: Sequence[FloatArray],
+    separated: bool,
+    standardised: Sequence[float],
+) -> str | None:
+    """A warning when the fit looks completely or quasi-completely separated, else ``None``."""
+    if not separated:
         return None
-    index = _separating_predictor(model)
+    extreme = bool(
+        np.any(model.fitted < SEPARATION_PROBABILITY)
+        or np.any(model.fitted > 1.0 - SEPARATION_PROBABILITY)
+    )
+    index = _separating_predictor(standardised)
     name = names[index]
+    largest = float(standardised[index]) if standardised else 0.0
     reasons = []
     if extreme:
         reasons.append("a fitted probability comes within 1e-8 of 0 or 1")
-    if large:
+    if largest > SEPARATION_COEFFICIENT:
         reasons.append(
-            f"the coefficient of {name} is {num(float(model.beta[index + 1]))} in magnitude, "
-            f"above {num(SEPARATION_COEFFICIENT)}"
+            f"one standard deviation of {name} moves the log odds by "
+            f"{num(largest)} in magnitude, above {num(SEPARATION_COEFFICIENT)}"
         )
     return (
         "The fit looks like complete or quasi-complete separation: "
@@ -843,8 +912,9 @@ def _methods(event: str, other: str) -> str:
         "minus the exponential of two over n times the null log-likelihood. The area under the "
         "ROC curve is the probability that a randomly chosen event row scores above a randomly "
         "chosen non-event row, with ties counted as one half. The Hosmer-Lemeshow statistic "
-        "sorts the rows by fitted probability into at most ten groups and compares the observed "
-        "and expected event counts in each."
+        "groups the rows by fitted probability at the unique decile cut points of those "
+        "probabilities, keeping tied fitted values in the same group, into at most ten groups, "
+        "and compares the observed and expected event counts in each."
     )
 
 
@@ -887,11 +957,18 @@ def _analyse(request: LogisticRequest) -> ToolResult:
     sensitivity, specificity, accuracy = _threshold_rates(cases.y, model.fitted)
     groups = _deciles(model.fitted)
     calibration = _hosmer_lemeshow(groups, cases.y, model.fitted)
+    separated, standardised = _separation_state(model, cases.predictors)
     warnings = [
         warning
         for warning in (
             _convergence_warning(model),
-            _separation_warning(model, names),
+            (
+                "the information matrix is singular, so the standard errors come from a "
+                "pseudo-inverse and may be unreliable"
+                if model.covariance_fallback
+                else None
+            ),
+            _separation_warning(model, names, cases.predictors, separated, standardised),
         )
         if warning is not None
     ]
@@ -933,7 +1010,10 @@ def _analyse(request: LogisticRequest) -> ToolResult:
         title="Logistic regression",
         level=request.level,
         estimates=estimates,
-        tests=(_likelihood_ratio_test(model, mcfadden), *_wald_tests(model, names)),
+        tests=(
+            _likelihood_ratio_test(model, mcfadden),
+            *_wald_tests(model, names, separated),
+        ),
         assumptions=assumptions,
         warnings=tuple(warnings),
         interpretation=_interpretation(model, names, cases, request.level),
