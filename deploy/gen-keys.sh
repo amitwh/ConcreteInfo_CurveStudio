@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Generates the RS256 key pair CurveStudio signs its JWTs with, and prints ready-to-paste
-# .env lines (single-line, \n-escaped PEM). Nothing is written outside a private temp dir.
+# .env lines (single-line, \n-escaped PEM). Nothing is written outside a private temp dir;
+# the shell creates the redirected .env itself, so set umask first:
 #
-#   cd deploy && ./gen-keys.sh >> .env
+#   cd deploy && (umask 077; ./gen-keys.sh >> .env)
 #
 # Requires openssl. The private key never leaves your terminal; only paste the output into
 # deploy/.env, which is git-ignored and excluded from the docker build context.
@@ -11,7 +12,7 @@ set -euo pipefail
 
 if [ -t 1 ]; then
   echo "gen-keys: refusing to print a private key to a terminal." >&2
-  echo "gen-keys: redirect or append to a file instead:  ./gen-keys.sh >> .env" >&2
+  echo "gen-keys: redirect or append to a file instead:  (umask 077; ./gen-keys.sh >> .env)" >&2
   exit 1
 fi
 

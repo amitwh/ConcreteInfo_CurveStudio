@@ -24,7 +24,7 @@ COPY docs/help-content.md /docs/help-content.md
 RUN npm run build
 
 # --- stage 2: the API + SPA runtime --------------------------------------------------------------
-FROM python:3.14-slim
+FROM python:3.14.4-slim
 
 ENV TZ=Asia/Kolkata \
     PYTHONUNBUFFERED=1 \

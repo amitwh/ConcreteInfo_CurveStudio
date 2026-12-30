@@ -11,7 +11,7 @@ Everything lives in `deploy/`:
 | `Dockerfile` | multi-stage image: Node builds the SPA, Python 3.14 runs the API (non-root, uid 10001) |
 | `docker-compose.yml` | app + PostgreSQL 17 + Caddy 2, healthchecks, named volumes |
 | `Caddyfile` | automatic HTTPS for your domain, gzip/zstd, security headers |
-| `.env.example` | every environment variable with safe placeholders |
+| `.env.example` | the common self-hosting variables with safe placeholders (the complete list is in `apps/api/.env.example`) |
 | `gen-keys.sh` | generates the JWT signing pair and prints `.env` lines |
 | `smoke.sh` | end-to-end check against any running deployment |
 | `backup.sh` / `restore.sh` | timestamped `pg_dump` / restore through the compose stack |
@@ -30,15 +30,20 @@ Everything lives in `deploy/`:
 git clone https://github.com/amitwh/ConcreteInfo_CurveStudio.git   # or your fork
 cd ConcreteInfo_CurveStudio/deploy
 cp .env.example .env
-$EDITOR .env          # set CURVESTUDIO_DOMAIN and both CHANGE_ME passwords
-./gen-keys.sh >> .env # JWT signing keys; then delete the two empty placeholder lines
+$EDITOR .env          # set CURVESTUDIO_DOMAIN, CURVESTUDIO_APP_URL, both CHANGE_ME passwords,
+                      # CURVESTUDIO_SMTP_* and CURVESTUDIO_ADMIN_EMAILS (see step 1 below)
+(umask 077; ./gen-keys.sh >> .env)  # JWT signing keys; then delete the two empty placeholder lines
 docker compose up -d --build
 docker compose ps     # wait for app to report "healthy" (first build takes a few minutes)
 ./smoke.sh https://YOUR_DOMAIN
 ```
 
 `CURVESTUDIO_ENV=prod` (the `.env.example` default) means the API refuses to start without the
-JWT keys and sends HSTS. The database schema is migrated automatically at start-up - there is
+JWT keys and sends HSTS, and with `CURVESTUDIO_REQUIRE_EMAIL_VERIFICATION=true` (the default)
+it also refuses to start without `CURVESTUDIO_SMTP_HOST`. Set the SMTP settings, or set
+`CURVESTUDIO_REQUIRE_EMAIL_VERIFICATION=false` to run without e-mail (not recommended when the
+instance is public). Set `CURVESTUDIO_ADMIN_EMAILS` to at least one address or nobody can reach
+the admin console. The database schema is migrated automatically at start-up - there is
 no separate migration step.
 
 The data layout:

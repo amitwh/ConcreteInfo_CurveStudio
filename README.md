@@ -15,7 +15,7 @@ CurveStudio fits mathematical models to experimental data, ranks every applicabl
 The full home page, end to end: [![Full page](docs/screenshots/home-full.png)](docs/screenshots/home-full.png)
 
 > [!NOTE]
-> **Current release: v1.14.0 (13 December 2026).** The web app is live at **https://curvestudio.concreteinfo.online** (the concreteinfo.cloud address answers too) and the desktop builds are on the [releases page](https://github.com/amitwh/ConcreteInfo_CurveStudio/releases). Auto-fit, the 200-model catalogue, custom equations, e-mail and social sign-in, 36 statistical tools, fit audit, methods text, `.cstudio` projects and CSV/JSON/XLSX/PDF reports are implemented and tested. The software has not yet been used for real analyses by many people, so check important results independently.
+> **Current release: v1.15.0 (22 December 2026).** The web app is live at **https://curvestudio.concreteinfo.online** (the concreteinfo.cloud address answers too) and the desktop builds are on the [releases page](https://github.com/amitwh/ConcreteInfo_CurveStudio/releases). Auto-fit, the 200-model catalogue, custom equations, e-mail and social sign-in, 36 statistical tools, fit audit, methods text, `.cstudio` projects and CSV/JSON/XLSX/PDF reports are implemented and tested. The software has not yet been used for real analyses by many people, so check important results independently.
 >
 > **Numerical validation:** nonlinear single-start fits against the 12 NIST problems converge correctly on 23 of 24 starts (the other, MGH09 start 1, reports NOT_CONVERGED rather than a wrong answer), with zero wrong-but-CONVERGED results; linear problems pass 5/5; every library model recovers its own parameters from noiseless data. Full tables: [`tests/numerical/VALIDATION.md`](tests/numerical/VALIDATION.md), [`tests/numerical/LIBRARY.md`](tests/numerical/LIBRARY.md) and [`tests/numerical/AUTOFIT.md`](tests/numerical/AUTOFIT.md).
 
@@ -27,7 +27,7 @@ The full home page, end to end: [![Full page](docs/screenshots/home-full.png)](d
 - **36 statistical tools.** From descriptive statistics and distribution analysis through t tests, ANOVA (one-way, two-way, repeated-measures), rank-based comparisons, correlation, regression, PCA, factor analysis, logistic regression and mediation, to Bland–Altman and Passing–Bablok method comparison, ROC curves, reliability, control charts, mixed models, survival analysis, meta-analysis and a Bayesian test — the same catalogue in the web app, the desktop app and the command line.
 - **Fit audit and methods text.** After a fit, an audit checks the evidence check by check (the residuals, influential points, the parameters, cross-validation, a simpler model) and gives each check a verdict, the numbers behind it and what to do next. A methods text writes the fit up for a paper: the model, the estimator, the estimates with their standard errors and the citations, as plain text, Markdown or LaTeX.
 - **Three tools that start from a fit.** A model discernibility report, an experiment feasibility simulator and a next-measurement advisor (`discern`, `simulate`, `advise`).
-- **Full statistics on every fit.** Parameter standard errors and confidence intervals, confidence and prediction bands, residual diagnostics and bootstrap uncertainty.
+- **Full statistics on every fit.** Parameter standard errors and confidence intervals, confidence and prediction bands, residual diagnostics and cross-validated error.
 - **Reproducible projects.** Portable `.cstudio` files record the original data, every cleaning step, the fit settings, random seeds and software versions.
 - **One engine, three surfaces.** A native offline desktop app (Windows and Linux), a browser app and a command line share the same engine and give the same numbers.
 - **Exports for every surface.** Fit reports as CSV, JSON, XLSX (with the plot, methods text and audit on a summary sheet) and PDF; statistics results as PDF; plots as PNG, SVG and PDF; the Auto-fit ranking as CSV or JSON. Every PDF carries the standard footer, the report number and the closing disclaimer.
@@ -38,14 +38,14 @@ The full home page, end to end: [![Full page](docs/screenshots/home-full.png)](d
 |---|---|
 | Data layer: import (CSV, TSV, Excel, JSON, clipboard), validation, reversible cleaning, `.cstudio` projects | Done |
 | Fitting core: linear, polynomial, nonlinear least squares, robust loss, NIST validation | Done |
-| Statistics on fits: bands, information criteria, diagnostics, cross-validation, bootstrap | Done |
+| Statistics on fits: bands, information criteria, diagnostics, cross-validation (bootstrap library only) | Done |
 | Model catalogue (200 served), custom equations, Auto-fit engine | Done |
 | 36 statistical tools, one catalogue on web, desktop and CLI | Done |
 | Fit audit, methods text and cross-validation of a stored fit: core, web, command line, desktop | Done |
 | Fit-centric tools: discernibility, feasibility, next-measurement advisor | Done |
 | Web app (React) and API (FastAPI) with accounts, jobs, quotas, admin console | Done, live at curvestudio.concreteinfo.online |
 | Desktop app (PySide6): Auto-fit-first analysis, Statistics page, fit audit, PDF reports, projects | Done; packaged builds on every release |
-| OAuth sign-in (e-mail, Google, Microsoft) | Done |
+| OAuth sign-in (e-mail, Google, Microsoft, LinkedIn) | Done |
 | Standard PDF reports: footer, report number, data appendix, disclaimer — fits and statistics results | Done |
 | Licensing integration groundwork (vendored, not yet wired into either app) | Landed; no user-facing effect yet |
 | Razorpay subscriptions for the hosted web app (₹99/month): subscription page, webhooks,

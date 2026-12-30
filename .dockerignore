@@ -26,5 +26,7 @@
 /apps/web/dist
 **/.env
 /deploy/.env
+**/*.pem
+**/*.key
 /deploy/backups
 /data

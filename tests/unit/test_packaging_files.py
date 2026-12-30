@@ -367,11 +367,15 @@ def test_the_release_workflow_publishes_on_tags_and_dry_runs_on_dispatch() -> No
     triggers = workflow.get("on", workflow.get(True))
     assert triggers["push"]["tags"] == ["v*"]
     assert "workflow_dispatch" in triggers
-    assert workflow["permissions"]["contents"] == "write"
+    assert workflow["permissions"]["contents"] == "read"
 
     jobs = workflow["jobs"]
     assert set(jobs) == {"linux", "windows"}
     for job in jobs.values():
+        # each platform job publishes its own release and attests the artifacts it built
+        assert job["permissions"]["contents"] == "write"
+        assert job["permissions"]["id-token"] == "write"
+        assert job["permissions"]["attestations"] == "write"
         steps = job["steps"]
         publish = [step for step in steps if "action-gh-release" in str(step.get("uses", ""))]
         assert len(publish) == 1, "each platform job publishes its own artifacts once"

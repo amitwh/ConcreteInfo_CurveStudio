@@ -174,7 +174,8 @@ PY
 
 step "delete the throwaway account"
 status=$(curl -sS "${insecure[@]}" -o "$tmp/body" -w '%{http_code}' -X DELETE \
-  -H "Authorization: Bearer $token" "$base/api/v1/me")
+  -H "Authorization: Bearer $token" -H "Content-Type: application/json" \
+  -d "{\"confirm\":\"${email%%@*}\"}" "$base/api/v1/me")
 [ "$status" = 204 ] || fail "DELETE /api/v1/me returned $status: $(cat "$tmp/body")"
 token=""
 

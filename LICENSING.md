@@ -7,9 +7,13 @@ The schema-1 manifest is `licensing.json` at the repository root.
 
 - Stack: python, desktop, web
 - Platform: desktop
-- License mode: hybrid
+- License mode: hybrid (manifest schema only; no entitlement is enforced by the app today)
 - Subjects: user, device, domain, subscriber
-- SDK source: sdks/python
+- SDK source: vendored, unwired copies at `apps/desktop/src/curvestudio_desktop/licensing/_sdk` and `apps/api/src/curvestudio_api/licensing/_sdk` (there is no separate `sdks/python` directory)
+
+**Status:** the licensing packages are shipped as groundwork only — nothing imports them and the
+product runs unlicensed. CurveStudio itself is distributed under AGPL-3.0-or-later (see
+`LICENSE`); the plans below are licence-server catalogue entries, not a gate in the app.
 
 ## Call-home
 

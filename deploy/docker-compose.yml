@@ -17,6 +17,18 @@ services:
     env_file: .env
     init: true # reaps anything a spawned worker leaves behind
     restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     volumes:
       - curvestudio-data:/data
     depends_on:
@@ -38,6 +50,13 @@ services:
   db:
     image: postgres:17-alpine
     restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     environment:
       POSTGRES_USER: ${CURVESTUDIO_DB_USER:-curvestudio}
       POSTGRES_PASSWORD: ${CURVESTUDIO_DB_PASSWORD:?set CURVESTUDIO_DB_PASSWORD in deploy/.env}
@@ -55,6 +74,13 @@ services:
   caddy:
     image: caddy:2
     restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     ports:
       - "80:80"
       - "443:443"
