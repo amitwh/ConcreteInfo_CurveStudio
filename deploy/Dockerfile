@@ -24,7 +24,7 @@ COPY docs/help-content.md /docs/help-content.md
 RUN npm run build
 
 # --- stage 2: the API + SPA runtime --------------------------------------------------------------
-FROM python:3.14.4-slim@sha256:2ca02f32b4d9d893863367ce07ec1972819f476dd38d8612f2a9cb6a41cbb727
+FROM python:3.15.3-slim@sha256:0f67aa500f18586fe4e9bb124c4431661e28e5254fddab76027fc8b8fc751b8a
 
 ENV TZ=Asia/Kolkata \
     PYTHONUNBUFFERED=1 \
