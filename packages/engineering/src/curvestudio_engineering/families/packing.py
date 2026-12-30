@@ -258,4 +258,7 @@ MODELS: tuple[ModelSpec, ...] = (
 EQUIVALENT_PAIRS: tuple[tuple[str, str], ...] = (
     # 100*(x/D)**q is a*x**b with a = 100/D**q and b = q.
     ("engineering_packing_modified_fuller", "power"),
+    # The concrete elastic-modulus power law and Freundlich isotherm are the same form.
+    ("engineering_packing_modified_fuller", "engineering_properties_elastic_modulus"),
+    ("engineering_packing_modified_fuller", "freundlich"),
 )

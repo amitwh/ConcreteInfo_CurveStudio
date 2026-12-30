@@ -2,6 +2,8 @@
 
 * :class:`voigt` is the area-normalised Voigt profile (the convolution of a Gaussian with
   standard deviation ``sigma`` and a Lorentzian with scale ``gamma``).
+* :class:`erfcx` is the scaled complementary error function ``exp(x^2) erfc(x)``, which stays
+  finite and non-zero far into the left tail of a Gaussian-convolved profile.
 * ``min`` and ``max`` (classes :class:`_Min`, :class:`_Max`) are two-argument functions that
   compile to ``numpy.minimum`` / ``numpy.maximum``, so they broadcast however deeply they
   are nested. Their derivative selects the active argument; at an exact tie each argument
@@ -105,6 +107,36 @@ def voigt_partial_value(x: Any, sigma: Any, gamma: Any, index: Any) -> NDArray[n
         out = np.where(far, far_value, near_value)
         out = np.where((sig > 0.0) & (gam >= 0.0), out, np.nan)
     return np.asarray(out, dtype=np.float64)
+
+
+def erfcx_value(x: Any) -> NDArray[np.float64]:
+    """Scaled complementary error function ``exp(x^2) erfc(x)`` (``scipy.special.erfcx``).
+
+    Vectorised and NaN-safe: a NaN input returns NaN and no arithmetic warning escapes.
+    """
+    values = np.asarray(x, dtype=np.float64)
+    with np.errstate(all="ignore"):
+        out = np.asarray(sps.erfcx(values), dtype=np.float64)
+        result = np.where(np.isnan(values), np.nan, out)
+    return np.asarray(result, dtype=np.float64)
+
+
+class erfcx(sympy.Function):  # type: ignore[misc]  # SymPy is untyped
+    """Scaled complementary error function ``exp(x^2) erfc(x)``, differentiable.
+
+    Its derivative is ``erfcx'(x) = 2 x erfcx(x) - 2 / sqrt(pi)``.
+    """
+
+    nargs = 1
+
+    def fdiff(self, argindex: int = 1) -> Any:
+        if argindex != 1:
+            raise sympy.ArgumentIndexError(self, argindex)
+        (x,) = self.args
+        return 2 * x * self - 2 / sympy.sqrt(sympy.pi)
+
+    def _eval_is_real(self) -> bool:
+        return True
 
 
 class voigt_partial(sympy.Function):  # type: ignore[misc]  # SymPy is untyped
@@ -228,6 +260,7 @@ def _order_step_value(argument: Any) -> Any:
 NUMPY_CALLABLES: dict[str, Callable[..., Any]] = {
     "voigt": voigt_value,
     "voigt_partial": voigt_partial_value,
+    "erfcx": erfcx_value,
     "min": np.minimum,
     "max": np.maximum,
     "order_step": _order_step_value,

@@ -23,7 +23,13 @@ from typing import Any, TypeGuard
 
 import sympy
 
-from curvestudio.expressions.special import maximum_function, minimum_function, voigt
+from curvestudio.expressions.special import (
+    erfcx,
+    erfcx_value,
+    maximum_function,
+    minimum_function,
+    voigt,
+)
 
 MAX_EXPRESSION_LENGTH = 1000
 """Longest accepted expression, in characters (bounds parse time and recursion depth)."""
@@ -54,6 +60,7 @@ UNARY_FUNCTIONS: dict[str, Callable[..., Any]] = {
     "atan": sympy.atan,
     "erf": sympy.erf,
     "erfc": sympy.erfc,
+    "erfcx": erfcx,
     "Abs": sympy.Abs,
     "abs": sympy.Abs,
 }
@@ -297,6 +304,7 @@ _FLOAT_FUNCTIONS: dict[str, Callable[..., float]] = {
     "atan": math.atan,
     "erf": math.erf,
     "erfc": math.erfc,
+    "erfcx": lambda value: float(erfcx_value(value)),
     "Abs": abs,
     "abs": abs,
     "pow": _real_power,

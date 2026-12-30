@@ -118,13 +118,73 @@ def test_langmuir_hinshelwood_is_monotone_with_the_two_site_plateau() -> None:
     assert "compete for the same sites" not in text
 
 
-# -- M2-05: EMG overflow threshold wording ------------------------------------------------
+# -- M2-05: EMG closed form is finite in the left flank --------------------------------------
 
 
-def test_emg_documents_the_thirty_threshold() -> None:
-    text = BY_ID["peak_emg"].assumptions
-    assert "above about 30" in text
-    assert "about 38" not in text
+def _emg_old(x: np.ndarray, *, a: float, mu: float, sigma: float, tau: float) -> np.ndarray:
+    """The ERF/ERFC closed form the model shipped before M2-05; its NaN regions are the bug."""
+    import math
+
+    import scipy.special as sps
+
+    with np.errstate(all="ignore"):
+        exponent = -(x - mu) / tau + sigma**2 / (2.0 * tau**2)
+        u = (mu + sigma**2 / tau - x) / (math.sqrt(2.0) * sigma)
+        return a / (2.0 * tau) * np.exp(exponent) * sps.erfc(u)
+
+
+def _emg_reference(x: np.ndarray, *, a: float, mu: float, sigma: float, tau: float) -> np.ndarray:
+    """Stable reference: reject the overflowing exponential in the left tail via erfcx."""
+    import math
+
+    import scipy.special as sps
+
+    with np.errstate(all="ignore"):
+        exponent = -(x - mu) / tau + sigma**2 / (2.0 * tau**2)
+        u = (mu + sigma**2 / tau - x) / (math.sqrt(2.0) * sigma)
+        return a / (2.0 * tau) * np.exp(exponent - u**2) * sps.erfcx(u)
+
+
+def test_emg_uses_erfcx_and_documents_its_full_domain() -> None:
+    spec = BY_ID["peak_emg"]
+    assert "erfcx" in spec.expression
+    text = spec.assumptions.lower()
+    assert "above about 30" not in text
+    assert "no longer finite" not in text
+    assert "longer right-hand tail" in text
+
+
+def test_emg_matches_the_old_form_where_it_was_finite() -> None:
+    spec = BY_ID["peak_emg"]
+    params = {"a": 2.0, "mu": 0.5, "sigma": 0.7, "tau": 0.6}
+    x = np.linspace(-2.0, 4.0, 1201)
+    old = _emg_old(x, **params)
+    assert np.isfinite(old).all()
+    np.testing.assert_allclose(spec.evaluate(x, **params), old, rtol=1e-12, atol=0.0)
+    # A far right-flank point where the old form is still finite must stay finite.
+    right = np.array([100.0])
+    fresh = spec.evaluate(right, a=1.0, mu=0.0, sigma=1.0, tau=1.0)
+    assert np.isfinite(fresh).all()
+    np.testing.assert_allclose(
+        fresh, _emg_old(right, a=1.0, mu=0.0, sigma=1.0, tau=1.0), rtol=1e-12
+    )
+
+
+@pytest.mark.parametrize(("ratio", "offset"), [(35.0, -3.0), (37.0, -1.0), (40.0, -5.0)])
+def test_emg_is_finite_and_correct_where_the_old_form_returned_nan(
+    ratio: float, offset: float
+) -> None:
+    spec = BY_ID["peak_emg"]
+    sigma = 1.0
+    params = {"a": 1.0, "mu": 0.0, "sigma": sigma, "tau": sigma / ratio}
+    x = np.array([params["mu"] + offset * sigma])
+    old = _emg_old(x, **params)
+    assert not np.isfinite(old).all()  # the old closed form overflowed here
+    got = spec.evaluate(x, **params)
+    reference = _emg_reference(x, **params)
+    assert np.isfinite(got).all() and np.isfinite(reference).all()
+    assert float(got[0]) > 0.0
+    np.testing.assert_allclose(got, reference, rtol=1e-12, atol=0.0)
 
 
 # -- M2-06: Haldane km is not the half-maximum concentration ------------------------------

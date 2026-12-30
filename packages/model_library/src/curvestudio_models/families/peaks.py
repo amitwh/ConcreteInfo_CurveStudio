@@ -854,6 +854,10 @@ MODELS: tuple[ModelSpec, ...] = (
             "peak."
         ),
     ),
+    # The closed form is a/(2*tau)*exp(E)*erfc(u) with E = -(x-mu)/tau + sigma^2/(2*tau^2)
+    # and u = (mu + sigma^2/tau - x)/(sqrt(2)*sigma). On the left (u > 0) it is written with
+    # the scaled erfcx(u) and the exp(E - u^2) of a Gaussian; on the right (u < 0) the
+    # unscaled erfc is used with exp(E), so neither factor overflows in either tail.
     ModelSpec(
         id="peak_emg",
         name="Exponentially modified Gaussian peak",
@@ -861,8 +865,10 @@ MODELS: tuple[ModelSpec, ...] = (
         description="A Gaussian peak with an exponential tail on the right.",
         example=ModelExample({"a": 2.0, "mu": 0.5, "sigma": 0.7, "tau": 0.6}, x_range=(-2.0, 4.0)),
         expression=(
-            "a/(2*tau)*exp(-(x-mu)/tau+sigma**2/(2*tau**2))"
-            "*erfc((mu+sigma**2/tau-x)/(sqrt(2)*sigma))"
+            "a/(2*tau)*exp(-(x-mu)/tau+sigma**2/(2*tau**2)"
+            "-max((mu+sigma**2/tau-x)/(sqrt(2)*sigma),0)**2)"
+            "*erfc(min((mu+sigma**2/tau-x)/(sqrt(2)*sigma),0))"
+            "*erfcx(max((mu+sigma**2/tau-x)/(sqrt(2)*sigma),0))"
         ),
         parameters=_P_EMG,
         initial_guess=_profile_guess(
@@ -879,9 +885,9 @@ MODELS: tuple[ModelSpec, ...] = (
         references=(_KALAMBET, _BARD),
         assumptions=(
             "The peak is a Gaussian of standard deviation sigma convolved with an exponential "
-            "of mean tau, so it has a longer right-hand tail than a Gaussian. For sigma/tau "
-            "above about 30 the closed form is no longer finite in the left flank; fit a "
-            "Gaussian peak when the exponential tail is that much narrower than the Gaussian."
+            "of mean tau, so it has a longer right-hand tail than a Gaussian. The closed form "
+            "is evaluated with the scaled complementary error function erfcx in the left tail, "
+            "so it stays finite for any sigma/tau > 0."
         ),
     ),
     ModelSpec(

@@ -25,6 +25,7 @@ from curvestudio.models.starter import register_starter_models
 from curvestudio.testing.model_contract import check_model_contract
 from curvestudio_engineering import catalogue, family_failures
 from curvestudio_engineering.register import equivalent_pairs
+from curvestudio_models.equivalence import KNOWN_EQUIVALENCES
 
 pytestmark = pytest.mark.real_plugins
 
@@ -117,6 +118,58 @@ def test_declared_equivalences_name_models_that_exist() -> None:
     known = set(list_model_ids()) | {m.id for m in ALL_MODELS}
     unknown = sorted({i for pair in equivalent_pairs() for i in pair if i not in known})
     assert unknown == [], f"EQUIVALENT_PAIRS names unknown model ids: {unknown}"
+    # A pair declared in the library's KNOWN_EQUIVALENCES that names an engineering model
+    # must resolve in this environment as well (generated ids are ignored until built).
+    unknown_known = sorted(
+        {
+            i
+            for pair in KNOWN_EQUIVALENCES
+            for i in pair
+            if i.startswith("engineering_") and i not in known
+        }
+    )
+    assert unknown_known == [], f"library pairs name unknown engineering ids: {unknown_known}"
+
+
+F3M_DUPLICATE_PAIRS: tuple[tuple[str, str], ...] = (
+    ("brody", "engineering_strength_cementitious_content"),
+    ("engineering_durability_carbonation", "engineering_packing_modified_fuller"),
+    ("engineering_durability_carbonation", "engineering_properties_elastic_modulus"),
+    ("engineering_durability_carbonation", "freundlich"),
+    ("engineering_durability_carbonation", "power"),
+    ("engineering_durability_chloride_profile", "kinetics_error_function_diffusion"),
+    ("engineering_durability_permeability", "rational_reciprocal_offset"),
+    ("engineering_durability_sorptivity", "square_root_offset"),
+    ("engineering_packing_modified_fuller", "engineering_properties_elastic_modulus"),
+    ("engineering_packing_modified_fuller", "freundlich"),
+    ("engineering_packing_modified_fuller", "power"),
+    ("engineering_properties_arrhenius_equivalent_age", "physics_arrhenius"),
+    ("engineering_properties_creep", "hill"),
+    ("engineering_properties_creep", "hill_sigmoid"),
+    ("engineering_properties_elastic_modulus", "freundlich"),
+    ("engineering_properties_elastic_modulus", "power"),
+    ("engineering_properties_slump_dosage", "weibull_cdf3"),
+    ("engineering_strength_abrams", "exponential_decay"),
+    ("engineering_strength_aci209", "engineering_strength_hyperbolic_age"),
+    ("engineering_strength_aci209", "holling_ii"),
+    ("engineering_strength_aci209", "michaelis_menten"),
+    ("engineering_strength_aci209", "rational_x_over_linear"),
+    ("engineering_strength_exponential_age", "exponential_saturation"),
+    ("engineering_strength_exponential_age", "kinetics_first_order_conversion"),
+    ("engineering_strength_hyperbolic_age", "holling_ii"),
+    ("engineering_strength_hyperbolic_age", "michaelis_menten"),
+    ("engineering_strength_hyperbolic_age", "rational_x_over_linear"),
+    ("engineering_strength_logistic_age", "logistic3"),
+)
+"""The 28 undeclared duplicate pairs found by the F3M audit (F3M-03)."""
+
+
+def test_the_duplicate_pairs_found_by_the_form_audit_are_declared() -> None:
+    declared = KNOWN_EQUIVALENCES | {frozenset(pair) for pair in equivalent_pairs()}
+    missing = sorted(
+        " == ".join(pair) for pair in F3M_DUPLICATE_PAIRS if frozenset(pair) not in declared
+    )
+    assert missing == [], f"undeclared duplicate pairs: {missing}"
 
 
 # -- registration through the entry point -----------------------------------------------

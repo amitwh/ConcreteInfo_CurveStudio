@@ -106,7 +106,8 @@ Choose a model from the catalogue, or write an equation.
 - Operators: `+ - * / **` and parentheses.
 - Constants: `pi`, `E`.
 - Unary functions: `exp`, `log` and `ln` (both natural log), `log10`, `sqrt`, `sin`, `cos`,
-  `tan`, `sinh`, `cosh`, `tanh`, `asin`, `acos`, `atan`, `erf`, `erfc`, `Abs`/`abs`.
+  `tan`, `sinh`, `cosh`, `tanh`, `asin`, `acos`, `atan`, `erf`, `erfc`, `erfcx` (scaled erfc),
+  `Abs`/`abs`.
 - Two-argument functions: `pow(base, exponent)`, `min(a, b)`, `max(a, b)`, `atan2(y, x)`.
 - Three-argument function: `voigt(x, sigma, gamma)` — the area-normalised Voigt profile
   (`scipy.special.voigt_profile`).

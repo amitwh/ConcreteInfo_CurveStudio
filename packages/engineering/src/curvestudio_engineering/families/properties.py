@@ -614,8 +614,16 @@ MODELS: tuple[ModelSpec, ...] = (
 )
 
 EQUIVALENT_PAIRS: tuple[tuple[str, str], ...] = (
+    # f_ref*exp(-b*(1/x-1/293.15)) is a*exp(-b/x) with the shifted prefactor folded into a.
+    ("engineering_properties_arrhenius_equivalent_age", "physics_arrhenius"),
+    # phi_u*x**psi/(d+x**psi) is vmax*x**n/(k**n+x**n) under a rescaling of d.
+    ("engineering_properties_creep", "hill"),
+    ("engineering_properties_creep", "hill_sigmoid"),
     # a*x**b is the core power law with the same parameters.
     ("engineering_properties_elastic_modulus", "power"),
+    ("engineering_properties_elastic_modulus", "freundlich"),
     # f_u*(1-exp(-k*(x-M_0))) is a+b*exp(c*x) with a=f_u, b=-f_u*exp(k*M_0), c=-k.
     ("engineering_properties_maturity_strength", "exp_offset"),
+    # S_u*(1-exp(-(x/k)**b)) is a Weibull CDF with the same shape exponent.
+    ("engineering_properties_slump_dosage", "weibull_cdf3"),
 )

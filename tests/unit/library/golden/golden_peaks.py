@@ -74,12 +74,23 @@ def _emg(x: FloatArray, *, a: float, mu: float, sigma: float, tau: float) -> Flo
     """The exponentially modified Gaussian, written with the normal cumulative function.
 
     A Gaussian of mean ``mu`` and standard deviation ``sigma`` convolved with an
-    exponential of mean ``tau``; the closed form uses the normal CDF.
+    exponential of mean ``tau``; the closed form uses the normal CDF. Far in the left
+    flank the CDF underflows to zero while the exponential overflows, so the scaled form
+    is used there (``erfcx`` for positive ``u``, ``erfc`` for negative ``u``): the two
+    branches multiply only finite factors.
     """
     xs = np.asarray(x, dtype=np.float64)
-    z = (xs - mu - sigma**2 / tau) / sigma
-    cdf = sps.ndtr(z)
-    density = np.exp(-(xs - mu) / tau + sigma**2 / (2.0 * tau**2)) * cdf / tau
+    with np.errstate(all="ignore"):
+        exponent = -(xs - mu) / tau + sigma**2 / (2.0 * tau**2)
+        u = (mu + sigma**2 / tau - xs) / (math.sqrt(2.0) * sigma)
+        positive = np.maximum(u, 0.0)
+        negative = np.minimum(u, 0.0)
+        density = (
+            np.exp(exponent - positive**2)
+            * sps.erfcx(positive).astype(np.float64)
+            * sps.erfc(negative).astype(np.float64)
+            / (2.0 * tau)
+        )
     return np.asarray(a * density)
 
 

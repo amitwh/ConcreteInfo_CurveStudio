@@ -47,6 +47,7 @@ _FUNCTIONS: dict[str, Callable[..., Any]] = {
     "atan": np.arctan,
     "erf": sp.erf,
     "erfc": sp.erfc,
+    "erfcx": sp.erfcx,
     "Abs": np.abs,
     "abs": np.abs,
     "pow": np.power,

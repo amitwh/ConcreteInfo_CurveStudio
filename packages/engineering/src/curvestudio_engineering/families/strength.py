@@ -466,15 +466,25 @@ EQUIVALENT_PAIRS: tuple[tuple[str, str], ...] = (
     ("engineering_strength_hyperbolic_age", "michaelis_menten"),
     # f_cu*x/(k+x) is x/(a+b*x) with a = k/f_cu and b = 1/f_cu.
     ("engineering_strength_hyperbolic_age", "rational_x_over_linear"),
+    # Holling's type-II functional response is the same rectangular hyperbola.
+    ("engineering_strength_hyperbolic_age", "holling_ii"),
     # The ACI 209 form x/(a+b*x) is the core rational x over a straight line.
     ("engineering_strength_aci209", "rational_x_over_linear"),
+    ("engineering_strength_aci209", "michaelis_menten"),
+    ("engineering_strength_aci209", "holling_ii"),
     # Both hyperbolic forms describe the same curve with a different parameter meaning.
     ("engineering_strength_hyperbolic_age", "engineering_strength_aci209"),
+    # f_cu*(1-exp(-k*x)) saturates like the first-order conversion of a reactant.
+    ("engineering_strength_exponential_age", "exponential_saturation"),
+    ("engineering_strength_exponential_age", "kinetics_first_order_conversion"),
     # f_cu/(1+exp(-r*(x-t_0))) is the core logistic3 with k = f_cu and x0 = t_0.
     ("engineering_strength_logistic_age", "logistic3"),
     # A/B**x is a*exp(b*x) with a = A and b = -ln(B).
     ("engineering_strength_abrams", "exp_growth"),
-    # f_0 + f_u*(1-exp(-k*x)) is the core exponential with offset.
+    ("engineering_strength_abrams", "exponential_decay"),
+    # f_0 + f_u*(1-exp(-k*x)) is the core exponential with offset, and Brody's law with
+    # the decaying term written out.
     ("engineering_strength_cementitious_content", "exp_offset"),
     ("engineering_strength_cementitious_content", "exp_decay_offset"),
+    ("engineering_strength_cementitious_content", "brody"),
 )

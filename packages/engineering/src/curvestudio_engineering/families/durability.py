@@ -326,6 +326,14 @@ MODELS: tuple[ModelSpec, ...] = (
 EQUIVALENT_PAIRS: tuple[tuple[str, str], ...] = (
     # k*x**n is the core power law with the same parameters.
     ("engineering_durability_carbonation", "power"),
+    # k*x**n, 100*(x/D)**q and a*x**b are the same two-parameter power law.
+    ("engineering_durability_carbonation", "engineering_packing_modified_fuller"),
+    ("engineering_durability_carbonation", "engineering_properties_elastic_modulus"),
+    ("engineering_durability_carbonation", "freundlich"),
+    # C_i+(C_s-C_i)*erfc(x/(2*sqrt(D_t))) is a-b*erf(c*x) up to an affine shift.
+    ("engineering_durability_chloride_profile", "kinetics_error_function_diffusion"),
     # k_l*(1+b/x) is a+b/x with a = k_l and b = k_l*b.
     ("engineering_durability_permeability", "rational_reciprocal_offset"),
+    # S*sqrt(x)+A is a*sqrt(x)+b with the same two parameters.
+    ("engineering_durability_sorptivity", "square_root_offset"),
 )

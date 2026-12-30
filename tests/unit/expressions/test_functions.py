@@ -40,6 +40,7 @@ _VALUE_CASES = [
     ("atan(a*x)", {"a": 3.0}, lambda x: np.arctan(3.0 * x)),
     ("erf(a*x)", {"a": 2.0}, lambda x: sp.erf(2.0 * x)),
     ("erfc(a*x)", {"a": 2.0}, lambda x: sp.erfc(2.0 * x)),
+    ("erfcx(a*x)", {"a": 2.0}, lambda x: sp.erfcx(2.0 * x)),
     ("abs(a - x)", {"a": 0.5}, lambda x: np.abs(0.5 - x)),
     ("Abs(a - x)", {"a": 0.5}, lambda x: np.abs(0.5 - x)),
     ("pow(x, a)", {"a": 2.5}, lambda x: x**2.5),
@@ -75,6 +76,7 @@ _JACOBIAN_CASES = [
     ("atan(a*x)", {"a": 3.0}),
     ("erf(a*x)", {"a": 2.0}),
     ("erfc(a*x)", {"a": 2.0}),
+    ("erfcx(a*x)", {"a": 2.0}),
     ("abs(a - x)", {"a": 0.97}),
     ("pow(x, a)", {"a": 2.5}),
     ("pow(a, x)", {"a": 2.5}),
@@ -146,6 +148,46 @@ def test_voigt_derivative_with_respect_to_x_through_the_chain_rule() -> None:
     np.testing.assert_allclose(spec.jacobian(x, a=1.5)[:, 0], numeric, rtol=1e-6, atol=1e-9)
 
 
+def test_erfcx_values_and_derivative_are_finite_in_the_far_left_tail() -> None:
+    spec = _spec("erfcx(a*x)", ("a",))
+    x = np.array([-2.0, 0.0, 2.0, 25.0, 30.0])
+    expected = np.asarray(sp.erfcx(x))
+    np.testing.assert_allclose(spec.evaluate(x, a=1.0), expected, rtol=1e-12)
+    assert np.all(np.isfinite(spec.evaluate(x, a=1.0)))
+    # erfcx'(x) = 2*x*erfcx(x) - 2/sqrt(pi), checked through a parameter chain rule.
+    step = 1e-6
+    numeric = (spec.evaluate(x, a=1.3 + step) - spec.evaluate(x, a=1.3 - step)) / (2.0 * step)
+    np.testing.assert_allclose(spec.jacobian(x, a=1.3)[:, 0], numeric, rtol=1e-6, atol=1e-9)
+
+
+def test_erfcx_is_nan_safe() -> None:
+    spec = _spec("erfcx(a*x)", ("a",))
+    values = spec.evaluate(np.array([np.nan, 0.0, np.nan, 1.0]), a=2.0)
+    assert np.isnan(values[0]) and np.isnan(values[2])
+    np.testing.assert_allclose(values[[1, 3]], sp.erfcx(2.0 * np.array([0.0, 1.0])))
+    # A constant call far into the left tail stays large but finite; an overflowing one is
+    # rejected like any other non-finite constant sub-expression.
+    validate_expression("erfcx(20)", _NAMES)
+    with pytest.raises(ValueError, match=r"not finite|too large|not defined"):
+        validate_expression("erfcx(-100)", _NAMES)
+
+
+def test_a_custom_equation_can_use_erfcx() -> None:
+    from curvestudio.models import CustomModelDefinition, build_custom_model
+
+    spec = build_custom_model(
+        CustomModelDefinition(id="custom_erfcx", name="Custom erfcx", expression="a*erfcx(b*x)")
+    )
+    x = np.array([-1.0, 0.0, 1.0, 3.0])
+    got = spec.evaluate(x, a=2.5, b=0.8)
+    np.testing.assert_allclose(got, 2.5 * sp.erfcx(0.8 * x), rtol=1e-12)
+    step = 1e-6
+    numeric = (spec.evaluate(x, a=2.5, b=0.8 + step) - spec.evaluate(x, a=2.5, b=0.8 - step)) / (
+        2.0 * step
+    )
+    np.testing.assert_allclose(spec.jacobian(x, a=2.5, b=0.8)[:, 1], numeric, rtol=1e-6, atol=1e-9)
+
+
 def test_voigt_with_no_width_at_its_centre_is_non_finite_not_an_exception() -> None:
     spec = _spec("voigt(x, a, b)", ("a", "b"))
     centre = np.array([0.0])  # sigma = gamma = 0 is a delta function: infinite at x = 0
@@ -164,6 +206,7 @@ def test_voigt_with_no_width_at_its_centre_is_non_finite_not_an_exception() -> N
         ("voigt(x, 1, 2, 3)", "exactly 3"),
         ("tanh(x, 1)", "exactly 1"),
         ("erf()", "exactly 1"),
+        ("erfcx(x, 1)", "exactly 1"),
     ],
 )
 def test_wrong_arity_is_rejected(text: str, needle: str) -> None:
