@@ -43,8 +43,8 @@ Verify a download against the matching `SHA256SUMS-<os>-<arch>` file
 
 **Works fully offline, no account needed.** On first launch and after an upgrade the app
 sends one anonymous install record (version, operating system, package type) so we know
-how many installations exist; turn it off under Edit → Preferences → Privacy. The only
-other request the app ever makes is *Help → Check for updates*, which contacts GitHub
+how many installations exist; turn it off under Edit → Preferences → Privacy. Nothing
+else ever leaves your computer unless you ask: *Help → Check for updates* contacts GitHub
 only when you choose it. There are no automatic updates, no error reports and no account,
 and the app ships everything it needs (model catalogue, fonts, Qt, the Python stack).
 A crash is written to a local `crash.log` (the dialog's *Open log folder* button leads
