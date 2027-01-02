@@ -62,7 +62,6 @@ from curvestudio_desktop.theme import (
 )
 from curvestudio_desktop.views.analysis_panel import AnalysisPanel
 from curvestudio_desktop.views.data_table import DatasetTableModel, DataTableDock
-from curvestudio_desktop.views.details_dialog import DetailsDialog
 from curvestudio_desktop.views.dock_shell import DockTitleBar
 from curvestudio_desktop.views.empty_state import EmptyStartView
 from curvestudio_desktop.views.fit_summary import model_identity
@@ -77,6 +76,7 @@ if TYPE_CHECKING:
     from curvestudio.tools import CrossValidation
     from curvestudio.workflow import FitBundle, FitSpec, ImportOutcome
     from curvestudio_desktop.controllers.analysis_jobs import AutoFitLive
+    from curvestudio_desktop.views.details_dialog import DetailsDialog
 from curvestudio_desktop.views.preferences_dialog import PreferencesDialog
 from curvestudio_desktop.views.project_tree import ProjectDock, ProjectTree
 
@@ -202,14 +202,9 @@ class MainWindow(QMainWindow):
 
         self.plot_view = PlotView(self)
         self.setCentralWidget(self.plot_view)
-        # one reusable, non-modal details window per main window (never a stack of them)
-        self.details_dialog = DetailsDialog(
-            self,
-            settings=self._settings,
-            predict_fn=self.analysis.predict,
-            cross_validate_fn=self._cross_validate,
-            jobs=self.jobs,
-        )
+        # one reusable, non-modal details window per main window, built on first use so
+        # launch does not construct its hidden five-tab widget tree up front
+        self._details_dialog: DetailsDialog | None = None
         # one reusable, non-modal help window per main window
         self.help_dialog: HelpDialog | None = None
 
@@ -289,10 +284,28 @@ class MainWindow(QMainWindow):
         if bar.currentMessage() == model_library.LOADING_MESSAGE:
             bar.showMessage(model_library.READY, 5000)
         self.analysis_panel.manual_view.fill_models()
-        self.refresh_all()
+        if self.controller.has_project:
+            self.refresh_all()
         startup_timing.mark("model_list")
 
     # -- convenient accessors (docks own the widgets) -----------------------------------------
+
+    @property
+    def details_dialog(self) -> DetailsDialog:
+        """The reusable, non-modal details window, constructed lazily on first access."""
+        if self._details_dialog is None:
+            from curvestudio_desktop.views.details_dialog import DetailsDialog
+
+            dialog = DetailsDialog(
+                self,
+                settings=self._settings,
+                predict_fn=self.analysis.predict,
+                cross_validate_fn=self._cross_validate,
+                jobs=self.jobs,
+            )
+            dialog.exportRequested.connect(self.export_results)
+            self._details_dialog = dialog
+        return self._details_dialog
 
     @property
     def table_view(self) -> QTableView:
@@ -888,7 +901,6 @@ class MainWindow(QMainWindow):
         panel.stats_view.run_finished.connect(self._on_stat_run_finished)
         panel.summary.openDetailsRequested.connect(self.open_details)
         panel.summary.exportRequested.connect(self.export_results)
-        self.details_dialog.exportRequested.connect(self.export_results)
         theme_signals().schemeChanged.connect(self._on_theme_scheme_changed)
         self._refresh_recent_menu()
 
@@ -1068,7 +1080,8 @@ class MainWindow(QMainWindow):
         self._discern_pending = False
         self.analysis.clear_current_fit()
         panel.summary.clear()
-        self.details_dialog.clear()
+        if self._details_dialog is not None:
+            self._details_dialog.clear()
         self.plot_view.clear_fit()
         # a statistical plot belongs to the dataset it was run on: it leaves with it
         self.plot_view.clear_stats_plot()
@@ -1788,7 +1801,8 @@ class MainWindow(QMainWindow):
             if name in self._expanded_extent:
                 self._settings.setValue(f"{_EXPANDED_PREFIX}{name}", self._expanded_extent[name])
         self.analysis_panel.save_splitter(self._settings)
-        self.details_dialog.save_geometry()
+        if self._details_dialog is not None:
+            self._details_dialog.save_geometry()
         if self.help_dialog is not None:
             self.help_dialog.save_geometry()
         self._settings.sync()
@@ -2050,7 +2064,8 @@ class MainWindow(QMainWindow):
             self._save_layout()
             # top-level child windows: leaving them open would keep the application
             # alive after the main window has gone
-            self.details_dialog.close()
+            if self._details_dialog is not None:
+                self._details_dialog.close()
             if self.help_dialog is not None:
                 self.help_dialog.close()
             event.accept()

@@ -31,17 +31,13 @@ LOADING_MESSAGE = "Loading the model library…"
 READY = "the model library is ready"
 """The status message that replaces :data:`LOADING_MESSAGE` (also a test probe)."""
 
-_MODULES = (
-    "curvestudio.workflow.catalog",
-    "curvestudio.discovery",
-    "curvestudio.project",
-    "curvestudio_desktop.controllers.analysis_jobs",
-    "curvestudio_desktop.controllers.analysis_store",
-)
-"""What the window's deferred paths share: the fitting stack and the model catalogue. The
-statistics catalogue loads when the Statistics page is first opened — importing its 22
-tool modules at launch buys nothing a person sees; the export writers stay on first use
-too, exactly as before (they pull Matplotlib and the reporting layer)."""
+_MODULES = ("curvestudio.workflow.catalog",)
+"""What the window needs to populate its model picker: the catalogue alone.
+
+The fitting stack (NumPy/SciPy/SymPy/pandas/openpyxl) stays deferred until the user runs a
+fit, imports data, or prewarms the Auto-fit pool, so a cached catalogue loads without
+holding the GIL or stalling the GUI thread. The statistics catalogue and export writers
+likewise stay on first use."""
 
 _lock = threading.Lock()
 _loaded = False

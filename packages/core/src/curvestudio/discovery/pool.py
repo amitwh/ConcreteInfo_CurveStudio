@@ -98,6 +98,7 @@ class AutoFitPool:
         self.start_method = start_method if start_method is not None else "spawn"
         get_context(self.start_method)  # an unknown name fails here, not at the first job
         self._executor: ProcessPoolExecutor | None = None
+        self._state_lock = threading.Lock()
         self.busy = threading.Lock()
 
     def __enter__(self) -> AutoFitPool:
@@ -109,18 +110,20 @@ class AutoFitPool:
     @property
     def running(self) -> bool:
         """Whether worker processes currently exist."""
-        return self._executor is not None
+        with self._state_lock:
+            return self._executor is not None
 
     def executor(self) -> ProcessPoolExecutor:
         """The live executor, started on first use."""
-        if self._executor is None:
-            self._executor = ProcessPoolExecutor(
-                max_workers=self.workers,
-                mp_context=get_context(self.start_method),
-                initializer=init_worker,
-                initargs=(os.getpid(), threading.current_thread() is threading.main_thread()),
-            )
-        return self._executor
+        with self._state_lock:
+            if self._executor is None:
+                self._executor = ProcessPoolExecutor(
+                    max_workers=self.workers,
+                    mp_context=get_context(self.start_method),
+                    initializer=init_worker,
+                    initargs=(os.getpid(), threading.current_thread() is threading.main_thread()),
+                )
+            return self._executor
 
     def prewarm(self, timeout_s: float | None = None, *, count: int = PREWARM_WORKERS) -> None:
         """Start a few workers now, so early runs pay none of their start-up.
@@ -129,29 +132,47 @@ class AutoFitPool:
         ``count`` no-op jobs bring up ``count`` workers (capped at the pool's width) and a
         real run later starts the rest on demand. Waits for those workers to come up (a
         caller that wants the cost off its own critical path runs this on a background
-        thread); a ``timeout_s`` bounds that wait.
+        thread); a ``timeout_s`` bounds that wait. If a real run is already active, or the
+        pool already exists, prewarm is a no-op so it never races the run.
         """
-        if self._executor is not None:
-            return  # already started: workers exist or are being replaced on demand
+        if self.busy.locked():
+            return
+        with self._state_lock:
+            if self._executor is not None:
+                return  # already started: workers exist or are being replaced on demand
+            executor = ProcessPoolExecutor(
+                max_workers=self.workers,
+                mp_context=get_context(self.start_method),
+                initializer=init_worker,
+                initargs=(os.getpid(), threading.current_thread() is threading.main_thread()),
+            )
+            self._executor = executor
         warmed = max(1, min(count, self.workers))
-        futures = [self.executor().submit(_noop) for _ in range(warmed)]
+        try:
+            futures = [executor.submit(_noop) for _ in range(warmed)]
+        except Exception:
+            self.discard()
+            return
         for future in futures:
             future.result(timeout=timeout_s)
 
     def worker_pids(self) -> list[int]:
         """Process ids of the live workers (empty before the first job)."""
-        executor = self._executor
+        with self._state_lock:
+            executor = self._executor
         return sorted(getattr(executor, "_processes", {})) if executor is not None else []
 
     def discard(self) -> None:
         """Terminate the workers now; the next use starts new ones."""
-        executor, self._executor = self._executor, None
+        with self._state_lock:
+            executor, self._executor = self._executor, None
         if executor is not None:
             executor.terminate_workers()
 
     def shutdown(self) -> None:
         """Stop the workers after the jobs in progress (none, between runs)."""
-        executor, self._executor = self._executor, None
+        with self._state_lock:
+            executor, self._executor = self._executor, None
         if executor is not None:
             executor.shutdown(wait=True)
 

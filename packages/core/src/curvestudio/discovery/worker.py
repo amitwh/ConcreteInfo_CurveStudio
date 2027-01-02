@@ -10,6 +10,7 @@ built, an optimizer that raises, statistics that overflow all come back as an ou
 ``failed`` with the reason, so one bad model cannot end a run of hundreds.
 """
 
+import functools
 import hashlib
 import math
 import os
@@ -167,6 +168,27 @@ def describe(ref: CandidateRef, spec: ModelSpec | None) -> tuple[str, str]:
     return spec.name, spec.category
 
 
+@functools.lru_cache(maxsize=1024)
+def _shape_parameter_count_cached(
+    expression: str, variables: tuple[str, ...], param_names: tuple[str, ...]
+) -> int:
+    if not any(token in expression for token in ("sin", "cos", "tan")):
+        return 0
+    names = (*variables, *param_names)
+    try:
+        symbols = {n: sympy.Symbol(n, real=True) for n in names}
+        expr = to_sympy(expression, symbols)
+    except Exception:
+        return 0
+    x = symbols[variables[0]]
+    params = {symbols[name] for name in param_names}
+    found: set[sympy.Symbol] = set()
+    for node in sympy.preorder_traversal(expr):
+        if isinstance(node, sympy.sin | sympy.cos | sympy.tan):
+            found |= params & sympy.diff(node.args[0], x).free_symbols
+    return len(found)
+
+
 def shape_parameter_count(spec: ModelSpec | None) -> int:
     """How many parameters are free *frequencies*: they multiply ``x`` inside ``sin``, ``cos``
     or ``tan``.
@@ -181,19 +203,11 @@ def shape_parameter_count(spec: ModelSpec | None) -> int:
     """
     if spec is None:
         return 0
-    names = (*spec.variables, *(p.name for p in spec.parameters))
-    try:
-        symbols = {n: sympy.Symbol(n, real=True) for n in names}
-        expr = to_sympy(spec.expression, symbols)
-    except Exception:
-        return 0
-    x = symbols[spec.variables[0]]
-    params = {symbols[p.name] for p in spec.parameters}
-    found: set[sympy.Symbol] = set()
-    for node in sympy.preorder_traversal(expr):
-        if isinstance(node, sympy.sin | sympy.cos | sympy.tan):
-            found |= params & sympy.diff(node.args[0], x).free_symbols
-    return len(found)
+    return _shape_parameter_count_cached(
+        spec.expression,
+        tuple(spec.variables),
+        tuple(p.name for p in spec.parameters),
+    )
 
 
 def is_generated(ref: CandidateRef) -> bool:

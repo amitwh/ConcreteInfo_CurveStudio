@@ -6,14 +6,18 @@ nothing is built until asked for), and *plugins* (:func:`load_plugins`; packages
 declare an entry point in the group ``curvestudio.models`` so the core never imports them).
 """
 
+from __future__ import annotations
+
 import difflib
 import importlib.metadata
 import logging
 import threading
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
-from curvestudio.models.spec import ModelSpec
+if TYPE_CHECKING:
+    from curvestudio.models.spec import ModelSpec
 
 _log = logging.getLogger(__name__)
 

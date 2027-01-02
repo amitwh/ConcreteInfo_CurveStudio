@@ -353,6 +353,9 @@ def _warm_pools() -> None:
     from curvestudio_desktop.controllers.analysis import desktop_workers
 
     model_library.wait_until_ready()
+    # Give the GUI thread a brief settle window to paint the populated model picker
+    # before importing curvestudio.discovery (NumPy/SciPy/SymPy) for pool prewarm.
+    time.sleep(0.5)
     count = prewarm_workers(sys.platform, os.process_cpu_count() or 1)
     if count:
         try:

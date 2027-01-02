@@ -100,6 +100,7 @@ _current_preference: Preference = DEFAULT_PREFERENCE
 _current_font_scale: FontScale = DEFAULT_FONT_SCALE
 _fonts_loaded = False
 _live_scheme_app: QApplication | None = None
+_applied_state: tuple[int, Scheme, FontScale] | None = None
 
 
 class _ThemeSignals(QObject):
@@ -305,6 +306,7 @@ def apply_theme(
     *,
     preference: Preference | None = None,
     font_scale: FontScale | None = None,
+    force: bool = False,
 ) -> Scheme:
     """Apply Fusion, palette, font and QSS, and point pyqtgraph at the resolved background.
 
@@ -312,29 +314,36 @@ def apply_theme(
     pyqtgraph colours). ``preference`` and ``font_scale`` are the persisted choices; when
     either is omitted the stored QSettings value is used. Safe to call again at runtime,
     and connects the platform's colour-scheme change signal once so ``system`` follows OS
-    theme changes while the app is open.
+    theme changes while the app is open. Idempotent when the same application already has
+    the requested scheme and font scale applied.
     """
-    import pyqtgraph as pg
-
-    from curvestudio_desktop.views.styles import stylesheet
-
-    ensure_fonts_loaded()
+    global _current_scheme, _current_preference, _current_font_scale, _applied_state
     if preference is None:
         preference = scheme if scheme in ("light", "dark") else theme_preference()
     chosen_scale = font_scale if font_scale is not None else font_scale_preference()
     chosen_scale = _normalise_font_scale(chosen_scale)
     resolved = resolve_scheme(app, preference)
 
+    target_state = (id(app), resolved, chosen_scale)
+    if not force and _applied_state == target_state and bool(app.styleSheet()):
+        _current_preference = _normalise_preference(preference)
+        return resolved
+
+    import pyqtgraph as pg
+
+    from curvestudio_desktop.views.styles import stylesheet
+
+    ensure_fonts_loaded()
     app.setStyle("Fusion")
     app.setFont(application_font(chosen_scale))
     app.setPalette(palette_for(resolved))
     app.setStyleSheet(stylesheet(resolved))
     app.setProperty("curvestudioTheme", resolved)
 
-    global _current_scheme, _current_preference, _current_font_scale
     _current_scheme = resolved
     _current_preference = _normalise_preference(preference)
     _current_font_scale = chosen_scale
+    _applied_state = target_state
     _wire_live_color_scheme(app)
     if resolved == "dark":
         pg.setConfigOptions(background=_DARK_BACKGROUND, foreground=_DARK_FOREGROUND)

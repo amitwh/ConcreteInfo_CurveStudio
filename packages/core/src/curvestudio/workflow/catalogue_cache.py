@@ -50,9 +50,22 @@ from pathlib import Path
 from typing import Any
 
 from curvestudio.models import registry as _registry
-from curvestudio.models.starter import STARTER_MODELS
 
 _log = logging.getLogger(__name__)
+
+_STARTER_IDS: tuple[str, ...] = (
+    "exp_decay_offset",
+    "exp_growth",
+    "exp_offset",
+    "gaussian",
+    "log_base10",
+    "log_natural",
+    "logistic3",
+    "michaelis_menten",
+    "power",
+)
+"""Sorted ids of the import-time starter set (kept here so a cache hit does not need to
+import ``starter.py`` and pull in SymPy/NumPy)."""
 
 CACHE_FORMAT_VERSION = 1
 """Bumped when the record's shape or meaning changes; older records then rebuild."""
@@ -206,7 +219,7 @@ def _registry_state() -> tuple[str, ...]:
 
 def _clean_state() -> tuple[str, ...]:
     """The import-time state every process starts in: the starter models alone."""
-    return tuple(sorted(spec.id for spec in STARTER_MODELS))
+    return _STARTER_IDS
 
 
 # -- reading -----------------------------------------------------------------------------
@@ -230,7 +243,12 @@ def _from_disk(state: tuple[str, ...], *, render_latex: bool = True) -> list[Any
     served_states = (record.get("baseline_ids"), record.get("registered_ids"))
     if not all(isinstance(ids, list) for ids in served_states):
         return None
-    if list(state) not in served_states:  # a state built up in-process is never served stale
+    # An empty registry means neither the starter set nor any plugin has been imported yet
+    # (lazy desktop startup): serve the cached record without importing starter/SymPy.
+    state_matches = list(state) in served_states or (
+        not state and list(_STARTER_IDS) in served_states
+    )
+    if not state_matches:  # a state built up in-process is never served stale
         return None
     models = record.get("models")
     if not isinstance(models, list) or not models:
@@ -279,12 +297,12 @@ def _store(
             len(_registry.plugin_failures()),
         )
         return
-    if plugins_were_loaded or miss_state != _clean_state():
+    if plugins_were_loaded or miss_state not in ((), _clean_state()):
         return
     record = {
         "format": CACHE_FORMAT_VERSION,
         "fingerprint": fingerprint(render_latex=render_latex),
-        "baseline_ids": list(miss_state),
+        "baseline_ids": list(_clean_state()),
         "registered_ids": list(_registry_state()),
         "models": [model.model_dump(mode="json") for model in models],
     }

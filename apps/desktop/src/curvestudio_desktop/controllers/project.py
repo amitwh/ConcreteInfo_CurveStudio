@@ -184,6 +184,11 @@ class ProjectController(QObject):
     # -- state ------------------------------------------------------------------------------
 
     @property
+    def has_project(self) -> bool:
+        """Whether a project object has been loaded or created yet (avoids eager import)."""
+        return self._project is not None
+
+    @property
     def project(self) -> Project:
         return self._ensure_project()
 
